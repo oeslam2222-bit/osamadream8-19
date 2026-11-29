@@ -148,6 +148,7 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBranch, setSelectedBranch] = useState('الكل');
   const [selectedSupervisor, setSelectedSupervisor] = useState('الكل');
+  const [selectedRepName, setSelectedRepName] = useState('الكل');
   const [repPeriodMode, setRepPeriodMode] = useState<'all' | 'month' | 'quarter'>('all');
   const [selectedRepMonth, setSelectedRepMonth] = useState<number>(() => new Date().getMonth() + 1);
   const [selectedRepQuarter, setSelectedRepQuarter] = useState<1 | 2 | 3 | 4>(
@@ -176,7 +177,7 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
     setVisibleRepsCount(5);
     setOpenCustomerId(null);
     setOpenRepId(null);
-  }, [searchQuery, activeSector, selectedBranch, selectedSupervisor, repPeriodMode, selectedRepMonth, selectedRepQuarter, selectedRepYear, activeTab]);
+  }, [searchQuery, activeSector, selectedBranch, selectedSupervisor, selectedRepName, repPeriodMode, selectedRepMonth, selectedRepQuarter, selectedRepYear, activeTab]);
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
@@ -590,12 +591,25 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
       const matchesSearch = !q || c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q) || c.phone.includes(q) || c.repName.toLowerCase().includes(q);
       const matchesBranch = selectedBranch === 'الكل' || c.branch === selectedBranch;
       const matchesSupervisor = selectedSupervisor === 'الكل' || c.supervisor === selectedSupervisor;
+      const matchesRep = selectedRepName === 'الكل' || c.repName === selectedRepName;
       const matchesSector =
         activeSector !== 'none' &&
         (!c.sector || c.sector === 'all' || c.sector === 'both' || c.sector === activeSector);
-      return matchesSearch && matchesBranch && matchesSupervisor && matchesSector;
+      return matchesSearch && matchesBranch && matchesSupervisor && matchesRep && matchesSector;
     });
-  }, [customersMap, deferredSearchQuery, selectedBranch, selectedSupervisor, activeSector]);
+  }, [customersMap, deferredSearchQuery, selectedBranch, selectedSupervisor, selectedRepName, activeSector]);
+
+  // مناديب الفرع (من عملاء الفرع المختار) — للفلتر
+  const repNameOptions = useMemo(() => {
+    const set = new Set<string>();
+    customersMap.forEach((c) => {
+      if (!c.repName || c.repName === '—') return;
+      if (selectedBranch !== 'الكل' && c.branch !== selectedBranch) return;
+      if (selectedSupervisor !== 'الكل' && c.supervisor !== selectedSupervisor) return;
+      set.add(c.repName);
+    });
+    return ['الكل', ...Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'))];
+  }, [customersMap, selectedBranch, selectedSupervisor]);
 
   const displayedCustomers = useMemo(() => filteredCustomers.slice(0, visibleCustomersCount), [filteredCustomers, visibleCustomersCount]);
 
@@ -845,8 +859,8 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
 
           {/* فلاتر العملاء */}
           <section className="tg-card p-4 sm:p-6">
-            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-4">
-              <div className="relative w-full sm:flex-1 sm:w-auto min-w-0 sm:min-w-[240px]">
+            <div className="cust-filters flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+              <div className="cf-search relative w-full sm:flex-1 sm:w-auto min-w-0 sm:min-w-[240px]">
                 <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
                 <input
                   type="text"
@@ -857,7 +871,7 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:contents">
+              <div className="cf-grid grid grid-cols-2 gap-2 sm:contents">
                 {canManageSectorGate && (
                 <div className="flex flex-col justify-center bg-[var(--app-card-secondary)] border border-[var(--tg-line)] rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 min-w-0 sm:min-w-[140px]">
                   <span className="text-[10px] sm:text-[11px] font-extrabold text-slate-700 leading-none mb-1">القطاع</span>
@@ -886,7 +900,7 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
                 </div>
 
                 <div className="flex flex-col justify-center bg-[var(--app-card-secondary)] border border-[var(--tg-line)] rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 min-w-0 sm:min-w-[140px]">
-                  <span className="text-[10px] sm:text-[11px] font-extrabold text-slate-700 leading-none mb-1">المشرف / المندوب</span>
+                  <span className="text-[10px] sm:text-[11px] font-extrabold text-slate-700 leading-none mb-1">المشرف</span>
                   <select
                     value={selectedSupervisor}
                     onChange={(e) => setSelectedSupervisor(e.target.value)}
@@ -894,6 +908,19 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
                   >
                     {supervisorOptions.map((s) => (
                       <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-col justify-center bg-[var(--app-card-secondary)] border border-[var(--tg-line)] rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 min-w-0 sm:min-w-[140px]">
+                  <span className="text-[10px] sm:text-[11px] font-extrabold text-slate-700 leading-none mb-1">المندوب</span>
+                  <select
+                    value={selectedRepName}
+                    onChange={(e) => setSelectedRepName(e.target.value)}
+                    className="bg-transparent font-black text-[var(--app-text)] text-xs sm:text-sm focus:outline-none cursor-pointer w-full"
+                  >
+                    {repNameOptions.map((r) => (
+                      <option key={r} value={r}>{r === 'الكل' ? 'كل المناديب' : r}</option>
                     ))}
                   </select>
                 </div>
@@ -914,7 +941,6 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
             ) : (
               displayedCustomers.map((cust) => {
                 const exceeded = cust.creditLimit > 0 && (cust.balance + cust.overdue) > cust.creditLimit;
-                const totalDebtDue = Math.max(cust.balance, cust.overdue);
                 const sector = (cust.sector || 'all') as 'home' | 'electrical' | 'both' | 'all';
                 const sectorLabel = sector === 'home' ? 'منزلي' : sector === 'electrical' ? 'كهرباء' : 'عام';
                 const collRate =
@@ -980,22 +1006,30 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
                     <div className="cr-card__body">
                       {/* الأرقام التلاتة بألوانها: مديونية أحمر · تحصيل أخضر · مرتجعات كهرماني */}
                       <div className="cust-rows cr-rows3">
+                        {/* المديونية (الرصيد القائم) حاجة، والمستحق (اللي لازم يتحصّل دلوقتي) حاجة تانية */}
                         <div className="cust-row cust-row--debt cr-tile cr-tile--debt">
                           <div className="cr-row__label">
                             <CreditCard className="h-3.5 w-3.5 shrink-0" />
-                            <span>المديونية والمتأخرات</span>
+                            <span>المديونية</span>
                           </div>
                           <span className="cr-num cr-num--debt">
-                            {fmt(totalDebtDue)} <em>ج.م</em>
+                            {fmt(cust.balance)} <em>ج.م</em>
                           </span>
                           <div className="cr-row__hint">
-                            {exceeded
-                              ? 'تجاوز الحد الائتماني'
-                              : cust.overdue > 0
-                                ? `متأخرات مستحقة: ${fmt(cust.overdue)} ج.م`
-                                : cust.balance > 0
-                                  ? 'مديونية جارية منتظمة'
-                                  : 'حساب منتظم بدون مديونية'}
+                            {exceeded ? 'تجاوز الحد الائتماني' : cust.balance > 0 ? 'رصيد قائم على العميل' : 'بدون مديونية'}
+                          </div>
+                        </div>
+
+                        <div className={`cust-row cust-row--due cr-tile cr-tile--due${cust.overdue > 0 ? '' : ' is-zero'}`}>
+                          <div className="cr-row__label">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            <span>المستحق</span>
+                          </div>
+                          <span className="cr-num cr-num--due">
+                            {fmt(cust.overdue)} <em>ج.م</em>
+                          </span>
+                          <div className="cr-row__hint">
+                            {cust.overdue > 0 ? 'مستحق تحصيله' : 'لا يوجد مستحق'}
                           </div>
                         </div>
 
@@ -1068,13 +1102,22 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
                             className={`cr-btn cr-btn--ghost cr-btn--legal${exceeded ? ' is-risk' : ''}`}
                           >
                             <Scale className="h-3.5 w-3.5" />
-                            <span>تحويل للشؤون القانونية</span>
+                            <span>الشؤون القانونية</span>
                           </button>
                         )}
-                        <span className="cr-btn cr-btn--profile">
-                          <span>ملف العميل</span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenCustomer(cust.id);
+                          }}
+                          className="cr-btn cr-btn--profile"
+                          title="فتح بروفايل العميل الشامل"
+                        >
+                          <UserCheck className="h-4 w-4 shrink-0" />
+                          <span>بروفايل العميل</span>
                           <ChevronLeft className="h-4 w-4 shrink-0" />
-                        </span>
+                        </button>
                       </div>
                     </div>
                   </article>

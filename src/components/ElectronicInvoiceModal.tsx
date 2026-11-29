@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  ChevronDown,
   Store,
   Tag,
   UserCheck,
@@ -101,6 +102,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncSuccess, setSyncSuccess] = useState(false);
   const [isDownloadingPDF, setIsDownloadingPDF] = useState(false);
+  const [showMoreTools, setShowMoreTools] = useState(false);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
   const [copiedInvoiceNo, setCopiedInvoiceNo] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -431,7 +433,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto animate-in fade-in" dir="rtl">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-2 sm:p-4 overflow-y-auto" dir="rtl">
       <div role="dialog" aria-modal="true" className="modal-full-mobile bg-[var(--einv-paper)] rounded-3xl max-w-full sm:max-w-2xl w-full max-h-[95vh] md:h-[92dvh] flex flex-col shadow-2xl border border-[var(--einv-line)] overflow-hidden print:max-h-none print:shadow-none print:border-none print:w-full">
         
         {/* Top Control Bar (Hidden in Print) */}
@@ -476,6 +478,33 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
               <Printer aria-hidden="true" />
               طباعة
             </button>
+            {canEditOrder && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  if (onEditInvoice) onEditInvoice(invoice);
+                }}
+                className="ein-tool ein-tool--gold"
+                title="تعديل الطلبية وإضافة أصناف جديدة في السلة"
+              >
+                <Pencil aria-hidden="true" />
+                تعديل الطلبية
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowMoreTools((v) => !v)}
+              className="ein-tool ein-tool--more"
+              aria-expanded={showMoreTools}
+              title="باقي الأدوات"
+            >
+              <ChevronDown aria-hidden="true" />
+              المزيد
+            </button>
+          </div>
+          {showMoreTools && (
+            <div className="ein-toolbar ein-toolbar--more" role="toolbar" aria-label="باقي أدوات أمر البيع">
             <button
               type="button"
               onClick={handleDownloadBoth}
@@ -508,21 +537,8 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
                 إعدادات الفاتورة
               </button>
             )}
-            {canEditOrder && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  if (onEditInvoice) onEditInvoice(invoice);
-                }}
-                className="ein-tool ein-tool--gold"
-                title="تعديل الطلبية وإضافة أصناف جديدة في السلة"
-              >
-                <Pencil aria-hidden="true" />
-                تعديل الطلبية
-              </button>
-            )}
-          </div>
+            </div>
+          )}
         </header>
 
         {/* Dynamics 365 Integration Status & Action Bar (Hidden for all except Developer) */}
@@ -542,7 +558,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
                   failed = أحمر "فشل" (error text visible to developer only) */}
               {dynamicsStatus === 'sent' && (
                 <span className="xls-note-ok inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black shadow-xs">
-                  <span className="w-2 h-2 rounded-full bg-[var(--app-ok)] animate-pulse"></span>
+                  <span className="w-2 h-2 rounded-full bg-[var(--app-ok)]"></span>
                   <span>تم الإرسال</span>
                   {dynamicsOrderNo && (
                     <span className="font-mono bg-[var(--app-ok)] text-[#0d9488] px-1.5 py-0.5 rounded text-[11px] border border-[var(--app-ok)]">
@@ -554,7 +570,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
 
               {dynamicsStatus === 'sending' && (
                 <span className="xls-note-warn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black shadow-xs">
-                  <span className="w-2 h-2 rounded-full bg-[var(--app-warn)] animate-ping"></span>
+                  <span className="w-2 h-2 rounded-full bg-[var(--app-warn)]"></span>
                   <span>جاري الإرسال</span>
                 </span>
               )}
@@ -640,7 +656,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
         {downloadNotice && (
           <div className="panel-ok px-4 py-2.5 text-xs sm:text-sm font-black flex items-center justify-between shadow-sm animate-fade-in print:hidden">
             <div className="flex items-center gap-2">
-              <Download className="w-4 h-4 animate-bounce" />
+              <Download className="w-4 h-4" />
               <span>{downloadNotice}</span>
             </div>
             <button
@@ -818,7 +834,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
                   </span>
                 ) : dynamicsStatus === 'sending' ? (
                   <span className="app-badge warn">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--app-warn)] animate-ping"></span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--app-warn)]"></span>
                     <span>جاري الإرسال</span>
                   </span>
                 ) : dynamicsStatus === 'failed' ? (
@@ -871,8 +887,58 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
             </div>
           )}
 
+          {/* موبايل: الأصناف كروت بدل جدول 11 عمود (الجدول لسه للويب والطباعة) */}
+          <div className="ein-items-m sm:hidden print:hidden">
+            {invoice.items.map((item, index) => {
+              const unified = item.unifiedCode || (item.product as any)?.unifiedCode;
+              const cQty = item.cartonQuantity || 1;
+              const pPrice = item.pricePerPiece || (cQty > 0 ? Math.round((item.pricePerCarton / cQty) * 100) / 100 : item.pricePerCarton);
+              const bStock = typeof item.branchStockAtOrder === 'number' ? item.branchStockAtOrder : ((item.product as any)?.branchStockActual ?? 0);
+              const oStock = typeof item.octoberStockAtOrder === 'number' ? item.octoberStockAtOrder : ((item.product as any)?.mainWarehouseActual ?? 0);
+              const isShortage = item.isShortage || item.needsOctoberSupply || (item.cartonCount || 0) > bStock;
+              const shortageC = item.shortageCartons && item.shortageCartons > 0 ? item.shortageCartons : Math.max(0, (item.cartonCount || 0) - Math.max(0, bStock));
+              return (
+                <div key={`m-${index}`} className="ein-itemcard">
+                  <div className="ein-itemcard__head">
+                    <span className="ein-itemcard__no">{index + 1}</span>
+                    <div className="min-w-0">
+                      <div className="ein-itemcard__name">
+                        {item.productName}
+                        {item.color ? <span className="ein-itemcard__color"> ({item.color})</span> : null}
+                      </div>
+                      <div className="ein-itemcard__codes">
+                        <span>{item.productCode}</span>
+                        {unified ? <span>#{unified}</span> : null}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="ein-itemcard__grid">
+                    <div><em>الكراتين</em><b>{item.cartonCount} ك</b></div>
+                    <div><em>شدة الكرتونة</em><b>{cQty} ق</b></div>
+                    <div><em>القطع</em><b>{item.pieceCount && item.pieceCount > 0 ? `${item.pieceCount} ق` : '—'}</b></div>
+                    <div><em>سعر القطعة</em><b>{formatCurrency(pPrice)}</b></div>
+                    <div>
+                      <em>سعر الكرتونة</em>
+                      <b>{item.appliedPrice && item.appliedPrice !== item.pricePerCarton ? formatCurrency(item.appliedPrice) : formatCurrency(item.pricePerCarton)}</b>
+                    </div>
+                    <div className="ein-itemcard__net"><em>الصافي</em><b>{formatCurrency(item.netTotal)}</b></div>
+                  </div>
+                  <div className="ein-itemcard__stock">
+                    {!isShortage ? (
+                      <span className="app-badge ok text-[10px]">متوفر بالفرع ✓</span>
+                    ) : oStock > 0 ? (
+                      <span className="app-badge text-[10px]">مخزن أكتوبر ({oStock} ك) • توريد {shortageC} ك</span>
+                    ) : (
+                      <span className="app-badge risk text-[10px]">عجز بالمخازن</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
           {/* Items Table */}
-          <div className="border border-[var(--einv-line)] rounded-2xl overflow-x-auto shadow-xs">
+          <div className="hidden sm:block print:block border border-[var(--einv-line)] rounded-2xl overflow-x-auto shadow-xs">
             <table className="w-full text-right text-xs">
               <thead className="bg-slate-900 text-white font-bold">
                 <tr>
@@ -1186,7 +1252,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
 
         {/* Cancel Modal Confirmation for Manager/Supervisor */}
         {showCancelModal && (
-          <div className="fixed inset-0 z-60 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="fixed inset-0 z-60 bg-slate-950/80 flex items-center justify-center p-4">
             <div className="bg-[var(--app-card)] rounded-3xl max-w-md w-full p-5 shadow-2xl border border-[var(--app-risk-line)] space-y-4">
               <div className="flex items-center gap-3 text-[var(--app-risk-text)]">
                 <div className="p-2.5 tint-risk rounded-2xl">
@@ -1273,7 +1339,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
         )}
 
         {returnSuccessMsg && (
-          <div className="panel-ok fixed bottom-6 right-6 z-50 font-black px-4 py-3 rounded-2xl shadow-2xl animate-in slide-in-from-bottom flex items-center gap-2 text-xs">
+          <div className="panel-ok fixed bottom-6 right-6 z-50 font-black px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 text-xs">
             <CheckCircle className="w-4 h-4 t-ok" />
             <span>{returnSuccessMsg}</span>
           </div>

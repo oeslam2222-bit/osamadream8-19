@@ -1,4 +1,5 @@
 import '../styles/order-builder.css';
+import '../styles/order-osama.css';
 import {
   AlertCircle,
   AlertTriangle,
@@ -275,7 +276,7 @@ const CatalogQuickPicker: React.FC<{
                 <button
                   type="button"
                   onClick={() => onQuickAdd(p, 1, 'carton')}
-                  className="flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-[#0f2b38] hover:bg-[#0D9488] text-white text-[11px] font-black transition cursor-pointer shadow-xs whitespace-nowrap text-center"
+                  className="osama-btn osama-btn--green flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-[#0f2b38] hover:bg-[#0D9488] text-white text-[11px] font-black transition cursor-pointer shadow-xs whitespace-nowrap text-center"
                   title="إضافة 1 كرتونة"
                 >
                   + كرتونة
@@ -283,7 +284,7 @@ const CatalogQuickPicker: React.FC<{
                 <button
                   type="button"
                   onClick={() => onQuickAdd(p, 1, 'piece')}
-                  className="flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-white text-[11px] font-bold transition cursor-pointer whitespace-nowrap text-center"
+                  className="osama-btn osama-btn--ghost flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-white text-[11px] font-bold transition cursor-pointer whitespace-nowrap text-center"
                   title="إضافة 1 قطعة"
                 >
                   + قطعة
@@ -794,14 +795,14 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
         )}
 
         {/* ================= STEPPER BODY ================= */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-5 bg-slate-soft space-y-4">
+        <div className="ord-body flex-1 overflow-y-auto p-3 sm:p-5 bg-slate-soft space-y-4">
           
           {/* ================= STEP 1: اختيار ومراجعة المنتجات ================= */}
           {currentStep === 1 && (
-            <div className="space-y-4">
+            <div className="space-y-4 ord-main">
               
               {/* Cart Summary Header Banner */}
-              <div className="bg-[var(--app-card-secondary)] border border-[var(--app-border)] rounded-2xl p-3.5 flex items-center justify-between flex-wrap gap-2 text-xs">
+              <div className="osama-card osama-card--after bg-[var(--app-card-secondary)] border border-[var(--app-border)] rounded-2xl p-3.5 flex items-center justify-between flex-wrap gap-2 text-xs">
                 <div>
                   <div className="font-black text-[var(--app-text)] text-sm flex items-center gap-2">
                     <ShoppingCart className="w-4 h-4 text-blue-600" />
@@ -841,7 +842,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsCatalogPickerOpen(true)}
-                    className="btn-primary px-4 py-2.5 text-xs cursor-pointer"
+                    className="btn-primary ord-cta px-4 py-2.5 text-xs cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span>تصفح وإضافة الأصناف للطلبية 🛒</span>
@@ -854,7 +855,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsCatalogPickerOpen((prev) => !prev)}
-                      className="app-link flex items-center gap-1 cursor-pointer"
+                      className="app-link osama-pill flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>{isCatalogPickerOpen ? 'إخفاء كتالوج الإضافة' : 'إضافة أصناف أخرى'}</span>
@@ -877,7 +878,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                                 cloudinaryConfig={cloudinaryConfig}
                                 targetSize={120}
                                 sizeVariant="thumbnail"
-                                containerClassName="w-12 h-12 rounded-xl bg-blue-soft border border-[var(--app-line)] shrink-0"
+                                containerClassName="ord-thumb w-12 h-12 rounded-xl bg-blue-soft border border-[var(--app-line)] shrink-0 overflow-hidden"
                                 className="w-full h-full object-cover"
                               />
                               <div className="min-w-0 flex-1 space-y-1">
@@ -1038,7 +1039,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
               )}
 
               {/* Step 1 Bottom Action Bar */}
-              <div className="bg-[var(--app-card-secondary)] border border-[var(--app-border)] rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-3 flex-wrap">
+              <div className="ord-sticky ord-sum bg-[var(--app-card-secondary)] border border-[var(--app-border)] rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-3 flex-wrap">
                 <div>
                   <div className="text-[11px] text-[var(--app-text-muted)] font-bold">إجمالي الفاتورة:</div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -1057,7 +1058,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                   type="button"
                   disabled={cart.length === 0}
                   onClick={() => setCurrentStep(2)}
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-black px-5 py-2.5 rounded-xl text-xs sm:text-sm flex items-center gap-2 shadow-sm transition active:scale-95 disabled:opacity-40 cursor-pointer"
+                  className="ord-cta bg-blue-600 hover:bg-blue-700 text-white font-black px-5 py-2.5 rounded-xl text-xs sm:text-sm flex items-center gap-2 shadow-sm transition active:scale-95 disabled:opacity-40 cursor-pointer"
                 >
                   <span>التالي: اختيار العميل والموقف المالي (2/3)</span>
                   <ArrowRight className="w-4 h-4 rotate-180" />
@@ -1069,7 +1070,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
 
           {/* ================= STEP 2: اختيار العميل والموقف المالي ================= */}
           {currentStep === 2 && (
-            <div className="space-y-4">
+            <div className="space-y-4 ord-main">
               
               {/* Customer Selector Section */}
               <div className="ord-card p-3.5 sm:p-4 space-y-3">
@@ -1206,7 +1207,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                   {/* 4 Financial KPIs Grid */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {/* KPI 1: Current Debt */}
-                    <div className="ord-card p-3 rounded-[var(--app-btn-radius)]">
+                    <div className="ord-card osama-card osama-card--debt p-3 rounded-[var(--app-btn-radius)]">
                       <div className="text-[10px] t-muted font-bold">المديونية الحالية:</div>
                       <div className="dream-amt t-navy text-sm sm:text-base mt-0.5">
                         {formatCurrency(balBefore)}
@@ -1214,7 +1215,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                     </div>
 
                     {/* KPI 2: Overdue / Due */}
-                    <div className="ord-card p-3 rounded-[var(--app-btn-radius)]">
+                    <div className="ord-card osama-card osama-card--due p-3 rounded-[var(--app-btn-radius)]">
                       <div className="text-[10px] t-risk font-bold">المستحقات والمتأخرات:</div>
                       <div className={`dream-amt text-sm sm:text-base mt-0.5 ${overdueBal > 0 ? 't-risk' : 't-muted'}`}>
                         {formatCurrency(overdueBal)}
@@ -1222,7 +1223,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                     </div>
 
                     {/* KPI 3: Credit Limit (+ المتبقي منه كسطر صغير بدل كارت مستقل مكرر) */}
-                    <div className="ord-card p-3 rounded-[var(--app-btn-radius)]">
+                    <div className="ord-card osama-card osama-card--credit p-3 rounded-[var(--app-btn-radius)]">
                       <div className="text-[10px] t-muted font-bold">الحد الائتماني:</div>
                       <div className="dream-amt t-navy text-sm sm:text-base mt-0.5">
                         {creditLimitVal > 0 ? formatCurrency(creditLimitVal) : 'بدون سقف'}
@@ -1233,13 +1234,30 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                     </div>
 
                     {/* KPI 4: Balance After Invoice */}
-                    <div className="panel-navy p-3 rounded-[var(--app-btn-radius)] border">
+                    <div className="panel-navy osama-card osama-card--after p-3 rounded-[var(--app-btn-radius)] border">
                       <div className="text-[10px] t-navy font-bold">الرصيد بعد الفاتورة:</div>
                       <div className="dream-amt t-navy text-sm sm:text-base mt-0.5">
                         {formatCurrency(balAfter)}
                       </div>
                     </div>
                   </div>
+
+                  {creditLimitVal > 0 && (
+                    <div className="ord-credit">
+                      <div className="ord-credit__top">
+                        <span>استهلاك الحد الائتماني</span>
+                        <span className={isCreditExceeded ? 'is-risk' : 'is-ok'}>
+                          {Math.round((balAfter / creditLimitVal) * 100)}% — المتبقي {formatCurrency(remainingCredit)}
+                        </span>
+                      </div>
+                      <div className="ord-credit__track">
+                        <div
+                          className={`ord-credit__fill ${isCreditExceeded ? 'is-risk' : (balAfter / creditLimitVal) > 0.85 ? 'is-warn' : 'is-ok'}`}
+                          style={{ width: `${Math.min(100, Math.max(0, (balAfter / creditLimitVal) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {/* Payment Method (from customer data - read only) */}
                   <div className="ord-card p-3 rounded-[var(--app-btn-radius)]">
@@ -1278,7 +1296,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
               )}
 
               {/* Step 2 Bottom Action Bar */}
-              <div className="ord-card p-3 sm:p-4 flex items-center justify-between gap-3 flex-wrap">
+              <div className="ord-card ord-sticky p-3 sm:p-4 flex items-center justify-between gap-3 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setCurrentStep(1)}
@@ -1304,7 +1322,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
 
           {/* ================= STEP 3: مراجعة وتأكيد حفظ الفاتورة ================= */}
           {currentStep === 3 && (
-            <div className="space-y-4">
+            <div className="space-y-4 ord-main">
               
               {/* Order & Customer Summary Box */}
               <div className="ord-card p-4 space-y-3">
@@ -1479,7 +1497,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
               </div>
 
               {/* Step 3 Bottom Action Bar */}
-              <div className="ord-card p-3 sm:p-4 flex items-center justify-between gap-3 flex-wrap">
+              <div className="ord-card ord-sticky p-3 sm:p-4 flex items-center justify-between gap-3 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setCurrentStep(2)}
@@ -1502,6 +1520,31 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
 
             </div>
           )}
+
+          {/* ملخص الفاتورة الثابت على الجنب (قراءة فقط — نفس الأرقام الموجودة) */}
+          <aside className="ord-side" aria-label="ملخص الفاتورة">
+            <div className="ord-side__title">ملخص الفاتورة</div>
+            {activeCustomer && (
+              <div className="ord-side__cust">
+                <span>العميل</span>
+                <strong>{activeCustomer.name}</strong>
+              </div>
+            )}
+            <div className="ord-side__row"><span>الأصناف</span><b>{cart.length}</b></div>
+            <div className="ord-side__row"><span>كراتين / قطع</span><b>{summary.totalCartons} / {summary.totalPieces}</b></div>
+            {promoSavingsSummary.totalSaved > 0 && (
+              <div className="ord-side__row is-ok"><span>خصم خاص</span><b>- {formatCurrency(promoSavingsSummary.totalSaved)}</b></div>
+            )}
+            <div className="ord-side__total">
+              <span>الصافي المطلوب سداده</span>
+              <b>{formatCurrency(summary.grandTotal)}</b>
+            </div>
+            {activeCustomer && creditLimitVal > 0 && (
+              <div className={`ord-side__row ${isCreditExceeded ? 'is-risk' : 'is-ok'}`}>
+                <span>المتبقي من الحد</span><b>{formatCurrency(remainingCredit)}</b>
+              </div>
+            )}
+          </aside>
 
         </div>
 

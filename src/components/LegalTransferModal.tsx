@@ -39,7 +39,7 @@ export const LegalTransferModal: React.FC<LegalTransferModalProps> = ({
   const overdue = customer.totalOverdueAndDue ?? customer.overdueBalance ?? debt;
 
   return (
-    <div className="lg-overlay fixed inset-0 z-50 flex items-center justify-center p-3 animate-in fade-in">
+    <div className="lg-overlay fixed inset-0 z-50 flex items-center justify-center p-3">
       <div className="lg-modal" role="dialog" aria-modal="true" aria-label="إحالة العميل للشؤون القانونية">
         <div className="lg-hd">
           <div className="lg-hd__main">

@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import '../styles/team-polish.css';
+import '../styles/team-ui.css';
 import { useApp } from '../context/AppContext';
 import {
   doesCustomerBelongToRep,
@@ -359,14 +360,9 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
   // Pending users waiting for approval (Memoized)
   const pendingUsers = useMemo(() => users.filter((u) => {
     if (u.approvalStatus !== 'pending_approval') return false;
-    if (isSuperAdminOrDev) return true;
-    if (currentUser?.role === 'branch_manager') {
-      return u.branchName === currentUser.branchName;
-    }
-    return currentUser?.role === 'supervisor' &&
-      u.role === 'sales_rep' &&
-      u.branchName === currentUser.branchName;
-  }), [users, isSuperAdminOrDev, currentUser?.role, currentUser?.branchName]);
+    // تفعيل الحسابات للمطور والدعم الفني فقط
+    return currentUser?.role === 'developer' || currentUser?.role === 'technical_support';
+  }), [users, currentUser?.role]);
 
   // Active users are filtered once, then rendered in small pages to keep the table responsive.
   const activeUsers = useMemo(() => users.filter((u) => {
@@ -813,7 +809,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
           </div>
 
           {syncToast && (
-            <div className="p-3 rounded-xl text-xs font-bold flex items-center gap-2 bg-emerald-500/20 border border-emerald-300/30 text-emerald-50 animate-in fade-in">
+            <div className="p-3 rounded-xl text-xs font-bold flex items-center gap-2 bg-emerald-500/20 border border-emerald-300/30 text-emerald-50">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{syncToast}</span>
             </div>
@@ -823,7 +819,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
             <div className="bg-white rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm border border-amber-200">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center font-black shrink-0 text-amber-700">
-                  <Sparkles className="w-5 h-5 animate-bounce" />
+                  <Sparkles className="w-5 h-5" />
                 </div>
                 <div>
                   <p className="text-sm font-black text-slate-900">
@@ -849,10 +845,10 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
 
       {/* PENDING APPROVALS SECTION (Requests from register page) */}
       {pendingUsers.length > 0 && (
-        <div className="panel-warn rounded-3xl border p-5 shadow-xs space-y-3 animate-in fade-in">
+        <div className="panel-warn rounded-3xl border p-5 shadow-xs space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-[var(--app-accent)] animate-ping"></span>
+              <span className="w-3 h-3 rounded-full bg-[var(--app-accent)]"></span>
               <h3 className="font-black text-sm text-slate-900 flex items-center gap-1.5">
                 <Clock className="w-4 h-4" />
                 <span>طلبات تسجيل الحسابات بانتظار تفعيل الإدارة (<span className="app-num">{pendingUsers.length}</span>)</span>
@@ -971,9 +967,9 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
             </div>
 
             {/* Filters Row */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="tm-filters">
               {/* Branch Filter */}
-              <div className="flex items-center gap-1.5 bg-white border border-[var(--app-line)] rounded-xl px-2.5 py-1.5 text-xs">
+              <div className="tm-fchip">
                 <span className="text-slate-400 font-bold">الفرع:</span>
                 <select
                   value={selectedBranchFilter}
@@ -988,7 +984,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
               </div>
 
               {/* Role Filter */}
-              <div className="flex items-center gap-1.5 bg-white border border-[var(--app-line)] rounded-xl px-2.5 py-1.5 text-xs">
+              <div className="tm-fchip">
                 <span className="text-slate-400 font-bold">الصلاحية:</span>
                 <select
                   value={selectedRoleFilter}
@@ -1006,7 +1002,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
               </div>
 
               {/* Sector Filter */}
-              <div className="flex items-center gap-1 bg-white border border-[var(--app-line)] rounded-xl p-1 text-xs">
+              <div className="tm-fseg">
                 {([
                   { id: 'all', label: 'الكل' },
                   { id: 'home', label: 'منزلي' },
@@ -1016,11 +1012,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                     key={opt.id}
                     type="button"
                     onClick={() => setSelectedSectorFilter(opt.id)}
-                    className={`px-2.5 py-1 rounded-lg font-black transition ${
-                      selectedSectorFilter === opt.id
-                        ? 'bg-[var(--app-navy)] text-white'
-                        : 'text-slate-500 hover:bg-slate-50'
-                    }`}
+                    className={`tm-fseg__b ${selectedSectorFilter === opt.id ? 'is-on' : ''}`}
                   >
                     {opt.label}
                   </button>
@@ -1056,7 +1048,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
             <button
               type="button"
               onClick={() => setVisibleUsersCount((c) => c + USERS_PER_PAGE)}
-              className="app-pill px-4 py-1.5 text-xs font-black bg-blue-600 text-white border-blue-600 hover:bg-blue-700"
+              className="tm-more"
             >
               عرض المزيد ({activeUsers.length - visibleUsers.length} متبقي)
             </button>
@@ -1073,7 +1065,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
 
   {/* 1. Mobile Cards View (Hidden on Tablet / Desktop) */}
         {!isDesktopView && (
-        <div className="block sm:hidden divide-y divide-slate-100">
+        <div className="block sm:hidden tm-ulist">
           {visibleUsers.map((user) => {
             const cfg = roleConfigs[user.role] || roleConfigs.sales_rep;
             const isCurrent = currentUser?.id === user.id;
@@ -1082,10 +1074,10 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
             const RoleIcon = cfg.icon;
 
             return (
-              <div key={user.id} className={`p-4 space-y-3 ${isCurrent ? 'row-brass' : ''}`}>
+              <div key={user.id} className={`tm-ucard tm-rb--${user.role} space-y-3 ${isCurrent ? 'is-me' : ''}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-10 h-10 rounded-2xl bg-[var(--app-navy)] text-white flex items-center justify-center font-black text-sm shrink-0 shadow-xs">
+                    <div className="tm-av">
                       {user.name.charAt(0)}
                     </div>
                     <div>
@@ -1108,7 +1100,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                 </div>
 
                 {/* Details Grid */}
-                <div className="bg-slate-light p-2.5 rounded-2xl text-xs space-y-1.5 border border-slate-border-soft">
+                <div className="tm-ugrid text-xs space-y-1.5">
                   <div className="flex justify-between">
                     <span className="text-slate-400">الفرع:</span>
                     <span className="font-bold text-slate-800">{user.branchName}</span>
@@ -1119,7 +1111,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                       <button
                         type="button"
                         onClick={() => setViewingRepUser(user)}
-                        className="app-pill px-2.5 py-1 rounded-full text-[10px] app-num"
+                        className="tm-chipbtn app-num"
                         title="عرض قائمة العملاء والمديونيات والحد الائتماني لهذا المندوب"
                       >
                         {repCustCount} عميل (عرض التفاصيل)
@@ -1132,7 +1124,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                       <select
                         value={user.supervisorId || ''}
                         onChange={(e) => assignSupervisor(user.id, e.target.value)}
-                        className="bg-white border border-slate-200 rounded-lg px-2 py-0.5 text-xs font-bold text-slate-800 focus:outline-none"
+                        className="tm-sel"
                       >
                         <option value="">بدون مشرف مباشر</option>
                         {user.supervisorId && !branchSupervisors.some((s) => s.id === user.supervisorId) && (
@@ -1158,7 +1150,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <button
                     onClick={() => handleCopyUserCredentials(user)}
-                    className="app-btn app-btn-ghost flex-1 py-2 text-xs"
+                    className="tm-act tm-act--copy flex-1"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     <span>{copiedCredentials === user.id ? 'تم النسخ!' : 'نسخ بيانات الدخول'}</span>
@@ -1166,9 +1158,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
 
                   <button
                     onClick={() => loginAs(user.id)}
-                    className={`px-3 py-2 text-xs font-black flex items-center gap-1 ${
-                      isCurrent ? 'tint-brass border border-[rgba(201,154,67,.4)] app-ink-brass rounded-[10px]' : 'app-btn app-btn-primary'
-                    }`}
+                    className={`tm-act ${isCurrent ? 'tm-act--me' : 'tm-act--login'}`}
                   >
                     <UserCheck className="w-3.5 h-3.5" />
                     <span>{isCurrent ? 'حسابك الحالي' : 'تبديل الحساب'}</span>
@@ -1177,7 +1167,8 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                   {isSuperAdminOrDev && (
                     <button
                       onClick={() => handleOpenEditModal(user)}
-                      className="chip-btn p-2"
+                      className="tm-act tm-act--edit"
+                      aria-label="تعديل"
                     >
                       <Edit2 className="w-4 h-4" />
                     </button>
@@ -1375,7 +1366,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
       {/* MODERN RESPONSIVE ADD / EDIT EMPLOYEE MODAL (متناسق مع كافة الشاشات) */}
       {/* ========================================================================= */}
       {showAddUserModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-2xl w-full p-5 sm:p-7 space-y-5 shadow-2xl border border-slate-200 max-h-[92vh] sm:max-h-[90vh] overflow-y-auto flex flex-col">
             
             {/* Modal Header */}
@@ -1758,7 +1749,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
 
       {/* APPROVAL & SUPERVISOR ASSIGNMENT MODAL */}
       {approvingUser && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-3">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-border-soft pb-3">
               <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
@@ -1853,7 +1844,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
 
       {/* VIEWING REP CUSTOMERS MODAL */}
       {viewingRepUser && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
             {/* Header */}
             <div className="p-4 sm:p-5 navy-panel text-white flex items-center justify-between">
@@ -1907,15 +1898,15 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                 <div className="p-4 sm:p-5 space-y-4 flex-1 overflow-y-auto">
                   {/* Stat Cards */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="bg-slate-light p-3.5 rounded-2xl border border-[var(--app-line)]">
+                    <div className="osk osk--sales p-3.5 rounded-2xl">
                       <div className="text-[11px] text-slate-500 font-bold">إجمالي العملاء المسندين</div>
                       <div className="text-lg font-black text-slate-900 mt-1 dream-amt">{repCustomers.length} <span className="text-xs text-slate-400 font-normal">عميل</span></div>
                     </div>
-                    <div className="bg-red-light p-3.5 rounded-2xl border border-[rgba(179,74,74,.25)]">
+                    <div className="osk osk--debt p-3.5 rounded-2xl">
                       <div className="text-[11px] text-[var(--app-risk)] font-bold">إجمالي مديونيات العملاء</div>
                       <div className="text-lg font-black text-[var(--app-risk)] mt-1 dream-amt">{formatCurrency(totalDebts)}</div>
                     </div>
-                    <div className="bg-[var(--app-blue-soft)] p-3.5 rounded-2xl border border-[rgba(30,95,157,.24)]">
+                    <div className="osk osk--promo p-3.5 rounded-2xl">
                       <div className="text-[11px] text-[var(--app-blue)] font-bold">إجمالي الحدود الائتمانية</div>
                       <div className="text-lg font-black text-[var(--app-blue)] mt-1 dream-amt">{formatCurrency(totalLimits)}</div>
                     </div>
@@ -2018,7 +2009,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
 
       {/* SYNC & MATCHING REPORT MODAL */}
       {syncModalData?.open && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
             {/* Header */}
             <div className="p-4 sm:p-5 navy-panel text-white flex items-center justify-between">
@@ -2054,17 +2045,17 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
 
               {/* Stats overview */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <div className="bg-slate-light p-3 rounded-2xl border border-[var(--app-line)]">
+                <div className="osk osk--sales p-3 rounded-2xl">
                   <span className="text-slate-500 font-bold">إجمالي العملاء:</span>
                   <div className="text-lg font-black text-slate-900 mt-0.5 dream-amt">{customers.length} عميل</div>
                 </div>
-                <div className="panel-ok p-3 rounded-2xl border">
+                <div className="osk osk--collection p-3 rounded-2xl">
                   <span className="font-bold">تم ربطهم بالمندوب:</span>
                   <div className="text-lg font-black mt-0.5 dream-amt">
                     {customers.filter((c) => c.repId || c.salesRepName || c.repName).length} عميل
                   </div>
                 </div>
-                <div className="tint-brass p-3 rounded-2xl border border-[rgba(201,154,67,.35)]">
+                <div className="osk osk--warn p-3 rounded-2xl">
                   <span className="font-bold">المناديب المسجلين:</span>
                   <div className="text-lg font-black mt-0.5 dream-amt">
                     {users.filter((u) => u.role === 'sales_rep').length} مندوب
@@ -2199,7 +2190,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
 
       {/* MODAL: DUPLICATE MERGE RESULTS */}
       {mergeModalData?.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="bg-white rounded-3xl max-w-xl w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
             <div className="p-5 navy-panel text-white flex items-center justify-between">
               <div className="flex items-center gap-3">

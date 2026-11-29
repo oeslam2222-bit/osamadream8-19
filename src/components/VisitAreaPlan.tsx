@@ -1,0 +1,647 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { MapPin, Phone, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { supabase } from '../services/supabaseService';
+import { normalizeArabicText } from '../services/arabicMatchingService';
+import { geoStatusBadgeMeta } from '../services/geoVerificationService';
+import type { Customer, CustomerVisit } from '../types';
+import { visitFlags, isCountedVisit } from '../services/visitResult';
+import '../styles/visit-plan.css';
+
+export type PlanReason = 'collection' | 'order' | 'followup' | 'return' | 'absent';
+
+const REASONS: { id: PlanReason; label: string }[] = [
+  { id: 'collection', label: 'تحصيل' },
+  { id: 'order', label: 'أمر بيع' },
+  { id: 'followup', label: 'متابعة' },
+  { id: 'return', label: 'مرتجع' },
+  { id: 'absent', label: 'العميل غير متواجد' },
+];
+
+interface AreaPlan {
+  id: string;
+  plan_date: string;
+  rep_id: string;
+  rep_name: string | null;
+  branch_name: string | null;
+  governorate: string;
+  region: string | null;
+  note: string | null;
+  assigned_by_name: string | null;
+  recurring?: boolean | null;
+  weekdays?: number[] | null;
+}
+
+const DAYS = [
+  { d: 6, l: 'السبت' }, { d: 0, l: 'الأحد' }, { d: 1, l: 'الإثنين' }, { d: 2, l: 'الثلاثاء' },
+  { d: 3, l: 'الأربعاء' }, { d: 4, l: 'الخميس' }, { d: 5, l: 'الجمعة' },
+];
+const dayName = (d: number) => DAYS.find((x) => x.d === d)?.l || '';
+const weekdayOf = (iso: string) => new Date(`${iso}T12:00:00`).getDay();
+const addDays = (iso: string, n: number) => {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const planApplies = (p: AreaPlan, iso: string) =>
+  p.recurring
+    ? (p.weekdays || []).includes(weekdayOf(iso)) && String(p.plan_date).slice(0, 10) <= iso
+    : String(p.plan_date).slice(0, 10) === iso;
+
+interface Props {
+  todayStr: string;
+  onStart: (customer: Customer, reason: PlanReason) => void;
+}
+
+const MANAGER_ROLES = ['supervisor', 'branch_manager', 'admin', 'developer'];
+const PAGE = 30;
+
+export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
+  const { currentUser, users, getVisibleCustomers, getVisibleVisits } = useApp();
+  // كل الزيارات بما فيها المرتجع، عشان الكارت يتعلّم «اتزار» بعد تسجيل المرتجع كمان
+  const visits = useMemo(() => {
+    const v = getVisibleVisits();
+    return (Array.isArray(v) ? v : []) as CustomerVisit[];
+  }, [getVisibleVisits]);
+  const role = String(currentUser?.role || '');
+  const isManager = MANAGER_ROLES.includes(role);
+  const isRep = role === 'sales_rep';
+
+  const [date, setDate] = useState(todayStr);
+  const [allPlans, setAllPlans] = useState<AreaPlan[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [repId, setRepId] = useState('');
+  const [gov, setGov] = useState('');
+  const [region, setRegion] = useState('');
+  const [note, setNote] = useState('');
+  const [reasonOf, setReasonOf] = useState<Record<string, PlanReason>>({});
+  const [limits, setLimits] = useState<Record<string, number>>({});
+  const [weekly, setWeekly] = useState(false);
+  const [days, setDays] = useState<number[]>([]);
+
+  const customers = useMemo(() => getVisibleCustomers() as Customer[], [getVisibleCustomers]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const end = addDays(date, 6);
+      let { data, error: err } = await supabase
+        .from('visit_area_plans')
+        .select('*')
+        .or(`recurring.eq.true,and(plan_date.gte.${date},plan_date.lte.${end})`)
+        .order('created_at', { ascending: true });
+      if (err && /recurring|column/i.test(err.message || '')) {
+        // لسه ما اتشغّلش سكريبت الجدول الأسبوعي: نرجع للخطة اليومية بس
+        const r2 = await supabase.from('visit_area_plans').select('*').gte('plan_date', date).lte('plan_date', end).order('created_at', { ascending: true });
+        data = r2.data;
+        err = r2.error;
+      }
+      if (err) {
+        if (err.code === '42P01' || /does not exist|schema cache/i.test(err.message || '')) {
+          setError('جدول خطة المنطقة لسه ما اتعملش. شغّل سكريبت visit_area_plans.sql في Supabase.');
+        } else {
+          setError('تعذر تحميل خطة المنطقة. جرّب تحديث الصفحة.');
+        }
+        setAllPlans([]);
+      } else {
+        setAllPlans((data || []) as AreaPlan[]);
+      }
+    } catch {
+      setError('تعذر تحميل خطة المنطقة. جرّب تحديث الصفحة.');
+    } finally {
+      setLoading(false);
+    }
+  }, [date]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const plans = useMemo(() => allPlans.filter((p) => planApplies(p, date)), [allPlans, date]);
+
+  // جدول الأسبوع للمندوب (7 أيام من التاريخ المختار)
+  const weekRows = useMemo(() => {
+    if (!isRep) return [] as { iso: string; label: string; items: AreaPlan[] }[];
+    return Array.from({ length: 7 }, (_, i) => {
+      const iso = addDays(date, i);
+      return {
+        iso,
+        label: dayName(weekdayOf(iso)),
+        items: allPlans.filter((p) => p.rep_id === currentUser?.id && planApplies(p, iso)),
+      };
+    });
+  }, [isRep, allPlans, date, currentUser?.id]);
+
+  const myPlans = useMemo(() => {
+    if (isRep) return plans.filter((p) => p.rep_id === currentUser?.id);
+    return plans;
+  }, [plans, isRep, currentUser?.id]);
+
+  const repOptions = useMemo(() => {
+    const branch = normalizeArabicText(currentUser?.branchName || '');
+    return (users || [])
+      .filter((u) => u.role === 'sales_rep')
+      .filter((u) => role === 'admin' || role === 'developer' || normalizeArabicText(u.branchName || '') === branch)
+      .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ar'));
+  }, [users, role, currentUser?.branchName]);
+
+  // عملاء المندوب المختار (لو مفيش مندوب مختار: كل العملاء الظاهرين)
+  const poolForForm = useMemo(() => {
+    if (!repId) return customers;
+    const rep = (users || []).find((u) => u.id === repId);
+    const name = normalizeArabicText(rep?.name || '');
+    if (!name) return [] as Customer[];
+    return customers.filter((c) => normalizeArabicText(c.salesRepName || c.repName || '') === name);
+  }, [customers, users, repId]);
+
+  // المحافظات الخاصة بالمندوب مع عدد عملاء كل محافظة
+  const govOptions = useMemo(() => {
+    const m = new Map<string, number>();
+    poolForForm.forEach((c) => {
+      const g = String(c.governorate || '').trim();
+      if (g) m.set(g, (m.get(g) || 0) + 1);
+    });
+    return Array.from(m.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ar'));
+  }, [poolForForm]);
+
+  // مناطق المحافظة المختارة مع عدد العملاء
+  const regionOptions = useMemo(() => {
+    if (!gov) return [] as { name: string; count: number }[];
+    const g = normalizeArabicText(gov);
+    const m = new Map<string, number>();
+    poolForForm.forEach((c) => {
+      if (normalizeArabicText(c.governorate || '') === g && c.region) {
+        const r = String(c.region).trim();
+        m.set(r, (m.get(r) || 0) + 1);
+      }
+    });
+    return Array.from(m.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ar'));
+  }, [poolForForm, gov]);
+
+  // عدد العملاء في الاختيار الحالي (محافظة أو محافظة+منطقة)
+  const pickedCount = useMemo(() => {
+    if (!gov) return 0;
+    const g = normalizeArabicText(gov);
+    const r = region ? normalizeArabicText(region) : '';
+    return poolForForm.filter(
+      (c) => normalizeArabicText(c.governorate || '') === g && (!r || normalizeArabicText(c.region || '') === r)
+    ).length;
+  }, [poolForForm, gov, region]);
+
+  // لو المحافظة المختارة مش من محافظات المندوب الجديد، نصفّرها
+  useEffect(() => {
+    if (gov && !govOptions.some((g) => g.name === gov)) {
+      setGov('');
+      setRegion('');
+    }
+  }, [govOptions, gov]);
+
+  const visitsOnDate = useMemo(() => {
+    const byId = new Map<string, CustomerVisit>();
+    const byCode = new Map<string, CustomerVisit>();
+    visits.forEach((v) => {
+      if (String(v.date || '').slice(0, 10) !== date) return;
+      if (v.customerId) byId.set(v.customerId, v);
+      if (v.customerCode) byCode.set(v.customerCode, v);
+    });
+    return { byId, byCode };
+  }, [visits, date]);
+
+  // عدد أيام الزيارة للعميل في الشهر: زيارة واحدة في اليوم مهما كان نوعها (تحصيل/مرتجع/أمر بيع)
+  const monthDays = useMemo(() => {
+    const prefix = date.slice(0, 7);
+    const m = new Map<string, Set<string>>();
+    visits.forEach((v) => {
+      if (v.isArchived || v.status === 'ملغاة' || v.status === 'مجدولة') return;
+      const d = String(v.date || '').slice(0, 10);
+      if (!d.startsWith(prefix)) return;
+      const key = v.customerId || v.customerCode;
+      if (!key) return;
+      if (!m.has(key)) m.set(key, new Set());
+      (m.get(key) as Set<string>).add(d);
+    });
+    return m;
+  }, [visits, date]);
+  const monthCount = useCallback(
+    (c: Customer) => Math.max(monthDays.get(c.id)?.size || 0, c.code ? monthDays.get(c.code)?.size || 0 : 0),
+    [monthDays]
+  );
+
+  const lastVisitOf = useMemo(() => {
+    const m = new Map<string, string>();
+    visits.forEach((v) => {
+      const key = v.customerId || v.customerCode;
+      if (!key) return;
+      const d = String(v.date || '').slice(0, 10);
+      if (d && (!m.get(key) || d > (m.get(key) as string))) m.set(key, d);
+    });
+    return m;
+  }, [visits]);
+
+  const customersOfPlan = useCallback(
+    (p: AreaPlan): Customer[] => {
+      const g = normalizeArabicText(p.governorate);
+      const r = p.region ? normalizeArabicText(p.region) : '';
+      const repUser = (users || []).find((u) => u.id === p.rep_id);
+      const repName = normalizeArabicText(p.rep_name || repUser?.name || '');
+      return customers
+        .filter((c) => {
+          if (normalizeArabicText(c.governorate || '') !== g) return false;
+          if (r && normalizeArabicText(c.region || '') !== r) return false;
+          if (!repName) return false;
+          return normalizeArabicText(c.salesRepName || c.repName || '') === repName;
+        })
+        .sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0));
+    },
+    [customers, users]
+  );
+
+  const doneOf = useCallback(
+    (c: Customer) => visitsOnDate.byId.get(c.id) || (c.code ? visitsOnDate.byCode.get(c.code) : undefined),
+    [visitsOnDate]
+  );
+
+  // زيارات اليوم: زيارة واحدة لكل عميل (تحصيل + مرتجع + أمر بيع = زيارة واحدة) مع علامة خارج الجدول
+  const todayVisits = useMemo(() => {
+    const byCust = new Map<string, Customer>();
+    customers.forEach((c) => { byCust.set(c.id, c); if (c.code) byCust.set(c.code, c); });
+    const units = new Map<string, { c?: Customer; name: string; rep: string; f: { collection: boolean; order: boolean; ret: boolean } }>();
+    visits.forEach((v) => {
+      if (String(v.date || '').slice(0, 10) !== date || !isCountedVisit(v)) return;
+      const key = v.customerId || v.customerCode || v.id;
+      if (!key) return;
+      const f = visitFlags(v);
+      const prev = units.get(String(key));
+      if (prev) {
+        prev.f = { collection: prev.f.collection || f.collection, order: prev.f.order || f.order, ret: prev.f.ret || f.ret };
+      } else {
+        const c = (v.customerId && byCust.get(v.customerId)) || (v.customerCode ? byCust.get(v.customerCode) : undefined) || undefined;
+        units.set(String(key), { c, name: (c?.storeName || c?.name || (v as any).customerName || 'عميل'), rep: String(v.repName || ''), f });
+      }
+    });
+    return Array.from(units.values()).map((u) => {
+      const repN = normalizeArabicText(u.rep);
+      const g = normalizeArabicText(u.c?.governorate || '');
+      const r = normalizeArabicText(u.c?.region || '');
+      const planned = plans.some((p) => {
+        const pn = normalizeArabicText(p.rep_name || (users || []).find((x) => x.id === p.rep_id)?.name || '');
+        if (repN && pn && pn !== repN) return false;
+        if (normalizeArabicText(p.governorate) !== g) return false;
+        return !p.region || normalizeArabicText(p.region) === r;
+      });
+      return { ...u, planned };
+    });
+  }, [visits, date, customers, plans, users]);
+
+  const suggest = useCallback(
+    (c: Customer): PlanReason => {
+      if ((Number(c.balance) || 0) > 0) return 'collection';
+      const last = lastVisitOf.get(c.id) || (c.code ? lastVisitOf.get(c.code) : undefined);
+      if (!last) return 'followup';
+      const days = (Date.now() - new Date(last).getTime()) / 86400000;
+      return days > 30 ? 'followup' : 'order';
+    },
+    [lastVisitOf]
+  );
+
+  const TIER_W: Record<string, number> = { 'مميز': 15, 'راقي': 10, 'متوسط': 5 };
+  /** أولوية الزيارة: مستحقات + مدة بدون زيارة + تصنيف العميل */
+  const smartInfo = useCallback(
+    (c: Customer) => {
+      const last = lastVisitOf.get(c.id) || (c.code ? lastVisitOf.get(c.code) : undefined);
+      const days = last ? Math.max(0, Math.floor((Date.now() - new Date(last).getTime()) / 86400000)) : null;
+      const bal = Number(c.balance) || 0;
+      const score =
+        (bal > 0 ? 40 + Math.min(bal / 1000, 30) : 0) +
+        (days === null ? 30 : Math.min(days, 60) * 0.5) +
+        (TIER_W[String(c.tier || '')] || 0) +
+        (c.isKeyAccount ? 10 : 0);
+      const level: 'high' | 'mid' | 'low' = score >= 60 ? 'high' : score >= 30 ? 'mid' : 'low';
+      return { days, bal, score, level };
+    },
+    [lastVisitOf]
+  );
+
+  const addPlan = async () => {
+    if (!repId || !gov || saving) return;
+    if (weekly && days.length === 0) { setError('اختار يوم واحد على الأقل للجدول الأسبوعي.'); return; }
+    const rep = repOptions.find((u) => u.id === repId);
+    if (!rep) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const { error: err } = await supabase.from('visit_area_plans').insert({
+        plan_date: date,
+        rep_id: rep.id,
+        rep_name: rep.name,
+        branch_name: rep.branchName || currentUser?.branchName || null,
+        governorate: gov,
+        region: region || null,
+        note: note.trim() || null,
+        ...(weekly ? { recurring: true, weekdays: days } : {}),
+        assigned_by: currentUser?.id || null,
+        assigned_by_name: currentUser?.name || null,
+      });
+      if (err) {
+        setError(weekly && /recurring|weekdays|column/i.test(err.message || '') ? 'شغّل سكريبت visit_area_weekly.sql في Supabase الأول.' : 'تعذر حفظ الخطة. اتأكد من صلاحيتك على فرع المندوب.');
+      } else {
+        setNote('');
+        setRegion('');
+        setDays([]);
+        setWeekly(false);
+        await load();
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removePlan = async (id: string) => {
+    const { error: err } = await supabase.from('visit_area_plans').delete().eq('id', id);
+    if (err) setError('تعذر حذف الخطة.');
+    else setAllPlans((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const todayStats = useMemo(() => {
+    let total = 0, done = 0, due = 0;
+    if (isRep) {
+      const seen = new Set<string>();
+      myPlans.forEach((p) => {
+        customersOfPlan(p).forEach((c) => {
+          if (seen.has(c.id)) return;
+          seen.add(c.id);
+          total += 1;
+          if (doneOf(c)) done += 1;
+          else due += Math.max(0, Number(c.balance) || 0);
+        });
+      });
+    }
+    return { total, done, due };
+  }, [isRep, myPlans, customersOfPlan, doneOf]);
+
+  if (!isManager && !isRep) return null;
+
+  return (
+    <section className="vap" dir="rtl" aria-label="خطة المنطقة اليومية">
+      <div className="vap__head">
+        <div>
+          <div className="vap__title">{isRep ? 'خطتي اليوم' : 'خطة المناطق اليومية'}</div>
+          <div className="vap__sub">
+            {isRep ? 'عملاء المنطقة اللي اتحددت لك، مع سبب الزيارة.' : 'حدد لكل مندوب المحافظة اللي هيزورها.'}
+          </div>
+        </div>
+        <input type="date" className="vap__date" value={date} onChange={(e) => setDate(e.target.value || todayStr)} aria-label="تاريخ الخطة" />
+        <button type="button" className="vap-btn vap-btn--ghost" onClick={load} aria-label="تحديث الخطة">
+          <RefreshCw className="w-3.5 h-3.5 inline-block ml-1" aria-hidden="true" />
+          تحديث
+        </button>
+      </div>
+
+      {error && <div className="vap__err">{error}</div>}
+
+      {isManager && (
+        <div className="vap__form">
+          <select value={repId} onChange={(e) => setRepId(e.target.value)} aria-label="المندوب">
+            <option value="">اختر المندوب</option>
+            {repOptions.map((u) => (
+              <option key={u.id} value={u.id}>{u.name}</option>
+            ))}
+          </select>
+          <select value={gov} onChange={(e) => { setGov(e.target.value); setRegion(''); }} aria-label="المحافظة">
+            <option value="">{repId ? 'محافظات المندوب' : 'اختر المحافظة'}</option>
+            {govOptions.map((g) => (
+              <option key={g.name} value={g.name}>{g.name} ({g.count} عميل)</option>
+            ))}
+          </select>
+          <select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="المنطقة" disabled={!gov}>
+            <option value="">كل مناطق المحافظة</option>
+            {regionOptions.map((r) => (
+              <option key={r.name} value={r.name}>{r.name} ({r.count} عميل)</option>
+            ))}
+          </select>
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة للمندوب (اختياري)" aria-label="ملاحظة" />
+          <button type="button" className="vap-btn" onClick={addPlan} disabled={!repId || !gov || saving}>
+            <Plus className="w-3.5 h-3.5 inline-block ml-1" aria-hidden="true" />
+            {saving ? 'جارٍ الحفظ…' : 'تكليف'}
+          </button>
+          <div className="vap-weekly" style={{ gridColumn: '1 / -1' }}>
+            <label className="vap-weekly__t">
+              <input type="checkbox" checked={weekly} onChange={(e) => setWeekly(e.target.checked)} /> ثابت كل أسبوع
+            </label>
+            {weekly && (
+              <div className="vap-weekly__days" role="group" aria-label="أيام الأسبوع">
+                {DAYS.map((x) => (
+                  <button
+                    type="button"
+                    key={x.d}
+                    className={`vap-reason${days.includes(x.d) ? ' is-on' : ''}`}
+                    onClick={() => setDays((p) => (p.includes(x.d) ? p.filter((y) => y !== x.d) : [...p, x.d]))}
+                  >
+                    {x.l}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="vap__sub" style={{ gridColumn: '1 / -1' }}>
+            {repId && govOptions.length === 0
+              ? 'المندوب ده ماعندوش عملاء ليهم محافظة مسجلة.'
+              : gov
+              ? `${pickedCount} عميل في ${gov}${region ? ` — ${region}` : ''}${repId ? ' على المندوب المختار' : ''}`
+              : repId
+              ? `${govOptions.length} محافظة على المندوب المختار`
+              : 'اختر المندوب عشان تشوف محافظاته ومناطقه وعدد عملائه.'}
+          </div>
+        </div>
+      )}
+
+      {isRep && myPlans.length > 0 && (
+        <div className="vap-band">
+          <div className="vap-band__c vap-band__c--blue"><b>{todayStats.total}</b><span>عميل في خطتك</span></div>
+          <div className="vap-band__c vap-band__c--green"><b>{todayStats.done}</b><span>تمت زيارتهم</span></div>
+          <div className="vap-band__c vap-band__c--amber"><b>{todayStats.total - todayStats.done}</b><span>باقية</span></div>
+          <div className="vap-band__c vap-band__c--rose"><b>{Math.round(todayStats.due).toLocaleString('en-US')}</b><span>مستحق تحصيله (ج.م)</span></div>
+        </div>
+      )}
+
+      {isRep && (
+        <div className="vap-week" aria-label="جدول الأسبوع">
+          {weekRows.map((r, i) => (
+            <div className={`vap-week__d${i === 0 ? ' is-today' : ''}${r.items.length ? ' has' : ''}`} key={r.iso}>
+              <div className="vap-week__n">{r.label}</div>
+              <div className="vap-week__dt">{r.iso.slice(5)}</div>
+              {r.items.length === 0 ? (
+                <div className="vap-week__e">—</div>
+              ) : (
+                r.items.map((p) => (
+                  <div className="vap-week__p" key={p.id}>{p.governorate}{p.region ? ` • ${p.region}` : ''}</div>
+                ))
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {loading && myPlans.length === 0 && <div className="vap__empty">جارٍ تحميل الخطة…</div>}
+      {!loading && myPlans.length === 0 && !error && (
+        <div className="vap__empty">
+          {isRep ? 'مفيش منطقة متحددة لك في اليوم ده. اسأل المشرف.' : 'مفيش تكليفات في اليوم ده.'}
+        </div>
+      )}
+
+      {myPlans.map((p) => {
+        const list = customersOfPlan(p);
+        const done = list.filter((c) => doneOf(c)).length;
+        const pct = list.length ? Math.round((done / list.length) * 100) : 0;
+        const limit = limits[p.id] || PAGE;
+        return (
+          <div className="vap__plan" key={p.id}>
+            <div className="vap__planhead">
+              <MapPin className="w-4 h-4" aria-hidden="true" />
+              <span className="vap__gov">{p.governorate}{p.region ? ` — ${p.region}` : ''}</span>
+              {p.recurring && <span className="vap-tag vap-tag--ok">كل {(p.weekdays || []).map(dayName).join(' و ')}</span>}
+              {!isRep && <span className="vap__rep">المندوب: {p.rep_name}</span>}
+              <div className="vap__prog">
+                <div className="vap__bar"><div className="vap__fill" style={{ width: `${pct}%` }} /></div>
+                <div className="vap__pct">{done} من {list.length} عميل ({pct}%)</div>
+              </div>
+              {isManager && (
+                <button type="button" className="vap-btn vap-btn--danger" onClick={() => removePlan(p.id)} aria-label="حذف التكليف" title={p.recurring ? 'يحذف الجدول الأسبوعي كله' : undefined}>
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            {p.note && <div className="vap__note">{p.note}{p.assigned_by_name ? ` — ${p.assigned_by_name}` : ''}</div>}
+
+            {list.length === 0 ? (
+              <div className="vap__empty">مفيش عملاء ليهم محافظة "{p.governorate}" على المندوب ده.</div>
+            ) : isRep ? (
+              <>
+                <div className="vap__grid">
+                  {[...list]
+                    .map((c) => ({ c, v: doneOf(c), info: smartInfo(c) }))
+                    .sort((x, y) => (x.v ? 1 : 0) - (y.v ? 1 : 0) || y.info.score - x.info.score)
+                    .slice(0, limit)
+                    .map(({ c, v, info }) => {
+                      const sel = reasonOf[c.id] || suggest(c);
+                      const pinned = typeof c.latitude === 'number' && typeof c.longitude === 'number';
+                      const geo = v ? geoStatusBadgeMeta(v.geoVerification?.status) : null;
+                      return (
+                        <div className={`vap-card vap-card--${v ? 'done' : info.level}`} key={c.id}>
+                          <div className="vap-card__top">
+                            <div className="vap-card__name">{c.storeName || c.name}</div>
+                            {!v && (
+                              <span className={`vap-prio vap-prio--${info.level}`}>
+                                {info.level === 'high' ? 'أولوية عالية' : info.level === 'mid' ? 'متوسطة' : 'عادية'}
+                              </span>
+                            )}
+                            {v && <span className="vap-prio vap-prio--done">تمت</span>}
+                          </div>
+                          <div className="vap-card__meta">
+                            {c.code}{c.region ? ` • ${c.region}` : ''}{c.tier ? ` • ${c.tier}` : ''}
+                          </div>
+                          <div className="vap-facts">
+                            <div className="vap-fact vap-fact--bal">
+                              <b>{info.bal > 0 ? Math.round(info.bal).toLocaleString('en-US') : '0'}</b>
+                              <span>مستحق (ج.م)</span>
+                            </div>
+                            <div className="vap-fact vap-fact--month">
+                              <b>{monthCount(c)}</b>
+                              <span>زيارة هذا الشهر</span>
+                            </div>
+                            <div className="vap-fact vap-fact--days">
+                              <b>{info.days === null ? '—' : info.days}</b>
+                              <span>{info.days === null ? 'لم يُزر' : 'يوم من آخر زيارة'}</span>
+                            </div>
+                          </div>
+                          <div className="vap-tags">
+                            <span className={`vap-tag ${pinned ? (c.locationLocked ? 'vap-tag--ok' : '') : 'vap-tag--warn'}`}>
+                              {pinned ? (c.locationLocked ? 'موقع معتمد' : 'موقع مثبّت') : 'موقع غير مثبّت'}
+                            </span>
+                            {geo && (
+                              <span className={`vap-tag ${geo.tone === 'ok' ? 'vap-tag--ok' : geo.tone === 'risk' ? 'vap-tag--risk' : geo.tone === 'warn' ? 'vap-tag--warn' : ''}`}>
+                                {geo.label}
+                              </span>
+                            )}
+                          </div>
+                          {v ? (
+                            <div className="vap-card__meta">اتزار النهارده ({v.type})</div>
+                          ) : (
+                            <>
+                              <div className="vap-reasons" role="group" aria-label="سبب الزيارة">
+                                {REASONS.map((r) => (
+                                  <button
+                                    type="button"
+                                    key={r.id}
+                                    className={`vap-reason${sel === r.id ? ' is-on' : ''}`}
+                                    onClick={() => setReasonOf((prev) => ({ ...prev, [c.id]: r.id }))}
+                                  >
+                                    {r.label}{!reasonOf[c.id] && suggest(c) === r.id ? ' ✦' : ''}
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="vap-actions">
+                                {c.phone && (
+                                  <a className="vap-act" href={`tel:${c.phone}`} aria-label="اتصال">
+                                    <Phone className="w-3.5 h-3.5" aria-hidden="true" /> اتصال
+                                  </a>
+                                )}
+                                <button type="button" className="vap-go" onClick={() => onStart(c, sel)}>
+                                  ابدأ الزيارة
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+                {list.length > limit && (
+                  <div style={{ textAlign: 'center', marginTop: 10 }}>
+                    <button type="button" className="vap-btn vap-btn--ghost" onClick={() => setLimits((prev) => ({ ...prev, [p.id]: limit + PAGE }))}>
+                      عرض المزيد ({list.length - limit})
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : null}
+          </div>
+        );
+      })}
+
+      {todayVisits.length > 0 && (
+        <div className="vap__plan">
+          <div className="vap__gov" style={{ marginBottom: 6 }}>
+            زيارات اليوم ({todayVisits.length}){todayVisits.some((u) => !u.planned) ? ` • خارج الجدول: ${todayVisits.filter((u) => !u.planned).length}` : ''}
+          </div>
+          <div className="vap-tvl">
+            {todayVisits.map((u, i) => (
+              <div className="vap-tv" key={i}>
+                <div className="vap-tv__n">
+                  <b>{u.name}</b>
+                  <span>{[u.c?.governorate, u.c?.region].filter(Boolean).join(' • ')}{isManager && u.rep ? ` — ${u.rep}` : ''}</span>
+                </div>
+                <div className="vap-tags">
+                  {u.f.order && <span className="vap-tag vap-tag--ok">أمر بيع</span>}
+                  {u.f.collection && <span className="vap-tag vap-tag--ok">تحصيل</span>}
+                  {u.f.ret && <span className="vap-tag vap-tag--risk">مرتجع</span>}
+                  {!u.f.order && !u.f.collection && !u.f.ret && <span className="vap-tag">متابعة</span>}
+                  <span className={`vap-tag ${u.planned ? '' : 'vap-tag--warn'}`}>{u.planned ? 'ضمن الجدول' : 'خارج الجدول'}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
+
+export default VisitAreaPlan;

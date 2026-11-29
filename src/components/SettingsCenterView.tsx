@@ -89,7 +89,8 @@ export const SettingsCenterView: React.FC<SettingsCenterViewProps> = ({ onNaviga
   const { isDark, setTheme } = useTheme();
   const [tab, setTab] = useState<SettingsTab>('profile');
   // المندوب: ملف شخصي + مظهر + إشعارات فقط (بدون الفروع والبيانات والصلاحيات)
-  const isRepUser = currentUser?.role === 'sales_rep';
+  // الفروع والبيانات والصلاحيات للأدمن/المطور بس. باقي الأدوار (مدير فرع، مشرف، مندوب، كهرباء...) ملف + مظهر + إشعارات
+  const isRepUser = currentUser?.role !== 'admin' && currentUser?.role !== 'developer';
   const visibleTabs = isRepUser ? TABS.filter((t) => t.id === 'profile' || t.id === 'appearance' || t.id === 'notifications') : TABS;
   const [notify, setNotify] = useState<NotifySettings>(readNotify);
 
@@ -419,7 +420,7 @@ export const SettingsCenterView: React.FC<SettingsCenterViewProps> = ({ onNaviga
                   <button
                     type="button"
                     onClick={() => onNavigate('users')}
-                    className="text-[11px] font-extrabold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    className="sc-link"
                   >
                     تغيير كلمة مرور موظف آخر من شاشة الفريق والصلاحيات ←
                   </button>
@@ -598,6 +599,7 @@ export const SettingsCenterView: React.FC<SettingsCenterViewProps> = ({ onNaviga
                 البيانات والملفات
               </span>
             </div>
+            {(currentUser?.role === 'developer' || currentUser?.role === 'technical_support') && (
             <div className="sc-row">
               <div className="sc-row__icon sc-row__icon--teal">
                 <FileSpreadsheet size={15} />
@@ -612,6 +614,7 @@ export const SettingsCenterView: React.FC<SettingsCenterViewProps> = ({ onNaviga
                 </button>
               )}
             </div>
+            )}
             <div className="sc-row">
               <div className="sc-row__icon sc-row__icon--navy">
                 <Database size={15} />

@@ -22,6 +22,7 @@ import { fetchInvoiceRowById } from '../services/supabaseService';
 import { Invoice } from '../types';
 import { exportElectronicInvoiceToExcel, exportInvoiceForERP, resolveSafeCustomerCode } from '../services/excelService';
 import { downloadInvoicePDF } from '../services/pdfService';
+import '../styles/orders-modals-polish.css';
 import { formatCurrency } from '../services/invoiceService';
 import { resolveCustomerFinancials } from '../services/arabicMatchingService';
 import { CustomerOrderAnalyticsModal } from './CustomerOrderAnalyticsModal';
@@ -102,6 +103,8 @@ export const ExcelInvoicePreviewModal: React.FC<ExcelInvoicePreviewModalProps> =
       setTimeout(() => setDownloadSuccessToast(null), 3500);
     } catch (err) {
       console.error('Excel download failed:', err);
+      setDownloadSuccessToast('تعذّر تحميل ملف Excel — افتح الكونسول (F12) وابعت الخطأ.');
+      setTimeout(() => setDownloadSuccessToast(null), 5000);
     } finally {
       setIsDownloadingExcel(false);
     }
@@ -116,6 +119,8 @@ export const ExcelInvoicePreviewModal: React.FC<ExcelInvoicePreviewModalProps> =
       setTimeout(() => setDownloadSuccessToast(null), 3500);
     } catch (err) {
       console.error('ERP download failed:', err);
+      setDownloadSuccessToast('تعذّر تحميل شيت ERP — افتح الكونسول (F12) وابعت الخطأ.');
+      setTimeout(() => setDownloadSuccessToast(null), 5000);
     } finally {
       setIsDownloadingExcel(false);
     }
@@ -125,11 +130,14 @@ export const ExcelInvoicePreviewModal: React.FC<ExcelInvoicePreviewModalProps> =
   const handleDownloadPDF = async () => {
     setIsDownloadingPdf(true);
     try {
+      await new Promise((resolve) => setTimeout(resolve, 60)); // نخلّي السبينر يظهر قبل الرسم التقيل
       await downloadInvoicePDF(inv as any);
       setDownloadSuccessToast(`تم تحميل ملف PDF للفاتورة #${(inv as any).invoiceNumber} مباشرة على جهازك! 📄`);
       setTimeout(() => setDownloadSuccessToast(null), 3500);
     } catch (err) {
       console.error('PDF download failed:', err);
+      setDownloadSuccessToast('تعذّر تحميل ملف PDF — افتح الكونسول (F12) وابعت الخطأ.');
+      setTimeout(() => setDownloadSuccessToast(null), 5000);
     } finally {
       setIsDownloadingPdf(false);
     }
@@ -139,14 +147,17 @@ export const ExcelInvoicePreviewModal: React.FC<ExcelInvoicePreviewModalProps> =
   const handleDownloadBoth = async () => {
     setIsDownloadingBoth(true);
     try {
-      await downloadInvoicePDF(inv as any);
-      setDownloadSuccessToast('جاري استكمال تحميل ملف Excel أيضاً...');
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      // الإكسيل الأول (جوه ضغطة المستخدم) عشان المتصفح ما يحجبوش، وبعدين الـ PDF
       exportElectronicInvoiceToExcel(inv as any);
+      setDownloadSuccessToast('جاري تجهيز ملف PDF...');
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await downloadInvoicePDF(inv as any);
       setDownloadSuccessToast(`تم بنجاح تحميل ملف PDF وملف Excel للفاتورة #${(inv as any).invoiceNumber} مباشرة على جهازك! 📥⚡`);
       setTimeout(() => setDownloadSuccessToast(null), 4000);
     } catch (err) {
       console.error('Download both failed:', err);
+      setDownloadSuccessToast('تعذّر إكمال التحميل — افتح الكونسول (F12) وابعت الخطأ.');
+      setTimeout(() => setDownloadSuccessToast(null), 5000);
     } finally {
       setIsDownloadingBoth(false);
     }
@@ -204,7 +215,7 @@ export const ExcelInvoicePreviewModal: React.FC<ExcelInvoicePreviewModalProps> =
   return (
     <div
       id="excel-invoice-preview-modal"
-      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto animate-in fade-in"
+      className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
       dir="rtl"
     >
       <div role="dialog" aria-modal="true" className="modal-full-mobile relative z-[60] bg-[var(--app-card)] rounded-2xl sm:rounded-3xl shadow-2xl border border-[var(--app-border)] w-full max-w-full sm:max-w-lg max-h-[96vh] flex flex-col overflow-hidden">
@@ -232,7 +243,7 @@ export const ExcelInvoicePreviewModal: React.FC<ExcelInvoicePreviewModalProps> =
         </div>
 
         {/* شريط أدوات التحميل */}
-        <div className="px-3 sm:px-5 py-2.5 bg-[var(--app-card-secondary)] border-b border-[var(--app-border)] flex items-center gap-2 flex-wrap shrink-0">
+        <div className="inv-toolbar px-3 sm:px-5 py-2.5 bg-[var(--app-card-secondary)] border-b border-[var(--app-border)] flex items-center gap-2 flex-wrap shrink-0">
           <button
             onClick={handleDownloadExcel}
             disabled={isDownloadingExcel}
@@ -518,13 +529,13 @@ export const ExcelInvoicePreviewModal: React.FC<ExcelInvoicePreviewModalProps> =
 
         {/* توستات */}
         {copiedToast && (
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[70] bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 animate-in fade-in">
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[70] bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-[var(--app-ok)]" />
             تم نسخ جدول الأصناف — الصقه مباشرة في Excel أو أي برنامج جداول
           </div>
         )}
         {downloadSuccessToast && (
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[70] bg-emerald-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 animate-in fade-in max-w-[90vw]">
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[70] bg-emerald-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 max-w-[90vw]">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span className="truncate">{downloadSuccessToast}</span>
           </div>

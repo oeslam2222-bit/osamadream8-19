@@ -63,13 +63,13 @@ export const UnifiedTargetsHub: React.FC<UnifiedTargetsHubProps> = ({
 
       {/* Tab Panels */}
       {subTab === 'targets' && (
-        <div className="animate-in fade-in duration-200">
+        <div className="">
           <UnifiedRepPerformanceView />
         </div>
       )}
 
       {subTab === 'forecast' && (
-        <div className="animate-in fade-in duration-200">
+        <div className="">
           <CollectionForecastView />
         </div>
       )}

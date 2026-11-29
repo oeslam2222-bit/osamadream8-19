@@ -21,6 +21,7 @@ import {
   getUserAllowedTabs,
   resetUserPermissions,
   setUserAllowedTabs,
+  syncLocalPermissionsToCloud,
 } from '../services/permissionService';
 
 interface PermissionManagerModalProps {
@@ -115,6 +116,11 @@ export const PermissionManagerModal: React.FC<PermissionManagerModalProps> = ({ 
 
   useEffect(() => { setSaveMsg(null); }, [selectedUserId]);
 
+  // أول ما النافذة تفتح: ننقل أي صلاحيات قديمة محفوظة على الجهاز ده للسحابة (مرة)
+  useEffect(() => {
+    if (isOpen) syncLocalPermissionsToCloud(currentUser?.id).catch(() => {});
+  }, [isOpen]);
+
   const toggleTab = (tabId: string) => {
     if (tabId === 'home') return; // keep home always available
     setAllowedTabs((prev) => prev.includes(tabId) ? prev.filter((t) => t !== tabId) : [...prev, tabId]);
@@ -136,7 +142,7 @@ export const PermissionManagerModal: React.FC<PermissionManagerModalProps> = ({ 
     try {
       const before = await getUserAllowedTabs(selectedUserId, selectedUser.role as any);
       const next = uniq([...allowedTabs, 'home']);
-      const ok = await setUserAllowedTabs(selectedUserId, next);
+      const ok = await setUserAllowedTabs(selectedUserId, next, currentUser?.id);
       setSaveMsg(ok ? { tone: 'ok', text: 'تم حفظ الصلاحيات بنجاح' } : { tone: 'err', text: 'فشل الحفظ، حاول مرة أخرى' });
       if (ok) {
         recordAuditLog({
@@ -207,7 +213,7 @@ export const PermissionManagerModal: React.FC<PermissionManagerModalProps> = ({ 
             <div className="w-11 h-11 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-lg"><ShieldCheck size={22} /></div>
             <div>
               <div className="flex items-center gap-2 flex-wrap"><h2 className="font-black text-lg sm:text-xl">مركز الصلاحيات والوصول</h2><span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white/15 border border-white/20 text-[#e8c98c]">احترافي</span></div>
-              <p className="text-xs text-blue-100/90 mt-0.5">تحكم دقيق في شاشات كل مستخدم مع الحفاظ على افتراضيات الدور — حفظ فوري لكل حساب</p>
+              <p className="text-xs text-blue-100/90 mt-0.5">تحكم في شاشات كل مستخدم مع الحفاظ على افتراضيات الدور</p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="pm-x" aria-label="إغلاق"><X size={18} /></button>
@@ -307,7 +313,7 @@ export const PermissionManagerModal: React.FC<PermissionManagerModalProps> = ({ 
                 </div>
 
                 <div className="px-4 sm:px-5 py-3 border-t border-[var(--app-border)] bg-[var(--app-card)] flex flex-col md:flex-row md:items-center justify-between gap-3">
-                  <div className="pm-foot-note min-w-0 flex-1 text-xs font-bold text-[var(--app-text-muted)] flex items-center gap-2"><Building2 size={14}/> يتم تطبيق الصلاحيات على حساب <b className="text-[var(--app-text)]">{selectedUser.name}</b> فور الحفظ (قد يلزم إعادة فتح الجلسة عند المستخدم).</div>
+                  <div className="pm-foot-note min-w-0 flex-1 text-xs font-bold text-[var(--app-text-muted)] flex items-center gap-2"><Building2 size={14}/> الصلاحيات بتتحفظ على السيرفر وتظهر لـ <b className="text-[var(--app-text)]">{selectedUser.name}</b> على أي جهاز عند فتح التطبيق أو خلال دقايق.</div>
                   <div className="flex items-center gap-2 shrink-0 flex-wrap">
                     <button onClick={handleReset} disabled={isSaving} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[var(--app-border)] text-[var(--app-text)] text-sm font-black hover:bg-[var(--app-card-hover)] disabled:opacity-50 bg-[var(--app-card)]"><RotateCcw size={15}/> افتراضي الدور</button>
                     <button onClick={handleSave} disabled={isSaving} className="pm-save inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl font-black disabled:opacity-50"><Save size={15}/> {isSaving ? 'جارٍ الحفظ...' : 'حفظ الصلاحيات'}</button>

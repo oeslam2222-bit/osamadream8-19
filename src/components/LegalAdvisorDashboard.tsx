@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import '../styles/legal-polish.css';
 import { CustomerSearchSelect } from './CustomerSearchSelect';
 import {
@@ -30,6 +30,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { supabase } from '../services/supabaseService';
 import type { Customer } from '../types';
 import { formatCurrency } from '../services/invoiceService';
 import { filterCustomersByRBAC } from '../services/customerAnalyticsService';
@@ -185,6 +186,46 @@ export const LegalAdvisorDashboard: React.FC = () => {
     return sectorScoped.filter((c) => ids.has(c.id) || (!!c.code && codes.has(c.code as string)) || isCustomerReferredToLegal(c));
   }, [customers, currentUser, users, legalCases, activeSector]);
 
+  // ===== اسم العميل الحقيقي =====
+  // لو الاسم المسجل "عميل رقم CUST…" (استيراد بدون اسم) بندوّر على الاسم في بيانات العميل نفسه، وبعدين في مبيعات الأصناف.
+  const isPlaceholderName = (n?: string) => { const t = String(n || '').trim(); return !t || t.startsWith('عميل رقم') || t.startsWith('محل / سوبر ماركت'); };
+  const [salesNames, setSalesNames] = useState<Record<string, string>>({});
+  const detailRef = useRef<HTMLDivElement | null>(null);
+  const customerNameByKey = useMemo(() => {
+    const m = new Map<string, string>();
+    customers.forEach((c) => {
+      const nm = [c.name, c.storeName].find((x) => !isPlaceholderName(x));
+      if (nm) { m.set(c.id, nm as string); if (c.code) m.set(String(c.code), nm as string); }
+    });
+    return m;
+  }, [customers]);
+  const displayName = (name?: string, id?: string, code?: string) => {
+    if (!isPlaceholderName(name)) return String(name);
+    return (id && customerNameByKey.get(id)) || (code && (customerNameByKey.get(String(code)) || salesNames[String(code)])) || String(name || '').trim() || 'عميل بدون اسم';
+  };
+  useEffect(() => {
+    const need = Array.from(new Set(
+      legalCases
+        .filter((c) => isPlaceholderName(c.customerName) && !customerNameByKey.get(c.customerId || '') && !customerNameByKey.get(String(c.customerCode || '')) && c.customerCode && !salesNames[String(c.customerCode)])
+        .map((c) => String(c.customerCode))
+    )).slice(0, 60);
+    if (!need.length) return;
+    let live = true;
+    (async () => {
+      try {
+        const { data } = await supabase.from('customer_item_sales').select('customer_account,invoicing_name').in('customer_account', need).limit(600);
+        if (!live || !data) return;
+        const found: Record<string, string> = {};
+        (data as any[]).forEach((r) => {
+          const n = String(r.invoicing_name || '').trim();
+          if (n && !isPlaceholderName(n) && !/^CUST/i.test(n) && !found[r.customer_account]) found[r.customer_account] = n;
+        });
+        if (Object.keys(found).length) setSalesNames((p) => ({ ...p, ...found }));
+      } catch { /* الاسم اختياري */ }
+    })();
+    return () => { live = false; };
+  }, [legalCases, customerNameByKey]);
+
   // Modals / forms
   const [selectedCustomerForNotice, setSelectedCustomerForNotice] = useState<Customer | null>(null);
   const [noticeType, setNoticeType] = useState<LegalNotice['legalType']>('إنذار رسمي على يد محضر');
@@ -229,7 +270,7 @@ export const LegalAdvisorDashboard: React.FC = () => {
         if (caseStatusFilter !== 'all' && caseStatusFilter !== 'open' && c.status !== caseStatusFilter) return false;
         if (selectedBranch !== 'الكل' && c.branchName !== selectedBranch) return false;
         if (q) {
-          const hit = [c.customerName, c.customerCode, c.id, c.repName, c.branchName, c.phone, c.referralReason]
+          const hit = [c.customerName, displayName(c.customerName, c.customerId, c.customerCode), c.customerCode, c.id, c.repName, c.branchName, c.phone, c.referralReason]
             .some((v) => String(v || '').toLowerCase().includes(q));
           if (!hit) return false;
         }
@@ -415,7 +456,7 @@ export const LegalAdvisorDashboard: React.FC = () => {
   };
 
   return (
-    <div dir="rtl" className="lg-page space-y-4 animate-in fade-in duration-200 pb-10">
+    <div dir="rtl" className="lg-page space-y-4 duration-200 pb-10">
       {flash && (
         <div className={`lg-flash fixed top-4 left-1/2 -translate-x-1/2 z-[80] px-4 py-2.5 rounded-xl text-sm font-extrabold ${flash.tone === 'ok' ? 'lg-flash--ok' : 'lg-flash--err'}`}>
           {flash.text}
@@ -482,7 +523,7 @@ export const LegalAdvisorDashboard: React.FC = () => {
 
       {/* Controls + Tabs */}
       <section className="lg-panel p-3 sm:p-4 space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="lg-filters -m-3 sm:-m-4 mb-0 p-3 sm:p-4 rounded-t-[15px] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
             {([
               ['cases', 'ملفات القضايا', Briefcase],
@@ -546,29 +587,29 @@ export const LegalAdvisorDashboard: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.1fr)_minmax(360px,0.9fr)] gap-3">
-              <div className="space-y-2 max-h-[70vh] overflow-auto pr-1">
+              <div className="space-y-2 xl:max-h-[70vh] xl:overflow-auto xl:pr-1">
                 {filteredCases.length === 0 && (
                   <div className="lg-empty p-8 text-center rounded-2xl font-bold">لا توجد ملفات قانونية مطابقة ضمن نطاق الصلاحية.</div>
                 )}
                 {filteredCases.map((c) => {
                   const active = selectedCaseId === c.id;
                   return (
-                    <button key={c.id} onClick={() => setSelectedCaseId(c.id)} data-tone={CASE_STATUS_META[c.status]?.tone || 'muted'} className={`lg-case ${active ? 'is-on' : ''} w-full text-right p-3.5`}>
+                    <button key={c.id} onClick={() => { setSelectedCaseId(c.id); if (typeof window !== 'undefined' && window.innerWidth < 1280) setTimeout(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }} data-tone={CASE_STATUS_META[c.status]?.tone || 'muted'} className={`lg-case ${active ? 'is-on' : ''} w-full text-right p-3.5`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-lg leading-none">{c.transferIcon || '⚖️'}</span>
-                            <span className="font-black text-slate-900 text-sm truncate">{c.customerName}</span>
+                            <span className="lg-case__name font-black text-slate-900 text-sm">{displayName(c.customerName, c.customerId, c.customerCode)}</span>
                             <span className="font-mono text-[10px] text-slate-400">{c.id}</span>
                           </div>
-                          <div className="text-[11px] text-slate-500 font-bold mt-0.5">كود: {c.customerCode} · {c.branchName} · المندوب: {c.repName}</div>
+                          <div className="lg-case__meta mt-1"><span className="lg-code">{c.customerCode}</span><span>{c.branchName}</span><span>{c.repName}</span></div>
                         </div>
                         <StatusPill status={c.status} />
                       </div>
-                      <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
+                      <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
                         <div className="lg-mini lg-mini--debt px-2 py-1.5"><div className="lg-mini__l font-bold">إجمالي الدين</div><div className="lg-mini__v font-black tabular-nums">{fmt(c.totalDebt)}</div></div>
                         <div className="lg-mini lg-mini--late px-2 py-1.5"><div className="lg-mini__l font-bold">متأخر</div><div className="lg-mini__v font-black tabular-nums">{fmt(c.overdueAmount)}</div></div>
-                        <div className="lg-mini lg-mini--guar px-2 py-1.5"><div className="lg-mini__l font-bold">ضمان</div><div className="lg-mini__v font-black truncate">{c.guaranteeType || '—'}</div></div>
+                        <div className="lg-mini lg-mini--guar px-2 py-1.5 col-span-2 sm:col-span-1"><div className="lg-mini__l font-bold">ضمان</div><div className="lg-mini__v font-black truncate">{c.guaranteeType || '—'}</div></div>
                       </div>
                       {c.latestLegalStatement && <div className="mt-2 text-[11px] font-bold text-slate-600 line-clamp-2 lg-note rounded-lg px-2.5 py-2">آخر إفادة: {c.latestLegalStatement}</div>}
                     </button>
@@ -577,14 +618,14 @@ export const LegalAdvisorDashboard: React.FC = () => {
               </div>
 
               {/* Case detail */}
-              <div className="lg-detail p-4 min-h-[420px]">
+              <div ref={detailRef} className="lg-detail p-4 xl:min-h-[420px]">
                 {!selectedCase ? (
                   <div className="h-full flex items-center justify-center text-slate-400 font-bold">اختر ملفًا لعرض التفاصيل</div>
                 ) : (
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="flex items-center gap-2"><span className="text-xl">{selectedCase.transferIcon || '⚖️'}</span><h3 className="font-black text-slate-900 text-base">{selectedCase.customerName}</h3></div>
+                        <div className="flex items-center gap-2"><span className="text-xl">{selectedCase.transferIcon || '⚖️'}</span><h3 className="font-black text-slate-900 text-base">{displayName(selectedCase.customerName, selectedCase.customerId, selectedCase.customerCode)}</h3></div>
                         <div className="text-[11px] text-slate-500 font-bold mt-0.5">{selectedCase.id} · كود {selectedCase.customerCode} · {selectedCase.phone}</div>
                       </div>
                       <StatusPill status={selectedCase.status} />
@@ -661,7 +702,7 @@ export const LegalAdvisorDashboard: React.FC = () => {
                     const lc = getLegalCaseForCustomer(c);
                     return (
                       <tr key={c.id} className="lg-tr">
-                        <td className="p-3"><div className="font-black text-slate-900">{c.name}</div><div className="text-[11px] text-slate-400 font-mono">كود: {c.code || c.id} · {c.phone || '—'}</div></td>
+                        <td className="p-3"><div className="font-black text-slate-900">{displayName(c.name, c.id, c.code)}</div><div className="text-[11px] text-slate-400 font-mono">كود: {c.code || c.id} · {c.phone || '—'}</div></td>
                         <td className="p-3"><div className="font-bold text-slate-700">{c.branchName || '—'}</div><div className="text-[11px] text-slate-500">{c.salesRepName || c.repName || 'غير مسند'}</div></td>
                         <td className="p-3 font-black tabular-nums text-slate-900">{fmt(debt)}</td>
                         <td className="p-3 font-black tabular-nums text-rose-700">{fmt(overdue)}</td>
@@ -761,7 +802,7 @@ export const LegalAdvisorDashboard: React.FC = () => {
 
       {/* Findings Modal */}
       {isFindingsModalOpen && findingsCustomer && (
-        <div className="fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3" onClick={(e) => { if (e.target === e.currentTarget) setIsFindingsModalOpen(false); }}>
+        <div className="fixed inset-0 z-[70] bg-slate-950/70 flex items-center justify-center p-3" onClick={(e) => { if (e.target === e.currentTarget) setIsFindingsModalOpen(false); }}>
           <div className="lg-modal rounded-3xl max-w-full sm:max-w-lg w-full p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2.5"><div className="w-10 h-10 rounded-xl lg-btn--pri flex items-center justify-center"><FileCheck size={18}/></div><div><h3 className="font-black text-slate-900 text-sm sm:text-base">تسجيل إفادة/إجراء قانوني</h3><p className="text-[11px] text-slate-500">{findingsCustomer.name}</p></div></div>
@@ -782,7 +823,7 @@ export const LegalAdvisorDashboard: React.FC = () => {
 
       {/* Create Notice Modal */}
       {isNoticeModalOpen && selectedCustomerForNotice && (
-        <div className="fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3" onClick={(e) => { if (e.target === e.currentTarget) setIsNoticeModalOpen(false); }}>
+        <div className="fixed inset-0 z-[70] bg-slate-950/70 flex items-center justify-center p-3" onClick={(e) => { if (e.target === e.currentTarget) setIsNoticeModalOpen(false); }}>
           <div className="lg-modal rounded-3xl max-w-full sm:max-w-lg w-full p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200"><div className="flex items-center gap-2.5"><div className="w-10 h-10 rounded-xl lg-btn--pri flex items-center justify-center"><Scale size={18}/></div><div><h3 className="font-black text-slate-900 text-sm sm:text-base">إصدار إنذار/إجراء رسمي</h3><p className="text-[11px] text-slate-500">{selectedCustomerForNotice.name}</p></div></div><button onClick={() => setIsNoticeModalOpen(false)} className="text-slate-400 hover:text-slate-700 p-1"><X size={18}/></button></div>
             <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs"><div><span className="text-slate-500 block">إجمالي المديونية</span><span className="font-black text-base text-rose-700 tabular-nums">{fmt(selectedCustomerForNotice.currentBalance ?? selectedCustomerForNotice.balance ?? 0)}</span></div><div className="text-left"><span className="text-slate-500 block">الفرع</span><span className="font-bold text-slate-800">{selectedCustomerForNotice.branchName || 'الفرع الرئيسي'}</span></div></div>
@@ -797,7 +838,7 @@ export const LegalAdvisorDashboard: React.FC = () => {
 
       {/* View/Print Notice */}
       {viewingNotice && (
-        <div className="fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget) setViewingNotice(null); }}>
+        <div className="fixed inset-0 z-[70] bg-slate-950/75 flex items-center justify-center p-3 overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget) setViewingNotice(null); }}>
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-5 my-8">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div className="flex items-center gap-3"><img src="/tantawy-brand-logo.svg" alt="Tantawy" className="w-12 h-12 object-contain" onError={(e)=>{(e.currentTarget as HTMLImageElement).style.display='none';}}/><div><h2 className="font-black text-slate-900 text-lg">مجموعة الطنطاوي للتجارة والتوزيع</h2><p className="text-xs text-amber-700 font-black">الإدارة القانونية والشؤون القضائية</p></div></div>
@@ -818,7 +859,7 @@ export const LegalAdvisorDashboard: React.FC = () => {
 
       {/* Add Check Modal */}
       {isCheckModalOpen && (
-        <div className="fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3" onClick={(e) => { if (e.target === e.currentTarget) setIsCheckModalOpen(false); }}>
+        <div className="fixed inset-0 z-[70] bg-slate-950/70 flex items-center justify-center p-3" onClick={(e) => { if (e.target === e.currentTarget) setIsCheckModalOpen(false); }}>
           <div className="lg-modal rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200"><h3 className="font-black text-slate-900 text-sm">تسجيل شيك/إيصال أمانة/سند</h3><button onClick={() => setIsCheckModalOpen(false)} className="text-slate-400 hover:text-slate-700 p-1"><X size={18}/></button></div>
             <div className="space-y-3 text-xs">

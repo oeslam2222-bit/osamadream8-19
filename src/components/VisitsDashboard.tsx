@@ -35,6 +35,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatCurrency } from '../services/invoiceService';
+import CustomerWeekForecastCard from './CustomerWeekForecastCard';
+import CustomerQuickPopover from './CustomerQuickPopover';
 import { normalizeCloudinaryConfig, optimizeImageUrl, uploadImageToCloudinary } from '../services/cloudinaryService';
 import defaultStoreAvatar from '../assets/images/store_avatar_1794558443874.jpg';
 import {
@@ -53,6 +55,29 @@ import { CustomerSearchSelect } from './CustomerSearchSelect';
 import '../styles/visits-gps.css';
 import '../styles/visits-polish.css';
 import { DebouncedSearchInput } from './DebouncedSearchInput';
+import { VisitAreaPlan } from './VisitAreaPlan';
+import { VisitAreaAnalytics } from './VisitAreaAnalytics';
+import { VisitCoverageTree } from './VisitCoverageTree';
+import { useAreaAnalyticsAccess } from '../services/tabGrantsService';
+import type { PlanReason } from './VisitAreaPlan';
+
+
+/** أسماء ملهاش معنى جاية من الشيت (#N/A، حرف واحد...) — بنشيلها من القوايم */
+const isRealName = (v?: string | null): boolean => {
+  const t = String(v || '').trim();
+  if (t.length < 3) return false;
+  if (/^#(N\/A|REF!|VALUE!|NAME\?)/i.test(t)) return false;
+  if (/^[\d\s\-_.]+$/.test(t)) return false;
+  return true;
+};
+/** تنظيف اسم محافظة/منطقة للمقارنة والعرض */
+const cleanPlace = (v?: string | null): string => {
+  const t = String(v || '').replace(/\s+/g, ' ').trim();
+  return isRealName(t) || t.length === 2 ? t : '';
+};
+const WEEKDAYS_AR: [number, string][] = [
+  [6, 'السبت'], [0, 'الأحد'], [1, 'الإثنين'], [2, 'الثلاثاء'], [3, 'الأربعاء'], [4, 'الخميس'], [5, 'الجمعة'],
+];
 
 const resolveStoreAvatar = (customer?: Partial<Customer> | null): string => {
   const uploaded =
@@ -146,6 +171,10 @@ export const VisitsDashboard: React.FC = () => {
   const [geoFilter, setGeoFilter] = useState<'all' | 'verified' | 'flagged'>('all');
   const [repFilter, setRepFilter] = useState<string>('all');
   const [branchFilter, setBranchFilter] = useState<string>('all');
+  const [govFilter, setGovFilter] = useState<string>('all');
+  const [regionFilter, setRegionFilter] = useState<string>('all');
+  const [supervisorFilter, setSupervisorFilter] = useState<string>('all');
+  const [weekdayFilter, setWeekdayFilter] = useState<string>('all');
   const VISITS_CHUNK = 10;
   const [visibleVisitsCount, setVisibleVisitsCount] = useState(VISITS_CHUNK);
 
@@ -187,6 +216,48 @@ export const VisitsDashboard: React.FC = () => {
   };
 
   const [form, setForm] = useState<VisitForm>(initialForm);
+  // لما الزيارة تبدأ من كارت الخطة: نموذج مبسّط (من غير الشرح الطويل والموقف المالي)
+  const [planFlow, setPlanFlow] = useState(false);
+
+  // تبويب تحليلات المناطق: للمشرف/المدير/الإدارة، والإدارة بتتحكم في مين يشوفه
+  const canSeeAreas = useAreaAnalyticsAccess(currentUser?.id, currentUser?.role);
+  const [viewTab, setViewTab] = useState<'visits' | 'coverage' | 'areas'>('visits');
+  const viewTabs = canSeeAreas ? (
+    <div className="vap-tabs" role="tablist" aria-label="أقسام الزيارات">
+      <button type="button" role="tab" aria-selected={viewTab === 'visits'} className={`vap-tab${viewTab === 'visits' ? ' is-on' : ''}`} onClick={() => setViewTab('visits')}>الزيارات</button>
+      <button type="button" role="tab" aria-selected={viewTab === 'coverage'} className={`vap-tab${viewTab === 'coverage' ? ' is-on' : ''}`} onClick={() => setViewTab('coverage')}>خريطة التغطية</button>
+      <button type="button" role="tab" aria-selected={viewTab === 'areas'} className={`vap-tab${viewTab === 'areas' ? ' is-on' : ''}`} onClick={() => setViewTab('areas')}>تحليلات المناطق</button>
+    </div>
+  ) : null;
+
+  // فتح نموذج الزيارة من كارت خطة المنطقة بعد ما السبب يتحدد
+  const startPlanVisit = (c: Customer, reason: PlanReason) => {
+    const typeMap: Record<PlanReason, string> = { collection: 'تحصيل', order: 'طلب بيع', followup: 'متابعة', return: 'متابعة', absent: 'متابعة' };
+    if (reason === 'return') {
+      // المرتجع له دورته المستقلة: نفتح شاشة المرتجعات والعميل معبّى، وتتسجل زيارة المرتجع من هناك
+      try { sessionStorage.setItem('dream_pending_return_customer', c.id); } catch { /* ignore */ }
+      window.dispatchEvent(new CustomEvent('dream:navigate', { detail: { tab: 'returns' } }));
+      window.dispatchEvent(new CustomEvent('dream:open-return', { detail: { customerId: c.id } }));
+      return;
+    }
+    const absent = reason === 'absent';
+    setForm({
+      ...initialForm,
+      customerId: c.id,
+      customerName: c.name,
+      customerCode: c.code,
+      type: typeMap[reason],
+      completionStatus: absent ? 'failed' : 'completed',
+      failureReason: absent ? 'العميل غير متواجد' : '',
+      notes: absent ? 'العميل غير متواجد' : '',
+    });
+    setPlanFlow(true);
+    setShowForm(true);
+  };
+
+  useEffect(() => {
+    if (!showForm) setPlanFlow(false);
+  }, [showForm]);
 
   // بحث وفلترة العملاء داخل مودال تسجيل الزيارة
   const [customerSearch, setCustomerSearch] = useState('');
@@ -525,6 +596,14 @@ export const VisitsDashboard: React.FC = () => {
       return;
     }
 
+    setShowForm(false);
+    setForm(initialForm);
+    setFormErrors([]);
+    setProofPhotoUrl('');
+    setProductPhotos([]);
+    setRepGps(null);
+    setGpsNotice('');
+
     setFlash({
       tone: 'success',
       text: liveGeoCheck.requiresSupervisorReview
@@ -532,13 +611,46 @@ export const VisitsDashboard: React.FC = () => {
         : 'تم تسجيل الزيارة وتوثيق الموقع بنجاح ✅',
     });
     setTimeout(() => setFlash(null), 4000);
-
-    setShowForm(false);
-    setForm(initialForm);
-    setFormErrors([]);
-    setProofPhotoUrl('');
-    setProductPhotos([]);
   };
+
+  // ===== بيانات مساعدة للفلاتر: عميل الزيارة ومشرف المندوب =====
+  const customerIndex = useMemo(() => {
+    const byId = new Map<string, Customer>();
+    const byCode = new Map<string, Customer>();
+    myCustomers.forEach((c) => {
+      if (c.id) byId.set(String(c.id), c);
+      if (c.code) byCode.set(String(c.code), c);
+    });
+    return { byId, byCode };
+  }, [myCustomers]);
+  const visitCustomer = React.useCallback(
+    (v: CustomerVisit): Customer | undefined =>
+      (v.customerId ? customerIndex.byId.get(String(v.customerId)) : undefined) ||
+      (v.customerCode ? customerIndex.byCode.get(String(v.customerCode)) : undefined),
+    [customerIndex]
+  );
+  const supervisorByRep = useMemo(() => {
+    const byId = new Map<string, string>();
+    const byName = new Map<string, string>();
+    const nameOf = new Map<string, string>();
+    (users || []).forEach((u) => nameOf.set(u.id, u.name));
+    (users || []).forEach((u) => {
+      if (u.role !== 'sales_rep') return;
+      const sup = u.supervisorName || (u.supervisorId ? nameOf.get(u.supervisorId) : '') || '';
+      if (!sup) return;
+      byId.set(u.id, sup);
+      if (u.name) byName.set(u.name.trim(), sup);
+    });
+    return { byId, byName };
+  }, [users]);
+  const visitSupervisor = React.useCallback(
+    (v: CustomerVisit): string =>
+      (v.supervisorName && v.supervisorName.trim()) ||
+      (v.repId ? supervisorByRep.byId.get(v.repId) : '') ||
+      (v.repName ? supervisorByRep.byName.get(v.repName.trim()) : '') ||
+      '',
+    [supervisorByRep]
+  );
 
   // Filter pipeline
   const filtered = useMemo(() => {
@@ -596,6 +708,27 @@ export const VisitsDashboard: React.FC = () => {
     if (branchFilter !== 'all') {
       result = result.filter((v) => (v.branchName || '') === branchFilter);
     }
+    // المحافظة والمنطقة من بيانات العميل (الزيارة نفسها مافيهاش محافظة)
+    if (govFilter !== 'all' || regionFilter !== 'all') {
+      result = result.filter((v) => {
+        const c = visitCustomer(v);
+        if (!c) return false;
+        if (govFilter !== 'all' && cleanPlace(c.governorate) !== govFilter) return false;
+        if (regionFilter !== 'all' && cleanPlace(c.region || c.district) !== regionFilter) return false;
+        return true;
+      });
+    }
+    if (supervisorFilter !== 'all') {
+      result = result.filter((v) => visitSupervisor(v) === supervisorFilter);
+    }
+    if (weekdayFilter !== 'all') {
+      const wd = Number(weekdayFilter);
+      result = result.filter((v) => {
+        const d = String(v.date || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+        return new Date(`${d}T12:00:00`).getDay() === wd;
+      });
+    }
 
     // عزل قطاعي صارم — منزلي أو كهرباء فقط (ممنوع دمج القطاعين).
     if (activeSector === 'none') {
@@ -634,6 +767,12 @@ export const VisitsDashboard: React.FC = () => {
     repFilter,
     activeSector,
     branchFilter,
+    govFilter,
+    regionFilter,
+    supervisorFilter,
+    weekdayFilter,
+    visitCustomer,
+    visitSupervisor,
     users,
   ]);
 
@@ -669,6 +808,16 @@ export const VisitsDashboard: React.FC = () => {
   }, [filtered, visits]);
 
   const paginated = filtered.slice(0, visibleVisitsCount);
+  // للأدوار الواسعة: ما نعرضش سجل الزيارات كله إلا بعد اختيار مندوب/فرع أو بحث — عشان ما نثقّلش الصفحة
+  const needsVisitFilter =
+    currentUser?.role !== 'sales_rep' &&
+    repFilter === 'all' &&
+    branchFilter === 'all' &&
+    govFilter === 'all' &&
+    regionFilter === 'all' &&
+    supervisorFilter === 'all' &&
+    weekdayFilter === 'all' &&
+    !String(deferredSearch || '').trim();
 
   useEffect(() => {
     setVisibleVisitsCount(VISITS_CHUNK);
@@ -682,25 +831,43 @@ export const VisitsDashboard: React.FC = () => {
       const r = c.salesRepName || c.repName;
       if (r) reps.add(r);
     });
-    return Array.from(reps).sort((a, b) => a.localeCompare(b, 'ar'));
+    return Array.from(reps)
+      .filter((r) => isRealName(r))
+      .sort((a, b) => a.localeCompare(b, 'ar'));
   }, [visits, myCustomers]);
 
-  // عملاء لم تتم زيارتهم هذا الشهر — بيتأثر بفلتر المندوب والبحث أعلى الصفحة
-  const [showUnvisited, setShowUnvisited] = useState(false);
+  // عملاء لم تتم زيارتهم هذا الشهر — «أولوية زيارات اليوم»: أعلى 10 بترتيب ذكي
+  const [showUnvisited, setShowUnvisited] = useState(true);
   const [showMoreFilters, setShowMoreFilters] = useState(false);
-  const [unvisitedLimit, setUnvisitedLimit] = useState(30);
+  const [unvisitedLimit, setUnvisitedLimit] = useState(10);
+  /** أولوية الزيارة: مديونية + مدة بدون زيارة + تصنيف العميل (نفس منطق خطة المنطقة) */
+  const TIER_W: Record<string, number> = { 'مميز': 15, 'راقي': 10, 'متوسط': 5 };
   const unvisitedCustomers = useMemo(() => {
-    if (!showUnvisited) return [] as Customer[];
+    if (!showUnvisited) return [] as { customer: Customer; days: number | null; score: number; level: 'high' | 'mid' | 'low' }[];
     const monthPrefix = new Date().toISOString().slice(0, 7);
     const visitedIds = new Set<string>();
     const visitedCodes = new Set<string>();
+    // آخر زيارة لكل عميل (لحساب مدة التأخير)
+    const lastVisitAt = new Map<string, string>();
     visits.forEach((v) => {
-      if (!String(v.date || '').startsWith(monthPrefix)) return;
-      if (v.customerId) visitedIds.add(v.customerId);
-      if (v.customerCode) visitedCodes.add(v.customerCode);
+      const d = String(v.date || '');
+      if (d.startsWith(monthPrefix)) {
+        if (v.customerId) visitedIds.add(v.customerId);
+        if (v.customerCode) visitedCodes.add(v.customerCode);
+      }
+      if (v.customerId) {
+        const prev = lastVisitAt.get(v.customerId);
+        if (!prev || d > prev) lastVisitAt.set(v.customerId, d);
+      }
+      if (v.customerCode) {
+        const key = `code:${v.customerCode}`;
+        const prev = lastVisitAt.get(key);
+        if (!prev || d > prev) lastVisitAt.set(key, d);
+      }
     });
     const repKey = repFilter === 'all' ? '' : normalizeArabicText(repFilter);
     const q = normalizeArabicText(String(deferredSearch || ''));
+    const now = Date.now();
     return myCustomers
       .filter((c) => {
         if (visitedIds.has(c.id) || (c.code && visitedCodes.has(c.code))) return false;
@@ -714,7 +881,22 @@ export const VisitsDashboard: React.FC = () => {
         }
         return true;
       })
-      .sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0));
+      .map((c) => {
+        const lastRaw =
+          lastVisitAt.get(c.id) || (c.code ? lastVisitAt.get(`code:${c.code}`) : undefined);
+        const days = lastRaw
+          ? Math.max(0, Math.floor((now - new Date(lastRaw).getTime()) / 86400000))
+          : null;
+        const bal = Number(c.balance) || 0;
+        const score =
+          (bal > 0 ? 40 + Math.min(bal / 1000, 30) : 0) +
+          (days === null ? 30 : Math.min(days, 60) * 0.5) +
+          (TIER_W[String(c.tier || '')] || 0) +
+          (c.isKeyAccount ? 10 : 0);
+        const level: 'high' | 'mid' | 'low' = score >= 60 ? 'high' : score >= 30 ? 'mid' : 'low';
+        return { customer: c, days, score, level };
+      })
+      .sort((a, b) => b.score - a.score || (Number(b.customer.balance) || 0) - (Number(a.customer.balance) || 0));
   }, [showUnvisited, visits, myCustomers, repFilter, deferredSearch]);
   // تغطية المندوبين هذا الشهر: عملاء اتزاروا ÷ عملاء المندوب (الأقل تغطية الأول)
   const [showCoverage, setShowCoverage] = useState(true);
@@ -743,9 +925,49 @@ export const VisitsDashboard: React.FC = () => {
   }, [showCoverage, visits, myCustomers, currentUser?.role]);
   const [coverageAll, setCoverageAll] = useState(false);
   const branchOptions = useMemo(() => {
-    const branches = [...new Set(visits.map((v) => v.branchName).filter(Boolean) as string[])];
-    return branches.sort((a, b) => a.localeCompare(b, 'ar'));
-  }, [visits]);
+    const set = new Set<string>();
+    visits.forEach((v) => { if (v.branchName) set.add(v.branchName); });
+    myCustomers.forEach((c) => { if (c.branchName) set.add(c.branchName); });
+    return Array.from(set).filter(isRealName).sort((a, b) => a.localeCompare(b, 'ar'));
+  }, [visits, myCustomers]);
+
+  // المحافظات والمناطق من عملاء النطاق (بتتقيد بالفرع والمندوب المختارين) + عدد العملاء
+  const placeScope = useMemo(
+    () =>
+      myCustomers.filter(
+        (c) =>
+          (branchFilter === 'all' || c.branchName === branchFilter) &&
+          (repFilter === 'all' || (c.salesRepName || c.repName) === repFilter)
+      ),
+    [myCustomers, branchFilter, repFilter]
+  );
+  const govOptions = useMemo(() => {
+    const m = new Map<string, number>();
+    placeScope.forEach((c) => {
+      const g = cleanPlace(c.governorate);
+      if (g) m.set(g, (m.get(g) || 0) + 1);
+    });
+    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]);
+  }, [placeScope]);
+  const regionOptions = useMemo(() => {
+    const m = new Map<string, number>();
+    placeScope.forEach((c) => {
+      if (govFilter !== 'all' && cleanPlace(c.governorate) !== govFilter) return;
+      const r = cleanPlace(c.region || c.district);
+      if (r) m.set(r, (m.get(r) || 0) + 1);
+    });
+    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]);
+  }, [placeScope, govFilter]);
+  const supervisorOptions = useMemo(() => {
+    const set = new Set<string>();
+    supervisorByRep.byId.forEach((s) => set.add(s));
+    visits.forEach((v) => { if (v.supervisorName) set.add(v.supervisorName); });
+    return Array.from(set).filter(isRealName).sort((a, b) => a.localeCompare(b, 'ar'));
+  }, [supervisorByRep, visits]);
+  // لو المنطقة المختارة مش في المحافظة الجديدة نصفّرها
+  useEffect(() => {
+    if (regionFilter !== 'all' && !regionOptions.some(([r]) => r === regionFilter)) setRegionFilter('all');
+  }, [regionOptions, regionFilter]);
 
   const hasActiveFilters =
     search.trim() !== '' ||
@@ -754,9 +976,15 @@ export const VisitsDashboard: React.FC = () => {
     statusFilter !== 'all' ||
     geoFilter !== 'all' ||
     repFilter !== 'all' ||
-    branchFilter !== 'all';
+    branchFilter !== 'all' ||
+    govFilter !== 'all' ||
+    regionFilter !== 'all' ||
+    supervisorFilter !== 'all' ||
+    weekdayFilter !== 'all';
 
-  const extraFiltersCount = (branchFilter !== 'all' ? 1 : 0) + (repFilter !== 'all' ? 1 : 0) + (geoFilter !== 'all' ? 1 : 0);
+  const extraFiltersCount =
+    (branchFilter !== 'all' ? 1 : 0) + (repFilter !== 'all' ? 1 : 0) + (geoFilter !== 'all' ? 1 : 0) +
+    (govFilter !== 'all' ? 1 : 0) + (regionFilter !== 'all' ? 1 : 0) + (supervisorFilter !== 'all' ? 1 : 0) + (weekdayFilter !== 'all' ? 1 : 0);
 
   const resetFilters = () => {
     setSearch('');
@@ -766,10 +994,33 @@ export const VisitsDashboard: React.FC = () => {
     setGeoFilter('all');
     setRepFilter('all');
     setBranchFilter('all');
+    setGovFilter('all');
+    setRegionFilter('all');
+    setSupervisorFilter('all');
+    setWeekdayFilter('all');
   };
+
+  if (canSeeAreas && viewTab === 'coverage') {
+    return (
+      <div className="tg-dash cr-page vp-page space-y-4" dir="rtl">
+        {viewTabs}
+        <VisitCoverageTree />
+      </div>
+    );
+  }
+
+  if (canSeeAreas && viewTab === 'areas') {
+    return (
+      <div className="tg-dash cr-page vp-page space-y-4" dir="rtl">
+        {viewTabs}
+        <VisitAreaAnalytics todayStr={todayStr} />
+      </div>
+    );
+  }
 
   return (
     <div className="tg-dash cr-page vp-page space-y-4" dir="rtl">
+      {viewTabs}
       {/* Flash message (توحيد مع tg-toast) */}
       {flash && (
         <div className="tg-toast">
@@ -831,6 +1082,8 @@ export const VisitsDashboard: React.FC = () => {
           </div>
         </div>
       </section>
+
+      <VisitAreaPlan todayStr={todayStr} onStart={startPlanVisit} />
 
       {/* بطاقات المؤشرات — التصميم الجديد (كروت ملونة، أرقام كبيرة) */}
       <div className="grid gap-4 rounded-2xl p-4 md:p-6 grid-cols-2 keep-grid sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-4">
@@ -1019,7 +1272,7 @@ export const VisitsDashboard: React.FC = () => {
           <>
           {/* Branch / Region */}
           <div className="vp-extra">
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">المنطقة / الفرع</label>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">الفرع</label>
             <select
               value={branchFilter}
               onChange={(e) => {
@@ -1027,7 +1280,7 @@ export const VisitsDashboard: React.FC = () => {
               }}
               className="tg-select"
             >
-              <option value="all">كل المناطق</option>
+              <option value="all">كل الفروع</option>
               {branchOptions.map((name) => (
                 <option key={name} value={name}>
                   {name}
@@ -1053,8 +1306,51 @@ export const VisitsDashboard: React.FC = () => {
               ))}
             </select>
           </div>
+          {/* المشرف */}
+          {supervisorOptions.length > 0 && (
+          <div className="vp-extra">
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">المشرف</label>
+            <select value={supervisorFilter} onChange={(e) => setSupervisorFilter(e.target.value)} className="tg-select">
+              <option value="all">كل المشرفين</option>
+              {supervisorOptions.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+          </div>
+          )}
           </>
           )}
+
+          {/* المحافظة */}
+          <div className="vp-extra">
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">المحافظة</label>
+            <select value={govFilter} onChange={(e) => { setGovFilter(e.target.value); setRegionFilter('all'); }} className="tg-select">
+              <option value="all">كل المحافظات</option>
+              {govOptions.map(([name, n]) => (
+                <option key={name} value={name}>{name} ({n})</option>
+              ))}
+            </select>
+          </div>
+          {/* المنطقة */}
+          <div className="vp-extra">
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">المنطقة</label>
+            <select value={regionFilter} onChange={(e) => setRegionFilter(e.target.value)} className="tg-select">
+              <option value="all">{govFilter === 'all' ? 'كل المناطق' : `كل مناطق ${govFilter}`}</option>
+              {regionOptions.map(([name, n]) => (
+                <option key={name} value={name}>{name} ({n})</option>
+              ))}
+            </select>
+          </div>
+          {/* يوم الأسبوع */}
+          <div className="vp-extra">
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">يوم الأسبوع</label>
+            <select value={weekdayFilter} onChange={(e) => setWeekdayFilter(e.target.value)} className="tg-select">
+              <option value="all">كل الأيام</option>
+              {WEEKDAYS_AR.map(([d, l]) => (
+                <option key={d} value={String(d)}>{l}</option>
+              ))}
+            </select>
+          </div>
 
           {/* Geo Verification Filter */}
           <div className="vp-extra">
@@ -1090,43 +1386,62 @@ export const VisitsDashboard: React.FC = () => {
         </div>
       </section>
 
-      {/* عملاء لم تتم زيارتهم هذا الشهر */}
-      <section className="vp-unv rounded-2xl p-3 sm:p-4 space-y-3">
+      {/* أولوية زيارات اليوم — أعلى 10 عملاء بدون زيارة بترتيب ذكي */}
+      <section className="vp-unv vp-prio rounded-2xl p-3 sm:p-4 space-y-3">
         <button
           type="button"
-          onClick={() => { setShowUnvisited((v) => !v); setUnvisitedLimit(30); }}
+          onClick={() => { setShowUnvisited((v) => !v); setUnvisitedLimit(10); }}
           className="w-full flex items-center justify-between gap-2 text-right cursor-pointer"
           aria-expanded={showUnvisited}
         >
           <span className="vp-unv__t font-black text-sm">
             <Users className="w-4 h-4" />
-            عملاء لم تتم زيارتهم هذا الشهر{showUnvisited ? ` (${unvisitedCustomers.length.toLocaleString('en-US')})` : ''}
+            أولوية زيارات اليوم{showUnvisited ? ` (${unvisitedCustomers.length.toLocaleString('en-US')})` : ''}
           </span>
           <span className="vp-unv__a text-xs font-black">{showUnvisited ? 'إخفاء ▲' : 'عرض القائمة ▼'}</span>
         </button>
         {showUnvisited && (
           <div className="space-y-2">
             <p className="text-[11px] font-bold text-slate-500">
-              {repFilter === 'all' ? 'كل المناديب — اختر مندوباً من الفلتر أعلاه لعرض عملائه فقط.' : `عملاء المندوب: ${repFilter}`}
+              مرتبة بالأولوية: المديونية + مدة بدون زيارة + تصنيف العميل — ابدأ من الأول.
+              {repFilter === 'all' ? ' كل المناديب — اختار مندوباً من الفلتر أعلاه.' : ` عملاء المندوب: ${repFilter}`}
               {search ? ' • مفلتر بالبحث' : ''}
             </p>
             {unvisitedCustomers.length === 0 ? (
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-center text-sm font-extrabold text-emerald-800">لا يوجد عملاء بدون زيارة بهذا الفلتر</div>
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-center text-sm font-extrabold text-emerald-800">كل العملاء اتزاروا بهذا الفلتر ✓</div>
             ) : (
-              <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-                {unvisitedCustomers.slice(0, unvisitedLimit).map((c) => (
-                  <div key={c.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">
-                    <div className="min-w-0">
-                      <div className="font-black text-sm text-slate-900 truncate">{c.name}</div>
-                      <div className="text-xs font-bold text-slate-600"><span className="font-mono">{c.code}</span>{c.branchName ? ` • ${c.branchName}` : ''}{(c.salesRepName || c.repName) ? ` • ${c.salesRepName || c.repName}` : ''}</div>
+              <div className="space-y-2">
+                {unvisitedCustomers.slice(0, unvisitedLimit).map(({ customer: c, days, score, level }) => (
+                  <div key={c.id} className="vp-prio__row" data-level={level}>
+                    <div className="vp-prio__rank" aria-hidden="true">
+                      <span>{score >= 60 ? '🔥' : score >= 30 ? '⭐' : '•'}</span>
                     </div>
-                    {Number(c.balance) > 0 && (
-                      <div className="text-left shrink-0 font-black text-sm text-rose-700 tabular-nums">{Math.round(Number(c.balance)).toLocaleString('en-US')} ج.م</div>
-                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-black text-sm text-slate-900 truncate">{c.name}</span>
+                        <span className={`vp-prio__lvl vp-prio__lvl--${level}`}>
+                          {level === 'high' ? 'أولوية عالية' : level === 'mid' ? 'أولوية متوسطة' : 'أولوية خفيفة'}
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-slate-600">
+                        <span className="font-mono">{c.code}</span>{c.branchName ? ` • ${c.branchName}` : ''}{(c.salesRepName || c.repName) ? ` • ${c.salesRepName || c.repName}` : ''}
+                      </div>
+                      <div className="text-[11px] font-bold text-slate-500 mt-0.5">
+                        {days === null ? 'لم تُزار من قبل' : `آخر زيارة من ${days} يوم`}
+                        {Number(c.balance) > 0 ? ` • مديونية ${Math.round(Number(c.balance)).toLocaleString('en-US')} ج.م` : ' • بدون مديونية'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => startPlanVisit(c, 'followup')}
+                      className="vp-prio__go"
+                    >
+                      سجّل زيارة
+                    </button>
                   </div>
                 ))}
                 {unvisitedLimit < unvisitedCustomers.length && (
-                  <button type="button" onClick={() => setUnvisitedLimit((n) => n + 30)} className="w-full py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-black text-slate-800 hover:bg-slate-50 cursor-pointer">
+                  <button type="button" onClick={() => setUnvisitedLimit((n) => n + 10)} className="w-full py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-black text-slate-800 hover:bg-slate-50 cursor-pointer">
                     عرض المزيد ({(unvisitedCustomers.length - unvisitedLimit).toLocaleString('en-US')} متبقي)
                   </button>
                 )}
@@ -1169,6 +1484,18 @@ export const VisitsDashboard: React.FC = () => {
 
       {/* Main Results Container */}
       <div className="space-y-4">
+        {needsVisitFilter ? (
+          <div className="tg-card p-6 sm:p-8 text-center border border-amber-200 bg-amber-50/40 dark:bg-amber-900/10 dark:border-amber-700/40">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 border border-amber-200 dark:border-amber-700/40">
+              <Filter className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-slate-900 dark:text-white">اختار فلتر لعرض سجل الزيارات</h3>
+            <p className="mt-1.5 text-sm font-bold text-slate-600 dark:text-slate-300 max-w-xl mx-auto">
+              علشان الصفحة تفضل خفيفة وواضحة، سجل الزيارات هيظهر بعد اختيار <span className="text-slate-900 dark:text-white font-black">مندوب</span> أو <span className="text-slate-900 dark:text-white font-black">فرع</span> أو كتابة <span className="text-slate-900 dark:text-white font-black">بحث</span> فوق.
+            </p>
+          </div>
+        ) : (
+          <>
         {/* Count Bar */}
         <div className="flex items-center justify-between text-xs font-bold text-slate-600 px-1">
           <span>
@@ -1512,6 +1839,8 @@ export const VisitsDashboard: React.FC = () => {
             </button>
           )}
         </div>
+          </>
+        )}
       </div>
 
       {/* Modal: New Visit Registration */}
@@ -1578,7 +1907,7 @@ export const VisitsDashboard: React.FC = () => {
 
               {/* Customer financial standing if selected */}
               {form.customerId && (
-                <div className="vis-box vis-fin">
+                <div className={`vis-box vis-fin${planFlow ? ' vis-fin--hide' : ''}`}>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-black text-slate-700 dark:text-slate-300">
                       موقف العميل المالي الحالي
@@ -1616,9 +1945,15 @@ export const VisitsDashboard: React.FC = () => {
                 </div>
               )}
 
+              {/* بوب أوب سريع عن العميل اللي رايحله: مديونية، آخر زيارة، آخر طلبية، وزرار البروفايل */}
+              {selectedCustomerObj && <CustomerQuickPopover key={selectedCustomerObj.id} customer={selectedCustomerObj} />}
+
+              {/* المتوقع تحصيله من العميل (شهري وأسبوعي) */}
+              {selectedCustomerObj && <CustomerWeekForecastCard customer={selectedCustomerObj} />}
+
               {/* GPS Geofencing, Anti-Spoof & Live Camera Proof */}
               {selectedCustomerObj && (
-                <div className="vis-box vis-gps space-y-3">
+                <div className={`vis-box vis-gps space-y-3${planFlow ? ' vis-gps--compact' : ''}`}>
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2">
                       <div className="w-7 h-7 rounded-lg bg-[#2563eb] text-white flex items-center justify-center shadow-xs">
@@ -1688,7 +2023,36 @@ export const VisitsDashboard: React.FC = () => {
                     </button>
                   )}
 
-                  {/* لا يوجد رفع صور في الزيارات (توفير Cloudinary والـ egress): لو الموقع غير موثّق تُحوَّل الزيارة لمراجعة المشرف */}
+                  {/* إحداثيات GPS واضحة للمندوب */}
+                  {repGps && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-[11px] font-bold text-emerald-900 space-y-1">
+                      <div className="flex items-center gap-1.5 font-black"><MapPin className="w-3.5 h-3.5" /> إحداثيات الزيارة المسجّلة</div>
+                      <div dir="ltr" className="font-mono text-[11px]">Lat: {repGps.latitude.toFixed(6)} · Lng: {repGps.longitude.toFixed(6)}</div>
+                      <div>الدقة: {Math.round(repGps.accuracy || 0)}م · الوقت: {repGps.timestamp ? new Date(repGps.timestamp).toLocaleTimeString('ar-EG') : '—'}</div>
+                      {typeof liveGeoCheck.distanceMeters === 'number' && <div>المسافة من العميل: {formatDistance(liveGeoCheck.distanceMeters)}</div>}
+                    </div>
+                  )}
+
+                  {/* صورة إثبات (اختياري) */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[11px] font-black text-slate-800">صورة إثبات الزيارة (اختياري)</div>
+                      {proofPhotoUrl && <span className="text-[10px] font-bold text-emerald-700">تم إرفاق الصورة ✅</span>}
+                    </div>
+                    <div className="text-[10px] font-bold text-slate-500">استخدمها عند عدم توفر GPS أو عند اختلاف الموقع — الصورة بتتضغط قبل الرفع لتوفير الباقة.</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-black cursor-pointer border ${isUploadingProof ? 'bg-slate-200 text-slate-500 border-slate-300' : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-100'}`}>
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>{isUploadingProof ? 'جاري الرفع...' : proofPhotoUrl ? 'تغيير الصورة' : 'التقاط/رفع صورة'}</span>
+                        <input type="file" accept="image/*" capture="environment" className="hidden" disabled={isUploadingProof} onChange={handleCaptureProofPhoto} />
+                      </label>
+                      {proofPhotoUrl && (
+                        <button type="button" onClick={() => setProofPhotoUrl('')} className="text-[11px] font-bold text-rose-600 hover:underline">إزالة الصورة</button>
+                      )}
+                    </div>
+                    {proofPhotoUrl && <img src={proofPhotoUrl} alt="صورة إثبات الزيارة" className="w-full max-h-44 object-cover rounded-xl border border-slate-200" loading="lazy" />}
+                  </div>
+
                   {(liveGeoCheck.requiresLivePhoto || !repGps) && (
                     <div className="visit-note-warn rounded-xl border p-3 text-[11px] font-bold leading-6">
                       {!repGps
@@ -1923,10 +2287,11 @@ export const VisitsDashboard: React.FC = () => {
 
               <button
                 type="submit"
-                className="vp-submit w-full min-h-[46px] text-white font-black text-sm rounded-2xl transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                disabled={isUploadingProof || isUploadingProductPhotos}
+                className="vp-submit w-full min-h-[46px] text-white font-black text-sm rounded-2xl transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <Clock className="w-4 h-4 text-[#7fc0ff]" />
-                <span>حفظ وتوثيق الزيارة</span>
+                <span>{isUploadingProof ? 'جاري رفع صورة الإثبات...' : 'حفظ وتوثيق الزيارة'}</span>
               </button>
             </div>
           </form>

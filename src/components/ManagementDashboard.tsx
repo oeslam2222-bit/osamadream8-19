@@ -1623,7 +1623,7 @@ export const ManagementDashboard: React.FC<ManagementDashboardProps> = ({ onNavi
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="w-6 h-6 shrink-0 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center text-[10px] font-black">
+                      <span className={`rk ${index === 0 ? 'rk--1' : index < 3 ? 'rk--top' : ''}`}>
                         {index + 1}
                       </span>
                       <h4 className="font-black text-sm text-slate-900 truncate">{r.repName}</h4>
@@ -1681,13 +1681,11 @@ export const ManagementDashboard: React.FC<ManagementDashboardProps> = ({ onNavi
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {metrics.repMatrixList.map((r, index) => {
-                  const rankBadge =
-                    index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : `${index + 1}`;
 
                   return (
                     <tr key={`${r.branch}::${r.repName}`} className="hover:bg-slate-50 transition-colors">
-                      <td className="p-3 text-center font-bold text-slate-500 font-mono text-sm">
-                        {rankBadge}
+                      <td className="p-3 text-center">
+                        <span className={`rk ${index === 0 ? 'rk--1' : index < 3 ? 'rk--top' : ''}`}>{index + 1}</span>
                       </td>
                       <td className="p-3 font-black text-slate-900">
                         <div className="flex items-center gap-1.5">

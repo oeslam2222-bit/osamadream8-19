@@ -26,7 +26,7 @@ export const ExcelProductsSection: React.FC<Props> = ({ importProductsList }) =>
     if(s.data.length===0) return;
     setS(p=>({...p,isLoading:true}));
     try {
-      await importProductsList(s.data,'merge');
+      await importProductsList(s.data,'replace');
       setS(p=>({...p,isLoading:false,success:`تم حفظ صنف بنجاح!`,data:[]}));
     } catch(e:any){setS(p=>({...p,isLoading:false,error:e.message||'فشل في الحفظ'}));}
   };

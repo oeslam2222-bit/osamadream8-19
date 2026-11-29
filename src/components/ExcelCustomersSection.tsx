@@ -26,7 +26,7 @@ export const ExcelCustomersSection: React.FC<Props> = ({ importCustomersList }) 
     if(s.data.length===0) return;
     setS(p=>({...p,isLoading:true}));
     try {
-      await importCustomersList(s.data,'merge');
+      await importCustomersList(s.data,'replace');
       setS(p=>({...p,isLoading:false,success:`تم حفظ عميل بنجاح!`,data:[]}));
     } catch(e:any){setS(p=>({...p,isLoading:false,error:e.message||'فشل في الحفظ'}));}
   };

@@ -21,7 +21,6 @@ import {
   applyPromotionsToProducts,
   parsePromotionsFromExcelBuffer,
   parsePromotionsFromGoogleSheet,
-  savePromotions,
 } from '../services/promotionService';
 import { formatCurrency } from '../services/invoiceService';
 
@@ -36,7 +35,7 @@ export const OffersSheetModal: React.FC<OffersSheetModalProps> = ({
   onClose,
   onFilterOffersOnly,
 }) => {
-  const { products, importProductsList } = useApp();
+  const { products, importProductsList, saveAndSyncPromotions } = useApp();
 
   const [activeTab, setActiveTab] = useState<'file' | 'googleSheet'>('file');
   const [googleSheetUrl, setGoogleSheetUrl] = useState('');
@@ -71,7 +70,8 @@ export const OffersSheetModal: React.FC<OffersSheetModalProps> = ({
 
       // Persist in AppContext & Storage
       importProductsList(result.updatedProducts, 'replace');
-      savePromotions(parsed.promotions);
+      // الحفظ في حالة التطبيق + السيرفر، عشان صفحة العروض وأجهزة المناديب تشوفها فوراً
+      await saveAndSyncPromotions(parsed.promotions);
 
       setReport({
         totalPromotions: parsed.promotions.length,
@@ -107,7 +107,8 @@ export const OffersSheetModal: React.FC<OffersSheetModalProps> = ({
       const result = applyPromotionsToProducts(products, parsed.promotions);
 
       importProductsList(result.updatedProducts, 'replace');
-      savePromotions(parsed.promotions);
+      // الحفظ في حالة التطبيق + السيرفر، عشان صفحة العروض وأجهزة المناديب تشوفها فوراً
+      await saveAndSyncPromotions(parsed.promotions);
 
       setReport({
         totalPromotions: parsed.promotions.length,

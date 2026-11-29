@@ -860,6 +860,11 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
                 const canApprove =
                   (currentUser?.role === 'supervisor' || currentUser?.role === 'branch_manager' || currentUser?.role === 'admin' || currentUser?.role === 'developer') &&
                   isPending;
+                // المندوب يقدر يلغي طلبه هو بس وهو لسه معلّق (قبل الاعتماد)
+                const isOwnRep =
+                  currentUser?.role === 'sales_rep' &&
+                  (invoice.repId === currentUser.id || (!invoice.repId && (invoice.repName || '').trim() === (currentUser.name || '').trim()));
+                const canCancel = canApprove || (isOwnRep && isPending);
 
                 return (
                   <div
@@ -999,14 +1004,14 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
                           </button>
                         )}
 
-                        {canApprove && (
+                        {canCancel && (
                           <button
                             type="button"
                             onClick={() => setRejectModalInvoiceId(invoice.id)}
                             className="h-9 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-black text-xs flex items-center gap-1 transition cursor-pointer shrink-0"
                           >
                             <XCircle className="w-3.5 h-3.5 shrink-0" />
-                            <span>رفض</span>
+                            <span>{canApprove ? 'رفض' : 'إلغاء الفاتورة'}</span>
                           </button>
                         )}
                       </div>
@@ -1076,6 +1081,10 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
                     const canApprove =
                       (currentUser?.role === 'supervisor' || currentUser?.role === 'branch_manager' || currentUser?.role === 'admin' || currentUser?.role === 'developer') &&
                       isPending;
+                    const isOwnRep =
+                      currentUser?.role === 'sales_rep' &&
+                      (invoice.repId === currentUser.id || (!invoice.repId && (invoice.repName || '').trim() === (currentUser.name || '').trim()));
+                    const canCancel = canApprove || (isOwnRep && isPending);
 
                     return (
                       <tr
@@ -1175,12 +1184,12 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
                               </button>
                             )}
 
-                            {canApprove && (
+                            {canCancel && (
                               <button
                                 type="button"
                                 onClick={() => setRejectModalInvoiceId(invoice.id)}
                                 className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 flex items-center justify-center transition cursor-pointer"
-                                title="رفض / إلغاء"
+                                title={canApprove ? 'رفض / إلغاء' : 'إلغاء الفاتورة'}
                               >
                                 <XCircle className="w-4 h-4" />
                               </button>
@@ -1321,7 +1330,7 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
                 onClick={handleRejectConfirm}
                 className="px-4 py-2 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
               >
-                تأكيد الرفض
+                تأكيد الرفض / الإلغاء
               </button>
             </div>
           </div>

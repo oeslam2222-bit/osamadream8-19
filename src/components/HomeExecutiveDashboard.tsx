@@ -228,10 +228,10 @@ export const HomeExecutiveDashboard: React.FC<HomeExecutiveDashboardProps> = ({
   };
 
   return (
-    <div className="space-y-5 pb-16 animate-in fade-in duration-300">
+    <div className="space-y-5 pb-16 duration-300">
       {/* Success Notification Toast */}
       {successToast && (
-        <div className="fixed top-20 left-4 right-4 md:left-auto md:right-6 z-50 bg-slate-950 text-white px-4 py-3 rounded-2xl shadow-2xl border-2 border-[var(--app-ok)] flex items-center gap-3 animate-in fade-in slide-in-from-top-3">
+        <div className="fixed top-20 left-4 right-4 md:left-auto md:right-6 z-50 bg-slate-950 text-white px-4 py-3 rounded-2xl shadow-2xl border-2 border-[var(--app-ok)] flex items-center gap-3">
           <CheckCircle2 className="w-5 h-5 text-[#0d9488] shrink-0" />
           <span className="text-xs sm:text-sm font-black">{successToast}</span>
         </div>
@@ -250,7 +250,7 @@ export const HomeExecutiveDashboard: React.FC<HomeExecutiveDashboardProps> = ({
                   لوحة التحكم التنفيذية والعمليات (Home Dashboard)
                 </h1>
                 <span className="bg-[var(--app-ok)] text-[#0d9488] border border-[var(--app-ok)] text-[11px] font-black px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-[var(--app-ok)] animate-pulse"></span>
+                  <span className="w-2 h-2 rounded-full bg-[var(--app-ok)]"></span>
                   <span>المنظومة البديلة المعتمدة ⚡</span>
                 </span>
               </div>

@@ -37,7 +37,6 @@ import {
   XCircle,
   Zap,
   Download,
-  Loader2,
 } from 'lucide-react';
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../context/AppContext';
@@ -58,11 +57,16 @@ import { ProductVariantPicker } from './catalog/ProductVariantPicker';
 import { cacheProductImages, getCachedImagesStats } from '../services/imageCacheService';
 import { parseExcelProducts, fetchAndParseGoogleSheet } from '../services/excelService';
 // نوع فقط: لا نسحب jsPDF/html2canvas لحزمة الكتالوج. الدالة بتتحمّل عند الضغط.
-import type { ClientCatalogProduct, CatalogExportProgress } from '../services/pdfService';
+import { CatalogPdfModal } from './CatalogPdfModal';
 import { Customer, Product } from '../types';
 import { getBranchStockForProduct } from '../services/arabicMatchingService';
 import { COMPANY_WAREHOUSES } from './catalog/warehouses';
 import '../styles/catalog-search.css';
+import '../styles/catalog-mobile.css';
+import '../styles/sector-seg.css';
+import '../styles/catalog-pro.css';
+import '../styles/catalog-mobile-fix.css';
+import '../styles/catalog-cart.css';
 export { COMPANY_WAREHOUSES };
 
 interface ProductCatalogProps {
@@ -204,8 +208,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
   }, [setSelectedProductForModal]);
 
   // PDF Export States
-  const [isExportingPDF, setIsExportingPDF] = useState(false);
-  const [pdfProgress, setPdfProgress] = useState<CatalogExportProgress | null>(null);
+  const [showCatalogPdf, setShowCatalogPdf] = useState(false);
 
   // Remember catalog filters in localStorage per user
   const CATALOG_FILTERS_KEY = `tantawy_catalog_filters_${currentUser?.id || 'guest'}`;
@@ -219,7 +222,8 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
         if (parsed.selectedDept !== undefined) setSelectedDept(parsed.selectedDept);
         if (parsed.selectedBrand !== undefined) setSelectedBrand(parsed.selectedBrand);
         if (parsed.selectedStatus !== undefined) setSelectedStatus(parsed.selectedStatus);
-        if (parsed.onlyInStock !== undefined) setOnlyInStock(parsed.onlyInStock);
+        // المتوفر فقط هو الافتراضي دايماً (ما نرجّعش 'عرض الكل' من حفظ قديم)
+        if (parsed.onlyInStock === true) setOnlyInStock(true);
         if (parsed.sortBy !== undefined) setSortBy(parsed.sortBy);
         if (parsed.activeSectorFilter !== undefined) {
           // القيمة القديمة 'all' غير مدعومة بعد إزالة خيار "الكل" — تُحوّل للقطاع الافتراضي.
@@ -611,6 +615,8 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     const secondaryMatches: Product[] = [];
 
     for (const p of pool) {
+      // اقتراحات البحث: المتوفر بالفرع أو مخزن أكتوبر فقط
+      if (onlyInStock && getProductBranchStock(p) <= 0 && (p.mainWarehouseActual || 0) <= 0) continue;
       const idx = searchIndex.get(p.id || p.code || p.name);
       if (!idx) continue;
       const name = idx.name;
@@ -634,7 +640,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     }
 
     return [...priorityMatches, ...secondaryMatches].slice(0, 8);
-  }, [searchTerm, getVisibleProducts, searchIndex]);
+  }, [searchTerm, getVisibleProducts, searchIndex, onlyInStock, getProductBranchStock]);
 
   const isAllBranchesView = useMemo(() => {
     const isAdminLevel =
@@ -782,64 +788,22 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     });
   };
 
-  // PDF Export Trigger (فقط الأصناف التي يتوفر لها مخزون > 0 في الفرع أو أكتوبر)
-  const handleExportPDF = async () => {
-    // استبعاد أي صنف رصيده صفر في مخزن المندوب والمخزن الرئيسي معاً
-    const inStockProducts = filteredProducts.filter((p) => {
-      const branchStock = getProductBranchStock(p);
-      const octoberStock = p.mainWarehouseActual || 0;
-      return branchStock > 0 || octoberStock > 0;
+  // تصدير كتالوج PDF للعميل: الأصناف المتاحة اللي ليها صور في نطاق القطاع (من غير فلاتر البحث)
+  const pdfBaseProducts = useMemo(() => {
+    if (!showCatalogPdf || effectiveSectorFilter === 'none') return [] as Product[];
+    return getVisibleProducts().filter((p) => {
+      const isElec = isProductElectrical(p);
+      if (effectiveSectorFilter === 'electrical') return isElec;
+      if (effectiveSectorFilter === 'home') return !isElec || p.sector === 'both' || p.sector === 'all';
+      return true;
     });
+  }, [showCatalogPdf, getVisibleProducts, effectiveSectorFilter, isProductElectrical]);
 
-    if (inStockProducts.length === 0) {
-      setStockErrorToast('لا توجد منتجات يتوفر بها رصيد مخزني حالياً في الفرع أو أكتوبر لتصديرها.');
-      setTimeout(() => setStockErrorToast(null), 3500);
-      return;
-    }
-
-    setIsExportingPDF(true);
-    try {
-      // تصدير ما يصل إلى 150 صنفاً متوفراً بالمخازن
-      const catalogItems: ClientCatalogProduct[] = inStockProducts.slice(0, 150).map((p) => ({
-        id: p.id,
-        name: p.name,
-        code: p.code,
-        unifiedCode: p.unifiedCode,
-        imageUrl: p.imageUrl ? getProductImageUrl(p, cloudinaryConfig) : undefined,
-      }));
-
-      const catLabel =
-        selectedDept !== 'الكل'
-          ? selectedDept
-          : effectiveSectorFilter === 'electrical'
-          ? 'قطاع الكهرباء'
-          : effectiveSectorFilter === 'home'
-          ? 'القطاع المنزلي'
-          : 'الكتالوج العام';
-
-      const { buildClientCatalogPDF } = await import('../services/pdfService');
-      const res = await buildClientCatalogPDF(catalogItems, {
-        categoryName: catLabel,
-        onProgress: (prog) => {
-          setPdfProgress(prog);
-        },
-      });
-
-      res.pdf.save(res.filename);
-      setAddedItemToast({
-        name: `تم تصدير ${res.exportedCount} صنف متوفر كـ PDF بنجاح 📄`,
-        count: 'جاهز للمشاركة المباشرة مع العملاء',
-      });
-      setTimeout(() => setAddedItemToast(null), 4000);
-    } catch (e: any) {
-      console.error(e);
-      setStockErrorToast('حدث خطأ أثناء تصدير ملف الـ PDF');
-      setTimeout(() => setStockErrorToast(null), 3500);
-    } finally {
-      setIsExportingPDF(false);
-      setPdfProgress(null);
-    }
-  };
+  const pdfImageUrl = useCallback(
+    (p: Product) => (p.imageUrl ? getProductImageUrl(p, cloudinaryConfig) : undefined),
+    [cloudinaryConfig]
+  );
+  const pdfNormalize = useCallback((v: string) => stripPlaceholderText(v), []);
 
   const cartSummary = getCartSummary();
   const isAdminOrDev = currentUser?.role === 'admin' || currentUser?.role === 'developer';
@@ -865,7 +829,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       <div className="catalog-hero rounded-[32px] border border-white/12 bg-[radial-gradient(circle_at_top_left,_rgba(61,216,176,0.22),transparent_35%),linear-gradient(135deg,#0f2b3d_0%,#0a1c2c_45%,#071726_100%)] shadow-[0_20px_50px_rgba(2,6,23,0.35)]">
         <div className="relative z-10 flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-4">
-            <div className="catalog-hero__icon flex h-16 w-16 shrink-0 items-center justify-center rounded-[26px] border border-white/14 bg-white/12 text-white shadow-xl backdrop-blur-md">
+            <div className="catalog-hero__icon flex h-16 w-16 shrink-0 items-center justify-center rounded-[26px] border border-white/14 bg-white/12 text-white shadow-xl">
               <ShoppingCart className="h-8 w-8" />
             </div>
             <div>
@@ -890,7 +854,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                     setShowSearchSuggestions(true);
                   }
                 }}
-                placeholder="ابحث باسم المنتج أو كود المنتج أو الكود الموحد ..."
+                placeholder="ابحث بالاسم أو الكود"
                 className="w-full rounded-[20px] border border-white/50 bg-white/90 py-3.5 pl-12 pr-11 text-xs font-bold text-slate-800 shadow-xl shadow-slate-950/25 transition-all focus:outline-none focus:ring-2 focus:ring-[#3dd8b0]/80 focus:ring-offset-1 sm:text-sm sm:py-4 sm:pl-14"
               />
               <Search className="pointer-events-none absolute right-4 top-1/2 h-6 w-6 -translate-y-1/2 text-slate-400" />
@@ -1044,7 +1008,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       )}
 
       {/* 2. Focused Inventory Stock KPI Cards (3 Cards) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
+      <div className="cat-kpis grid grid-cols-1 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
         {/* مخزون فرع المندوب / إجمالي الفروع */}
         <div className="tg-kpi tg-kpi--blue min-w-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
@@ -1122,22 +1086,19 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       </div>
 
       {/* 3. Filter Bar */}
-      <div className="bg-white rounded-[26px] border border-slate-100 shadow-lg p-4 select-none space-y-4 font-cairo">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="cat-fbar bg-white rounded-[26px] border border-slate-100 shadow-lg p-4 select-none space-y-4 font-cairo">
+        <div className="cat-filters flex flex-wrap items-center gap-3">
           {/* القطاعات — تبديل القطاع ميزة إدارة عليا فقط (admin/developer) */}
           {canManageSectorGate && (
-          <div className="catalog-sectors flex flex-wrap items-center gap-1 p-1.5 bg-slate-50 rounded-[20px] border border-slate-200 shadow-sm">
+          <div className="catalog-sectors tg-seg" role="group" aria-label="القطاع">
             <button
               type="button"
               onClick={() => {
                 setActiveSectorFilter('home');
                 saveCatalogFilters();
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                activeSectorFilter === 'home'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              aria-pressed={activeSectorFilter === 'home'}
+              className={`tg-seg__btn tg-seg__btn--home${activeSectorFilter === 'home' ? ' is-on' : ''}`}
             >
               🏠 منزلي
             </button>
@@ -1147,11 +1108,8 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                 setActiveSectorFilter('electrical');
                 saveCatalogFilters();
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                activeSectorFilter === 'electrical'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              aria-pressed={activeSectorFilter === 'electrical'}
+              className={`tg-seg__btn tg-seg__btn--elec${activeSectorFilter === 'electrical' ? ' is-on' : ''}`}
             >
               ⚡ كهرباء
             </button>
@@ -1162,7 +1120,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
           <button
             type="button"
             onClick={() => setShowAllWarehouses((v) => !v)}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`cat-fbtn cat-fbtn--wh ${showAllWarehouses ? 'is-on' : ''} flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer whitespace-nowrap shrink-0 ${
               showAllWarehouses
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
@@ -1177,7 +1135,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
           <button
             type="button"
             onClick={() => setOnlyPromos((v) => !v)}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer whitespace-nowrap shrink-0 border ${
+            className={`cat-fbtn cat-fbtn--promo ${onlyPromos ? 'is-on' : ''} flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer whitespace-nowrap shrink-0 border ${
               onlyPromos
                 ? 'bg-[#fef3c7] border-[#f59e0b] text-[#92400e] shadow-xs'
                 : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-amber-50/70'
@@ -1193,7 +1151,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
             type="button"
             onClick={() => setShowAdvancedFilters((v) => !v)}
             aria-expanded={showAdvancedFilters}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black shadow-sm transition cursor-pointer ${
+            className={`cat-fbtn cat-fbtn--more ${showAdvancedFilters ? 'is-on' : ''} flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black shadow-sm transition cursor-pointer ${
               showAdvancedFilters
                 ? 'bg-[var(--app-accent)] text-white'
                 : 'bg-[var(--app-navy)] text-white hover:opacity-90'
@@ -1280,7 +1238,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
           </div>
 
           {/* فلتر السعر: من / إلى */}
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-black">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-black w-full sm:w-auto cat-price-filter">
             <span className="text-muted">سعر القطعة:</span>
             <span className="text-muted mx-1">من</span>
             <input
@@ -1289,7 +1247,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
               value={minPrice}
               onChange={(e) => setMinPrice(e.target.value)}
               aria-label="السعر من"
-              className="w-20 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-20 min-w-0 flex-1 sm:flex-none bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
             />
             <span className="text-muted mx-1">إلى</span>
             <input
@@ -1298,7 +1256,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
               value={maxPrice}
               onChange={(e) => setMaxPrice(e.target.value)}
               aria-label="السعر إلى"
-              className="w-20 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-20 min-w-0 flex-1 sm:flex-none bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
             />
           </div>
 
@@ -1401,12 +1359,11 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
             {/* تصدير PDF */}
             <button
               type="button"
-              onClick={handleExportPDF}
-              disabled={isExportingPDF}
+              onClick={() => setShowCatalogPdf(true)}
               className="flex items-center gap-2 bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white px-3.5 py-2 rounded-xl text-xs font-black shadow-sm transition active:scale-95 disabled:opacity-50 cursor-pointer"
             >
-              {isExportingPDF ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
-              <span>{isExportingPDF ? 'جاري تجهيز الكتالوج...' : 'تصدير الصور كـ PDF 📄'}</span>
+              <FileText className="w-4 h-4" />
+              <span>تصدير كتالوج PDF 📄</span>
             </button>
 
             {/* فرعك */}
@@ -1425,35 +1382,31 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
         )}
       </div>
 
-      {/* PDF Export Progress Modal */}
-      {isExportingPDF && pdfProgress && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl p-6 w-full max-w-full sm:max-w-lg shadow-2xl border border-slate-100 space-y-4 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
-              <FileText className="w-7 h-7" />
-            </div>
-            <div>
-              <h3 className="font-black text-primary text-base">جاري إنشاء ملف الكتالوج PDF</h3>
-              <p className="text-xs text-light font-bold mt-1">
-                {pdfProgress.phase === 'images'
-                  ? `تحميل ومعالجة صور الأصناف (${pdfProgress.current} من ${pdfProgress.total})`
-                  : `بناء صفحات الـ PDF والخطوط العربية (${pdfProgress.current} من ${pdfProgress.total})`}
-              </p>
-            </div>
-            <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
-              <div
-                className="bg-rose-600 h-full rounded-full transition-all duration-200"
-                style={{ width: `${pdfProgress.percent}%` }}
-              />
-            </div>
-            <div className="text-xs font-black text-secondary font-mono">{pdfProgress.percent}%</div>
-          </div>
-        </div>
+      <CatalogPdfModal
+        open={showCatalogPdf}
+        onClose={() => setShowCatalogPdf(false)}
+        products={pdfBaseProducts}
+        sector={effectiveSectorFilter === 'electrical' ? 'electrical' : effectiveSectorFilter === 'home' ? 'home' : 'all'}
+        branchName={currentActiveBranch}
+        getBranchStock={getProductBranchStock}
+        getImageUrl={pdfImageUrl}
+        normalize={pdfNormalize}
+        contactLine={currentUser?.name ? `مندوب المبيعات: ${currentUser.name}` : undefined}
+      />
+
+      {/* موبايل: زرار الطلبية عايم عشان تكمّل الطلبية من غير ما ترجع لأول الصفحة */}
+      {cart.length > 0 && onOpenCart && (
+        <button type="button" onClick={onOpenCart} className="cat-fab" aria-label="فتح الطلبية">
+          <ShoppingCart className="w-5 h-5" aria-hidden="true" />
+          <span>إكمال الطلبية</span>
+          <span className="cat-fab__t app-num">{Math.round(Number(cartSummary?.grandTotal) || 0).toLocaleString('en-US')} ج.م</span>
+          <span className="cat-fab__n">{cart.length}</span>
+        </button>
       )}
 
       {/* Toast Notifications */}
       {addedItemToast && (
-        <div className="fixed bottom-6 left-6 z-50 bg-[#0f1b2d] text-white px-4 py-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-3 animate-in fade-in slide-in-from-bottom-4">
+        <div className="cat-toast fixed bottom-6 left-6 z-50 bg-[#0f1b2d] text-white px-4 py-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-3">
           <div className="w-8 h-8 rounded-xl bg-emerald-700 text-white flex items-center justify-center font-bold">
             <Check className="w-4 h-4" />
           </div>
@@ -1466,7 +1419,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       )}
 
       {stockErrorToast && (
-        <div className="fixed top-20 left-6 z-50 max-w-sm bg-rose-600 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-4">
+        <div className="fixed top-20 left-6 z-50 max-w-sm bg-rose-600 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 shrink-0" />
             <span className="text-xs font-bold leading-relaxed">{stockErrorToast}</span>
@@ -1516,7 +1469,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
 
       {/* Family Breakdown Summary Strip — توزيع الأصناف بالعائلة */}
       {familyBreakdown.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3.5 space-y-2.5">
+        <div className="cat-fam bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-black text-slate-900">
               <Layers className="w-4 h-4 text-blue-600" />
@@ -1541,7 +1494,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                   key={fam.name}
                   type="button"
                   onClick={() => setSelectedBrand(active ? 'الكل' : fam.name)}
-                  className={`shrink-0 rounded-xl border px-3 py-2 text-right transition cursor-pointer ${
+                  className={`cat-fam__b ${active ? 'is-on' : ''} shrink-0 rounded-xl border px-3 py-2 text-right transition cursor-pointer ${
                     active
                       ? 'bg-[#0f2b38] text-white border-[#0f2b38] shadow-sm'
                       : 'bg-slate-50 hover:bg-blue-50/70 text-slate-800 border-slate-200'
@@ -1560,7 +1513,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
 
       {/* 4. Conditional View: ERP Table OR Product Cards Grid (never both in DOM) */}
       {catalogView === 'table' ? (
-      <div className="catalog-erp-wrap w-full overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xs bg-white dark:bg-[#0f172a] animate-in fade-in">
+      <div className="catalog-erp-wrap w-full overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xs bg-white dark:bg-[#0f172a]">
         <table className="catalog-erp-table w-full min-w-[1250px] text-right border-collapse text-xs">
           <thead className="bg-[var(--tg-card-2)] text-[var(--app-text)] font-black border-b border-[var(--tg-line-strong)] select-none sticky top-0 z-10">
             <tr>
@@ -1943,20 +1896,21 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       {/* 6. Product Details Modal */}
       {selectedProductForModal && (
         <div
-          className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in"
+          className="fixed inset-0 bg-slate-950/60 flex items-center justify-center p-4 z-50"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSelectedProductForModal(null);
           }}
         >
-          <div className="bg-white rounded-3xl p-6 w-full max-w-lg shadow-2xl border border-slate-100 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain shadow-2xl border border-slate-100 space-y-4">
+            <div className="sticky top-0 z-10 bg-white -mx-6 -mt-6 px-6 pt-6 flex items-center justify-between pb-3 border-b border-slate-100">
               <h2 className="text-base font-black text-primary">
                 {stripPlaceholderText(selectedProductForModal.name) || `صنف ${selectedProductForModal.code}`}
               </h2>
               <button
                 type="button"
                 onClick={() => setSelectedProductForModal(null)}
-                className="w-8 h-8 rounded-full bg-slate-100 text-light flex items-center justify-center cursor-pointer"
+                aria-label="إغلاق"
+                className="w-10 h-10 shrink-0 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2104,7 +2058,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       {/* 7. Lightbox Zoom */}
       {lightboxImage && (
         <div
-          className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setLightboxImage(null);
           }}

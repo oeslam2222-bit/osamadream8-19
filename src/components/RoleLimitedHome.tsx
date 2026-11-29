@@ -10,6 +10,9 @@ import {
   Building,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { KpiCard } from './ui/KpiCard';
+import { isBranchMatch } from '../services/arabicMatchingService';
+import { Truck, PackageCheck, Clock } from 'lucide-react';
 import { getLegalCases, subscribeToLegalCases } from '../services/legalAffairsService';
 import { formatCurrency } from '../services/invoiceService';
 import type { LegalCase } from '../services/legalAffairsService';
@@ -19,7 +22,7 @@ interface RoleLimitedHomeProps {
 }
 
 export const RoleLimitedHome: React.FC<RoleLimitedHomeProps> = ({ onGoTab }) => {
-  const { currentUser } = useApp();
+  const { currentUser, visits, customers } = useApp();
   const role = currentUser?.role || 'warehouse_keeper';
   const isLegal = role === 'legal_advisor';
 
@@ -44,14 +47,36 @@ export const RoleLimitedHome: React.FC<RoleLimitedHomeProps> = ({ onGoTab }) => 
     [openCases]
   );
 
+  // أمين المخزن: عدد مرتجعات فرعه في كل مرحلة
+  const returnCounts = useMemo(() => {
+    const out = { atSupervisor: 0, toReceive: 0, receiving: 0, closed: 0 };
+    if (isLegal) return out;
+    const myBranch = currentUser?.branchName || '';
+    if (!myBranch) return out;
+    const custBranch = new Map<string, string>();
+    (customers || []).forEach((c: any) => { if (c?.id) custBranch.set(c.id, c.branchName || ''); });
+    (visits || []).forEach((v: any) => {
+      const st = String(v.returnStatus || '');
+      if (!(v.isReturn || st)) return;
+      const b = v.branchName || custBranch.get(v.customerId || '') || '';
+      if (!b || !isBranchMatch(b, myBranch, { allowUnassigned: false })) return;
+      if (st === 'مغلق') out.closed += 1;
+      else if (st === 'مرفوض') return;
+      else if (['جاري الاستلام', 'تم الاستلام بالمخزن', 'جاري تصفية المرتجع'].includes(st)) out.receiving += 1;
+      else if (['تم التحويل لأمين المخزن', 'بانتظار التنسيق', 'تم إرسال السيارة', 'استلام جزئي', 'تعذر الاستلام'].includes(st)) out.toReceive += 1;
+      else out.atSupervisor += 1;
+    });
+    return out;
+  }, [isLegal, currentUser?.branchName, visits, customers]);
+
   const displayName = (currentUser?.name || 'مستخدم').replace(/\s*\([^)]*\)/g, '').trim() || 'مستخدم';
 
   if (isLegal) {
     return (
-      <div dir="rtl" className="space-y-5 animate-in fade-in duration-200">
+      <div dir="rtl" className="space-y-5 duration-200">
         {/* Hero */}
         <div className="bg-gradient-to-l from-[#0f233d] via-[#162f52] to-[#1a3861] text-white rounded-3xl p-5 sm:p-7 shadow-xl border border-[rgba(201,154,67,.3)] relative overflow-hidden">
-          <div className="absolute -left-10 -bottom-10 w-48 h-48 bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
+          <div className="absolute -left-10 -bottom-10 w-48 h-48 bg-amber-500/10 rounded-full hidden pointer-events-none" />
           <div className="flex items-center gap-4 relative z-10">
             <div className="w-14 h-14 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center font-black shadow-lg shrink-0 text-2xl">
               <Scale className="w-8 h-8" />
@@ -74,30 +99,9 @@ export const RoleLimitedHome: React.FC<RoleLimitedHomeProps> = ({ onGoTab }) => 
 
         {/* KPI */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="tg-card p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-extrabold text-slate-500">القضايا المفتوحة</div>
-              <Scale className="w-4 h-4 text-amber-600" />
-            </div>
-            <div className="mt-2 text-3xl font-black text-[var(--app-text)] tabular-nums">{openCases.length}</div>
-            <div className="mt-1 text-[11px] text-slate-500 font-bold">ملفات تحويل نشطة</div>
-          </div>
-          <div className="tg-card p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-extrabold text-slate-500">المتأخرات القانونية</div>
-              <ClipboardList className="w-4 h-4 text-rose-600" />
-            </div>
-            <div className="mt-2 text-xl sm:text-2xl font-black text-rose-700 tabular-nums">{formatCurrency(totalOverdue)}</div>
-            <div className="mt-1 text-[11px] text-slate-500 font-bold">إجمالي المتأخرات قيد المتابعة</div>
-          </div>
-          <div className="tg-card p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-extrabold text-slate-500">بانتظار الاعتماد</div>
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
-            </div>
-            <div className="mt-2 text-3xl font-black text-amber-700 tabular-nums">{pendingApproval}</div>
-            <div className="mt-1 text-[11px] text-slate-500 font-bold">ملفات لم يعتمدها مدير الفرع بعد</div>
-          </div>
+          <KpiCard tone="promo" label="القضايا المفتوحة" value={<span className="tabular-nums">{openCases.length}</span>} meta="ملفات تحويل نشطة" icon={<Scale />} />
+          <KpiCard tone="debt" label="المتأخرات القانونية" value={<span className="tabular-nums">{formatCurrency(totalOverdue)}</span>} meta="إجمالي المتأخرات قيد المتابعة" icon={<ClipboardList />} />
+          <KpiCard tone="warn" label="بانتظار الاعتماد" value={<span className="tabular-nums">{pendingApproval}</span>} meta="ملفات لم يعتمدها مدير الفرع بعد" icon={<AlertTriangle />} />
         </div>
 
         {/* My cases */}
@@ -108,7 +112,7 @@ export const RoleLimitedHome: React.FC<RoleLimitedHomeProps> = ({ onGoTab }) => 
               <button
                 type="button"
                 onClick={() => onGoTab('legal_advisor')}
-                className="inline-flex items-center gap-1.5 px-3 h-9 rounded-xl bg-[#0F2B38] text-white text-xs font-black hover:bg-[#123554] transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 h-9 rounded-xl bg-blue-600 text-white text-xs font-black transition cursor-pointer"
               >
                 <span>إدارة الشؤون القانونية</span>
                 <ChevronLeft className="w-4 h-4" />
@@ -150,9 +154,9 @@ export const RoleLimitedHome: React.FC<RoleLimitedHomeProps> = ({ onGoTab }) => 
 
   /* ---------- أمين المخزن ---------- */
   return (
-    <div dir="rtl" className="space-y-5 animate-in fade-in duration-200">
+    <div dir="rtl" className="space-y-5 duration-200">
       <div className="bg-gradient-to-l from-[#0f2f24] via-[#14532d] to-[#166534] text-white rounded-3xl p-5 sm:p-7 shadow-xl border border-[rgba(16,185,129,.3)] relative overflow-hidden">
-        <div className="absolute -left-10 -bottom-10 w-48 h-48 bg-emerald-400/10 rounded-full blur-2xl pointer-events-none" />
+        <div className="absolute -left-10 -bottom-10 w-48 h-48 bg-emerald-400/10 rounded-full hidden pointer-events-none" />
         <div className="flex items-center gap-4 relative z-10">
           <div className="w-14 h-14 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center font-black shadow-lg shrink-0 text-2xl">
             <Building className="w-8 h-8" />
@@ -173,6 +177,13 @@ export const RoleLimitedHome: React.FC<RoleLimitedHomeProps> = ({ onGoTab }) => 
         </div>
       </div>
 
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <KpiCard tone="warn" label="مطلوب استلامها" value={<span className="tabular-nums">{returnCounts.toReceive}</span>} meta="محوّلة لك ومستنية تنسيق" icon={<Truck />} onClick={onGoTab ? () => onGoTab('returns') : undefined} />
+        <KpiCard tone="due" label="جاري الاستلام" value={<span className="tabular-nums">{returnCounts.receiving}</span>} meta="محتاجة تقفلها بعد الاستلام" icon={<Clock />} onClick={onGoTab ? () => onGoTab('returns') : undefined} />
+        <KpiCard tone="collection" label="تم الإغلاق" value={<span className="tabular-nums">{returnCounts.closed}</span>} meta="مرتجعات اتنفذت" icon={<PackageCheck />} onClick={onGoTab ? () => onGoTab('returns') : undefined} />
+        <KpiCard tone="sales" label="لسه عند المشرف" value={<span className="tabular-nums">{returnCounts.atSupervisor}</span>} meta="هتوصلك بعد الاعتماد" icon={<RotateCcw />} onClick={onGoTab ? () => onGoTab('returns') : undefined} />
+      </div>
+
       <div className="tg-card p-6 sm:p-8 flex flex-col items-center text-center gap-4">
         <div className="w-20 h-20 rounded-3xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
           <ClipboardList className="w-10 h-10" />
@@ -188,7 +199,7 @@ export const RoleLimitedHome: React.FC<RoleLimitedHomeProps> = ({ onGoTab }) => 
           <button
             type="button"
             onClick={() => onGoTab('returns')}
-            className="inline-flex items-center gap-2 px-6 h-12 rounded-2xl bg-[#14532d] hover:bg-[#166534] text-white text-sm font-black transition cursor-pointer shadow-lg"
+            className="inline-flex items-center gap-2 px-6 h-12 rounded-2xl bg-emerald-600 text-white text-sm font-black transition cursor-pointer"
           >
             <RotateCcw className="w-5 h-5" />
             <span>الذهاب لشاشة المرتجعات</span>

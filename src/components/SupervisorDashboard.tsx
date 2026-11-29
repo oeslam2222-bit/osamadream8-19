@@ -480,7 +480,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
       
       {/* Success Notification Toast */}
       {successToast && (
-        <div className="bg-[var(--app-ok)] text-white p-4 rounded-2xl shadow-2xl flex items-center justify-between text-xs sm:text-sm font-bold animate-in fade-in sticky top-20 z-40">
+        <div className="bg-[var(--app-ok)] text-white p-4 rounded-2xl shadow-2xl flex items-center justify-between text-xs sm:text-sm font-bold sticky top-20 z-40">
           <div className="flex items-center gap-2.5">
             <CheckCircle2 className="w-5 h-5 text-white/80 shrink-0" />
             <span>{successToast}</span>
@@ -1063,7 +1063,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                             {inv.status === 'جاري تحضير المنتجات' && <span className="t-warn">جاري التجهيز بالمخزن</span>}
                             {inv.status === 'معتمدة ومصروفة من المخزن' && <span className="t-navy">تم الصرف من المخزن</span>}
                             {inv.status === 'تم وصول المنتجات' && <span className="t-ok">جاهزة بالفرع للتوزيع</span>}
-                            {inv.status === 'قيد التوصيل' && <span className="t-navy font-black animate-pulse">جاري التوصيل للعميل</span>}
+                            {inv.status === 'قيد التوصيل' && <span className="t-navy font-black">جاري التوصيل للعميل</span>}
                             {inv.status === 'تم التسليم' && <span className="t-ok font-black">تم الاستلام والتحصيل</span>}
                             {inv.status === 'إغلاق الطلبية' && <span className="t-navy font-black">تم التقفيل والتسوية المالية</span>}
                           </div>
@@ -1413,7 +1413,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
 
       {/* Reject / Cancel Order Modal */}
       {rejectModalInvoice && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-3">
           <div className="bg-white rounded-3xl max-w-full sm:max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-[var(--app-risk)]">

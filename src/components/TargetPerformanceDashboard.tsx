@@ -1036,7 +1036,7 @@ export const TargetPerformanceDashboard: React.FC = () => {
         {/* Encouragement Toast (يظهر في أسفل الشاشة تلقائياً) */}
         {activeEncouragement && (
           <div className="fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-[100] flex items-center justify-center pointer-events-none">
-            <div className="bg-white dark:bg-slate-800 border border-[var(--app-line)] dark:border-slate-700 rounded-2xl p-4 shadow-2xl flex items-center gap-3 w-full sm:w-auto sm:min-w-[320px] max-w-full animate-in slide-in-from-bottom duration-300 pointer-events-auto">
+            <div className="bg-white dark:bg-slate-800 border border-[var(--app-line)] dark:border-slate-700 rounded-2xl p-4 shadow-2xl flex items-center gap-3 w-full sm:w-auto sm:min-w-[320px] max-w-full duration-300 pointer-events-auto">
               <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${activeEncouragement.color}`}>
                 <activeEncouragement.icon className="w-5 h-5 shrink-0" />
               </div>
@@ -1921,8 +1921,8 @@ export const TargetPerformanceDashboard: React.FC = () => {
 
         {/* EXCEL UPLOAD MODAL (Exclusively for Admin & Developer) */}
         {isUploadModalOpen && isAdminOrDev && (
-          <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 relative animate-in fade-in zoom-in-95 duration-150">
+          <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 relative duration-150">
               <button
                 onClick={() => {
                   setIsUploadModalOpen(false);
@@ -1999,7 +1999,7 @@ export const TargetPerformanceDashboard: React.FC = () => {
                 <FileSpreadsheet className="w-10 h-10 text-slate-400 group-hover:text-[var(--app-accent)]" />
                 <div className="text-xs font-bold text-slate-700">
                   {isUploading ? (
-                    <span className="text-[var(--app-warn-text)] font-black animate-pulse">
+                    <span className="text-[var(--app-warn-text)] font-black">
                       جاري قراءة واستيراد الشيت...
                     </span>
                   ) : (

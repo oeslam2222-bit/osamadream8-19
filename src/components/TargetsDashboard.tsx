@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import '../styles/ui-polish.css';
 import '../styles/targets-polish.css';
+import '../styles/sector-seg.css';
+import '../styles/targets-mobile.css';
 import {
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
   ComposedChart, Area, Line,
@@ -12,11 +14,11 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ARABIC_MONTHS, formatEGP, inferTargetSector, QUARTER_LABELS } from '../services/targetService';
-import { normalizeArabicText } from '../services/arabicMatchingService';
+import { normalizeArabicText, isBranchMatch } from '../services/arabicMatchingService';
+import '../styles/targets-osama.css';
 import type { TargetQuarter, TargetRecord, User } from '../types';
 import { MiniGauge, PerformanceGauge, gaugeTone } from './ui/PerformanceGauge';
 import { ItemSalesProfilePanel } from './itemSales/ItemSalesProfilePanel';
-import repAvatarUrl from '../assets/images/rep_avatar_1794555996338.jpg';
 
 function repMatchKey(raw?: string | null): string {
   return normalizeArabicText(String(raw || '').trim())
@@ -71,17 +73,17 @@ const StatCard: React.FC<{
 }> = ({ title, target, achieved, remaining, icon, tone }) => {
   const percentage = pct(achieved, target);
   return (
-    <article className={`kpi-card kpi-card--${tone} tg-stat`}>
+    <article className={`kpi-card kpi-card--${tone} tgt-stat`}>
       <div className="kpi-card__head">
         <span className="kpi-card__label">{title}</span>
         <span className="kpi-card__icon" aria-hidden="true">{icon}</span>
       </div>
-      <div className="tg-stat__rows">
-        <div className="tg-stat__row"><span>المستهدف</span><b>{fmt(target)} ج.م</b></div>
-        <div className="tg-stat__row"><span>المحقق</span><b>{fmt(achieved)} ج.م</b></div>
-        <div className="tg-stat__row"><span>المتبقي</span><b>{fmt(remaining)} ج.م</b></div>
+      <div className="tgt-stat__rows">
+        <div className="tgt-stat__row"><span>المستهدف</span><b>{fmt(target)} ج.م</b></div>
+        <div className="tgt-stat__row"><span>المحقق</span><b>{fmt(achieved)} ج.م</b></div>
+        <div className="tgt-stat__row"><span>المتبقي</span><b>{fmt(remaining)} ج.م</b></div>
       </div>
-      <div className="tg-stat__pct"><span>نسبة التحقيق</span><b>{percentage}%</b></div>
+      <div className="tgt-stat__pct"><span>نسبة التحقيق</span><b>{percentage}%</b></div>
       <div className="kpi-card__progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, percentage)} aria-label="نسبة التحقيق">
         <span className="kpi-card__progress-fill" style={{ width: `${Math.min(100, percentage)}%` }} />
       </div>
@@ -103,16 +105,25 @@ export const TargetsDashboard: React.FC = () => {
   } = useApp();
   // المندوب يشوف أرقامه هو بس: مفيش فلاتر مناديب/فروع/مشرفين
   const isRepView = currentUser?.role === 'sales_rep';
+  // مدير الفرع/المشرف: كل القوائم والأرقام محصورة في فرعه بس (مفيش فروع تانية ولا مناديبها)
+  const isBranchScoped = currentUser?.role === 'branch_manager' || currentUser?.role === 'supervisor';
+  const myBranch = currentUser?.branchName || '';
   const { isDark } = useThemeSafe();
   const [showTargetLines, setShowTargetLines] = useState(false);
   const allTargets = useMemo(() => {
-    const visible = getVisibleTargets();
+    let visible = getVisibleTargets();
+    // حماية إضافية فوق فلتر الـ AppContext: مدير الفرع/المشرف ما يشوفش غير فرعه
+    if (isBranchScoped) {
+      visible = myBranch
+        ? visible.filter((t) => isBranchMatch(t.branch, myBranch, { allowUnassigned: false }))
+        : [];
+    }
     if (!isRepView || !currentUser) return visible;
     // حماية إضافية: حساب المندوب يشوف أرقامه هو بس (لو مفيش تطابق بالاسم بنسيب الفلترة الأصلية زي ما هي)
     const keys = [repMatchKey(currentUser.name), repMatchKey(currentUser.username)].filter(Boolean);
     const own = visible.filter((t) => keys.includes(repMatchKey(t.repName)));
     return own.length ? own : visible;
-  }, [getVisibleTargets, isRepView, currentUser]);
+  }, [getVisibleTargets, isRepView, currentUser, isBranchScoped, myBranch]);
   const allCustomers = useMemo(() => getVisibleCustomers(), [getVisibleCustomers]);
   const allVisits = useMemo(() => (getVisibleVisits ? getVisibleVisits() : (ctxVisits || [])), [getVisibleVisits, ctxVisits]);
 
@@ -127,6 +138,13 @@ export const TargetsDashboard: React.FC = () => {
   const [openRepName, setOpenRepName] = useState<string | null>(null);
   const [repModalTab, setRepModalTab] = useState<'overview' | 'monthly' | 'customers' | 'visits' | 'item-sales'>('overview');
   const [visibleRepsLimit, setVisibleRepsLimit] = useState(24);
+
+  // المستخدمين اللي بتتبني منهم القوائم: لمدير الفرع/المشرف فرعه بس
+  const optionUsers = useMemo(() => {
+    if (!isBranchScoped) return users;
+    if (!myBranch) return [] as User[];
+    return users.filter((u) => u && isBranchMatch(u.branchName, myBranch, { allowUnassigned: false }));
+  }, [users, isBranchScoped, myBranch]);
 
   const userIndex = useMemo(() => {
     const byId = new Map<string, User>();
@@ -152,7 +170,7 @@ export const TargetsDashboard: React.FC = () => {
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'));
   }, [allTargets]);
 
-  // البحث الذكي: يفلتر أسماء المناديب بالاسم أو اليوزرネーム (مطابقة عربية مرنة)
+  // البحث الذكي: يفلتر أسماء المناديب بالاسم أو اسم المستخدم (مطابقة عربية مرنة)
   const filteredRepNames = useMemo(() => {
     const q = normalizeArabicText(repSearch.trim());
     if (!q) return repNames;
@@ -174,7 +192,7 @@ export const TargetsDashboard: React.FC = () => {
       if (!map.has(key)) map.set(key, { branch, sector: sec });
     };
     allTargets.forEach((t) => add(t.branch, inferTargetSector(t, users)));
-    users.forEach((u) => {
+    optionUsers.forEach((u) => {
       if (!u.sector || u.sector === 'both' || u.sector === 'all') return;
       if (canManageSectorGate && u.sector !== activeSectorFilter) return;
       add(u.branchName, u.sector);
@@ -185,7 +203,7 @@ export const TargetsDashboard: React.FC = () => {
         label: v.sector ? `${v.branch} — ${getSectorLabel(v.sector)}` : v.branch,
       }))
       .sort((a, b) => a.label.localeCompare(b.label, 'ar'));
-  }, [allTargets, users, canManageSectorGate, activeSectorFilter]);
+  }, [allTargets, users, optionUsers, canManageSectorGate, activeSectorFilter]);
 
   // المشرفون: من المستخدمين + من عمود supervisorName في العملاء
   const supervisorOptions = useMemo(() => {
@@ -193,10 +211,10 @@ export const TargetsDashboard: React.FC = () => {
     // مشرفو القطاع المختار بس (كهرباء ما يظهرلهاش مشرفين المنزلي والعكس)
     const sectorOk = (s?: string) =>
       !canManageSectorGate || !s || s === 'both' || s === 'all' || s === activeSectorFilter;
-    users.forEach((u) => { if (u.role === 'supervisor' && u.name && sectorOk(u.sector)) set.add(u.name); });
+    optionUsers.forEach((u) => { if (u.role === 'supervisor' && u.name && sectorOk(u.sector)) set.add(u.name); });
     allCustomers.forEach((c) => { if (c.supervisorName && sectorOk((c as any).sector)) set.add(c.supervisorName); });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'));
-  }, [users, allCustomers, canManageSectorGate, activeSectorFilter]);
+  }, [optionUsers, allCustomers, canManageSectorGate, activeSectorFilter]);
 
   const years = useMemo(() => {
     const set = new Set<number>();
@@ -328,7 +346,7 @@ export const TargetsDashboard: React.FC = () => {
         rep,
         ...agg,
         records,
-        avatar: repAvatarUrl,
+        avatar: '/assets/rep-avatar-v2.jpg',
         branch,
         supervisor,
         sector,
@@ -371,7 +389,7 @@ export const TargetsDashboard: React.FC = () => {
 
     return {
       repName: inPeriod?.rep || openRepName,
-      avatar: repAvatarUrl,
+      avatar: '/assets/rep-avatar-v2.jpg',
       branch: inPeriod?.branch || user?.branchName || 'غير محدد',
       supervisor: inPeriod?.supervisor || user?.supervisorName || 'بدون مشرف',
       sector: inPeriod?.sector || user?.sector,
@@ -418,14 +436,14 @@ export const TargetsDashboard: React.FC = () => {
       </section>
 
       {/* Filters */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <section className="tgt-filters rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-slate-700">
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4" />
             <span className="font-black text-sm">الفلاتر</span>
           </div>
           {canManageSectorGate && (
-            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1 gap-1">
+            <div className="tg-seg" role="group" aria-label="القطاع">
               <button
                 type="button"
                 onClick={() => {
@@ -435,11 +453,7 @@ export const TargetsDashboard: React.FC = () => {
                   setSelectedRep('all');
                   setRepSearch('');
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                  activeSectorFilter === 'home'
-                    ? 'bg-[var(--cc-sector-home)] text-white shadow-2xs'
-                    : 'text-slate-600 hover:bg-white'
-                }`}
+                className={`tg-seg__btn tg-seg__btn--home${activeSectorFilter === 'home' ? ' is-on' : ''}`}
               >
                 🏠 منزلي
               </button>
@@ -452,11 +466,7 @@ export const TargetsDashboard: React.FC = () => {
                   setSelectedRep('all');
                   setRepSearch('');
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                  activeSectorFilter === 'electrical'
-                    ? 'bg-[var(--cc-sector-electrical)] text-white shadow-2xs'
-                    : 'text-slate-600 hover:bg-white'
-                }`}
+                className={`tg-seg__btn tg-seg__btn--elec${activeSectorFilter === 'electrical' ? ' is-on' : ''}`}
               >
                 ⚡ كهرباء
               </button>
@@ -466,13 +476,13 @@ export const TargetsDashboard: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {!isRepView && (
           <>
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1 min-w-0">
             <span className="text-xs font-bold text-slate-600 flex items-center gap-1"><Users className="w-3.5 h-3.5" /> المندوب (بحث ذكي)</span>
             <input
               type="text"
               value={repSearch}
               onChange={(e) => { setRepSearch(e.target.value); setSelectedRep('all'); }}
-              placeholder="اكتب اسم المندوب أو اليوزرネーム..."
+              placeholder="اكتب اسم المندوب أو اسم المستخدم..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
             />
             {repSearch.trim() && (
@@ -499,6 +509,12 @@ export const TargetsDashboard: React.FC = () => {
             )}
           </label>
 
+          {isBranchScoped ? (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-bold text-slate-600 flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> الفرع</span>
+            <div className="tgt-mybranch">{myBranch || 'غير محدد'}</div>
+          </div>
+          ) : (
           <label className="flex flex-col gap-1">
             <span className="text-xs font-bold text-slate-600 flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> الفرع (مميّز بالقطاع)</span>
             <div className="relative">
@@ -515,7 +531,9 @@ export const TargetsDashboard: React.FC = () => {
               <ChevronDown className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </label>
+          )}
 
+          {currentUser?.role !== 'supervisor' && (
           <label className="flex flex-col gap-1">
             <span className="text-xs font-bold text-slate-600 flex items-center gap-1"><UserCheck className="w-3.5 h-3.5" /> مشرف الفرع</span>
             <div className="relative">
@@ -532,6 +550,7 @@ export const TargetsDashboard: React.FC = () => {
               <ChevronDown className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </label>
+          )}
 
           </>
           )}
@@ -597,7 +616,7 @@ export const TargetsDashboard: React.FC = () => {
               setSelectedRep('all'); setRepSearch(''); setSelectedBranch('all'); setSelectedSupervisor('all'); /* للمندوب: السنة والشهر بس */
               setSelectedYear(now.getFullYear()); setSelectedMonth(now.getMonth() + 1); setSelectedQuarter('all');
             }}
-            className="text-xs font-black text-blue-600 hover:underline"
+            className="tgt-reset"
           >
             إعادة تعيين الفلاتر
           </button>
@@ -605,7 +624,7 @@ export const TargetsDashboard: React.FC = () => {
       </section>
 
       {/* Summary Cards */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <section className="tgt-statgrid grid grid-cols-1 md:grid-cols-2 gap-4">
         <StatCard
           title="المبيعات (البيع)"
           target={summary.salesTarget}
@@ -625,7 +644,7 @@ export const TargetsDashboard: React.FC = () => {
       </section>
 
       {/* منحنى الأداء */}
-      <section className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-card)] p-4 sm:p-5 shadow-sm">
+      <section className="tgt-sec tgt-sec--chart rounded-2xl border border-[var(--app-border)] bg-[var(--app-card)] p-4 sm:p-5 shadow-sm">
         <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
           <div>
             <h2 className="text-base sm:text-lg font-black text-[var(--app-text)]">منحنى الأداء بالشهور</h2>
@@ -722,6 +741,7 @@ export const TargetsDashboard: React.FC = () => {
                 <PerformanceGauge
                   value={overall}
                   label="الأداء العام"
+                  size={132}
                   caption={`متوسط مبيعات ${salesPct}% · تحصيل ${collPct}%`}
                 />
               </div>
@@ -782,7 +802,7 @@ export const TargetsDashboard: React.FC = () => {
 
       {/* Rep Profile Cards Strip */}
       {groupedByRep.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm space-y-3">
+        <section className="tgt-sec tgt-sec--rep rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center">
@@ -810,7 +830,7 @@ export const TargetsDashboard: React.FC = () => {
                     setRepModalTab('overview');
                     setOpenRepName(row.rep);
                   }}
-                  className="text-right rounded-2xl border border-slate-200 bg-gradient-to-b from-white to-slate-50/80 p-3.5 hover:border-blue-400 hover:shadow-md transition cursor-pointer group"
+                  className="tgt-repcard text-right rounded-2xl border p-3.5 hover:shadow-md transition cursor-pointer group"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -822,7 +842,7 @@ export const TargetsDashboard: React.FC = () => {
                           const img = e.currentTarget;
                           if (!img.dataset.fallback) {
                             img.dataset.fallback = '1';
-                            img.src = repAvatarUrl;
+                            img.src = '/assets/rep-avatar-v2.jpg';
                           }
                         }}
                         className="w-11 h-11 rounded-2xl object-cover object-top border-2 border-blue-200 shrink-0 shadow-xs"
@@ -862,14 +882,14 @@ export const TargetsDashboard: React.FC = () => {
       )}
 
       {/* Details Table */}
-      <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+      <section className="tgt-sec tgt-sec--table rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <div className="p-4 border-b border-slate-200 bg-slate-50/60 flex items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-black text-slate-800">تفاصيل المحققات والمتبقي</h2>
             <p className="text-xs font-bold text-slate-600 mt-0.5">اضغط على أي صف لفتح بروفايل المندوب بالتفصيل</p>
           </div>
         </div>
-        <div className="overflow-x-auto">
+        <div className="tgt-table overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-100 text-slate-800">
               <tr>
@@ -914,7 +934,7 @@ export const TargetsDashboard: React.FC = () => {
                               const img = e.currentTarget;
                               if (!img.dataset.fallback) {
                                 img.dataset.fallback = '1';
-                                img.src = repAvatarUrl;
+                                img.src = '/assets/rep-avatar-v2.jpg';
                               }
                             }}
                             className="w-8 h-8 rounded-xl object-cover object-top border border-slate-200 shrink-0"
@@ -967,9 +987,9 @@ export const TargetsDashboard: React.FC = () => {
           aria-modal="true"
           onClick={() => setOpenRepName(null)}
         >
-          <div className="fixed inset-0 bg-[#071726]/80 backdrop-blur-sm" />
+          <div className="fixed inset-0 bg-[#071726]/80" />
           <div
-            className="tg-cp relative z-10 w-full sm:max-w-3xl max-h-[92vh] bg-[#f4f7fb] rounded-[28px] shadow-[0_25px_70px_rgba(0,0,0,0.55)] border border-slate-200 flex flex-col overflow-hidden"
+            className="tg-cp tg-cp--rep relative z-10 w-full sm:max-w-3xl max-h-[92vh] bg-[#f4f7fb] rounded-[28px] shadow-[0_25px_70px_rgba(0,0,0,0.55)] border border-slate-200 flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -984,7 +1004,7 @@ export const TargetsDashboard: React.FC = () => {
                       const img = e.currentTarget;
                       if (!img.dataset.fallback) {
                         img.dataset.fallback = '1';
-                        img.src = repAvatarUrl;
+                        img.src = '/assets/rep-avatar-v2.jpg';
                       }
                     }}
                     className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover object-top border-2 border-white/40 bg-slate-800 shadow-md shrink-0"

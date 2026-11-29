@@ -30,6 +30,8 @@ import { fetchInvoiceRowById } from '../services/supabaseService';
 import { InvoiceItemsTable } from './InvoiceItemsTable';
 import type { Invoice, OrderStatus } from '../types';
 import '../styles/orders-card.css';
+import '../styles/orders-osama.css';
+import '../styles/sector-seg.css';
 
 type StageKey = 'supervisor' | 'admin' | 'prep' | 'delivery' | 'closed' | 'cancelled';
 
@@ -305,12 +307,20 @@ export const OrdersPipelineView: React.FC<{
       ? b('إلغاء الطلب', () => { setCancelFor(inv.id); setCancelReason('إلغاء الطلب'); }, 'bg-[var(--app-card)] text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-400/30 hover:bg-rose-50 dark:hover:bg-rose-500/10', <Ban size={14}/>)
       : null;
 
+    // المندوب يقدر يلغي طلبه هو بس وهو لسه عند المشرف (قبل الاعتماد)
+    const isOwnRep = role === 'sales_rep' &&
+      ((inv as any).repId === currentUser?.id || (!(inv as any).repId && (inv.repName || '').trim() === (currentUser?.name || '').trim()));
+    const repCancelBtn = () => (st === 'supervisor' && isOwnRep)
+      ? b('إلغاء طلبي', () => { setCancelFor(inv.id); setCancelReason('إلغاء الطلب'); }, 'bg-[var(--app-card)] text-rose-700 border-rose-200', <Ban size={14}/>)
+      : null;
+
     if (st === 'cancelled') return <div className="text-xs font-bold text-slate-500">طلب منتهٍ — {inv.cancellationReason || inv.status}</div>;
 
     if (st === 'supervisor') {
       return <div className="flex flex-wrap gap-2">
         {canActApprove(role) && b('اعتماد المشرف', () => doApprove(inv), 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700', <BadgeCheck size={14}/>)}
         {cancelBtn()}
+        {repCancelBtn()}
         {onEditInvoice && b('تعديل', () => { void openEdit(inv); }, 'bg-[var(--app-card)] text-[var(--tg-ink)] border-[var(--tg-line)] hover:bg-[var(--app-card-hover)]')}
         {onViewInvoice && b('عرض', () => { void openView(inv); }, 'bg-[var(--app-card)] text-[var(--tg-ink)] border-[var(--tg-line)] hover:bg-[var(--app-card-hover)]', <Eye size={14}/>)}
       </div>;
@@ -409,15 +419,15 @@ export const OrdersPipelineView: React.FC<{
         </div>
 
         <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)_minmax(0,1fr)] gap-1.5 sm:gap-2 mt-3 sm:max-w-[620px]">
-          <div className="rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5">
+          <div className="ord-hk ord-hk--sales rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5">
             <div className="text-[10px] font-bold text-[#a9c8e4] leading-tight">أوامر مفتوحة</div>
             <div className="text-[13px] sm:text-xl font-black text-white leading-tight tabular-nums">{openCount}</div>
           </div>
-          <div className="rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5">
+          <div className="ord-hk ord-hk--collection rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5">
             <div className="text-[10px] font-bold text-[#a9c8e4] leading-tight">قيمة مفتوحة</div>
             <div className="text-[13px] sm:text-xl font-black text-white leading-tight tabular-nums truncate">{formatCurrency(openValue)}</div>
           </div>
-          <div className="rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5">
+          <div className="ord-hk ord-hk--warn rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5">
             <div className="text-[10px] font-bold text-[#a9c8e4] leading-tight">بانتظار اعتمادي</div>
             <div className="text-[13px] sm:text-xl font-black text-[#f3d59a] leading-tight tabular-nums">{counts.supervisor + counts.admin}</div>
           </div>
@@ -428,22 +438,20 @@ export const OrdersPipelineView: React.FC<{
       {canManageSectorGate && (
         <div className="tg-card !p-2 flex items-center gap-2 flex-wrap">
           <span className="text-[11px] font-black text-[var(--tg-muted)]">القطاع:</span>
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-[var(--tg-line)] bg-[var(--app-card)]">
+          <div className="tg-seg" role="group" aria-label="القطاع">
             <button
               type="button"
               onClick={() => setActiveSectorFilter('home')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black transition ${
-                activeSectorFilter === 'home' ? 'bg-blue-600 text-white shadow-xs' : 'text-[var(--tg-ink)] hover:bg-[var(--app-card-hover)]'
-              }`}
+              aria-pressed={activeSectorFilter === 'home'}
+              className={`tg-seg__btn tg-seg__btn--home${activeSectorFilter === 'home' ? ' is-on' : ''}`}
             >
               🏠 منزلي
             </button>
             <button
               type="button"
               onClick={() => setActiveSectorFilter('electrical')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black transition ${
-                activeSectorFilter === 'electrical' ? 'bg-blue-600 text-white shadow-xs' : 'text-[var(--tg-ink)] hover:bg-[var(--app-card-hover)]'
-              }`}
+              aria-pressed={activeSectorFilter === 'electrical'}
+              className={`tg-seg__btn tg-seg__btn--elec${activeSectorFilter === 'electrical' ? ' is-on' : ''}`}
             >
               ⚡ كهرباء
             </button>
@@ -451,20 +459,20 @@ export const OrdersPipelineView: React.FC<{
         </div>
       )}
 
-      <div className="tg-card">
+      <div className="tg-card ord-filters">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:flex-wrap sm:items-center">
           <div className="orders-search relative min-w-0 col-start-1 row-start-1">
             <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--tg-muted)]"/>
             <OrdersSearchInput onSearch={setSearch}/>
           </div>
-          <button onClick={()=>refreshInvoicesNow?.()} title="تحديث" className="col-start-2 row-start-1 sm:order-3 shrink-0 inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl border border-[var(--tg-line)] bg-[var(--app-card)] text-[var(--tg-ink)] text-xs font-extrabold hover:bg-[var(--app-card-hover)]">
+          <button onClick={()=>refreshInvoicesNow?.()} title="تحديث" className="ord-tb ord-tb--refresh col-start-2 row-start-1 sm:order-3 shrink-0 inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl border border-[var(--tg-line)] bg-[var(--app-card)] text-[var(--tg-ink)] text-xs font-extrabold hover:bg-[var(--app-card-hover)]">
             <RefreshCw size={15}/>تحديث
           </button>
           <button
             onClick={handleShortageExport}
             disabled={busy === 'shortage-report'}
             title="تجميع نواقص أكتوبر وتصديرها إكسل"
-            className="col-start-2 row-start-1 sm:order-3 shrink-0 inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl border border-amber-300 dark:border-amber-400/40 bg-amber-50 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200 text-xs font-extrabold hover:bg-amber-100 disabled:opacity-60"
+            className="ord-tb ord-tb--short col-span-2 row-start-3 sm:col-auto sm:row-auto sm:order-3 shrink-0 inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl border border-amber-300 dark:border-amber-400/40 bg-amber-50 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200 text-xs font-extrabold hover:bg-amber-100 disabled:opacity-60"
           >
             <FileSpreadsheet size={15}/>
             {busy === 'shortage-report' ? 'جاري التصدير…' : 'نواقص أكتوبر (إكسل)'}
@@ -475,7 +483,7 @@ export const OrdersPipelineView: React.FC<{
               {STAGES.map(s => <option key={s.key} value={s.key}>{s.title} ({counts[s.key]})</option>)}
             </select>
           </div>
-          {onOpenNewOrder && <button onClick={onOpenNewOrder} className="col-start-2 row-start-2 sm:order-4 shrink-0 inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-xl bg-[#102b4e] text-white text-xs font-extrabold hover:bg-[#16365f]"><FileText size={15}/>أمر جديد</button>}
+          {onOpenNewOrder && <button onClick={onOpenNewOrder} className="ord-tb ord-tb--new col-start-2 row-start-2 sm:order-4 shrink-0 inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-xl bg-[#102b4e] text-white text-xs font-extrabold hover:bg-[#16365f]"><FileText size={15}/>أمر جديد</button>}
         </div>
       </div>
 
@@ -517,14 +525,14 @@ export const OrdersPipelineView: React.FC<{
         </div>
       </div>
 
-      {/* list — كارتين جنب بعض على الشاشات العريضة؛ الكارت المفتوح بياخد العرض كله */}
-      <div className="ord-list">
+      {/* list */}
+      <div className="space-y-3">
         {visibleList.map(inv => {
           const st = getStage(inv);
           const isOpen = expanded === inv.id;
           const val = Number(inv.estimatedGrandTotal || inv.totalAmount || 0);
           return (
-            <article key={inv.id} data-stage={st} className={`tg-card ord-card overflow-hidden${isOpen ? ' is-open' : ''}`}>
+            <article key={inv.id} data-stage={st} className="tg-card ord-card overflow-hidden">
               <div className="ord-hd">
                 <div className="ord-hd__r1">
                   <span className="ord-av" aria-hidden="true">{(inv.customerName || 'ع').trim().charAt(0)}</span>
@@ -546,8 +554,8 @@ export const OrdersPipelineView: React.FC<{
               <div className="ord-bd">
               <div className="ord-am">
                 <span>إجمالي الطلب · {(
-                  Array.isArray((inv as any).items) ? (inv as any).items.length
-                  : Array.isArray(hydratedItemsById[inv.id]) ? hydratedItemsById[inv.id].length
+                  Array.isArray((inv as any).items) && (inv as any).items.length > 0 ? (inv as any).items.length
+                  : Array.isArray(hydratedItemsById[inv.id]) && hydratedItemsById[inv.id].length > 0 ? hydratedItemsById[inv.id].length
                   : '—'
                 )} صنف</span>
                 <b>{formatCurrency(val)}</b>

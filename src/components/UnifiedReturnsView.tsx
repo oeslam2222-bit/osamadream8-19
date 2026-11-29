@@ -1,4 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { isBranchMatch } from '../services/arabicMatchingService';
 import { CustomerSearchSelect } from './CustomerSearchSelect';
 import { DebouncedSearchInput } from './DebouncedSearchInput';
 import {
@@ -22,7 +23,6 @@ import {
   RotateCcw,
   Search,
   Trash2,
-  Truck,
   Upload,
   User,
   Warehouse,
@@ -44,6 +44,7 @@ import {
 } from '../services/geoVerificationService';
 import { formatArabicDate, formatCurrency } from '../services/invoiceService';
 import { Customer, CustomerVisit, Product } from '../types';
+import '../styles/return-form.css';
 import '../styles/returns-polish.css';
 
 interface ReturnedItemDraft {
@@ -77,7 +78,20 @@ export const UnifiedReturnsView: React.FC = () => {
     canManageSectorGate,
   } = useApp();
 
-  const visibleVisits = useMemo(() => getVisibleVisits(), [getVisibleVisits]);
+  // أمين المخزن: مرتجعات فرعه بس (getVisibleVisits بيرجّع زيارات المندوب نفسه فقط، فكان بيطلع فاضي)
+  const visibleVisits = useMemo(() => {
+    if (currentUser?.role !== 'warehouse_keeper') return getVisibleVisits();
+    const myBranch = currentUser.branchName || '';
+    if (!myBranch) return [];
+    const custById = new Map<string, Customer>();
+    customers.forEach((c) => { if (c.id) custById.set(c.id, c); if (c.code) custById.set(c.code, c); });
+    return visits.filter((v) => {
+      const isRet = Boolean(v.isReturn) || v.type === 'مرتجع' || v.outcome === 'مرتجع لدي العميل' || Boolean(v.returnStatus);
+      if (!isRet) return false;
+      const branch = v.branchName || custById.get(v.customerId || '')?.branchName || '';
+      return Boolean(branch) && isBranchMatch(branch, myBranch, { allowUnassigned: false });
+    });
+  }, [currentUser?.role, currentUser?.branchName, getVisibleVisits, visits, customers]);
 
   const customerIndex = useMemo(() => {
     const byId = new Map<string, Customer>();
@@ -137,6 +151,25 @@ export const UnifiedReturnsView: React.FC = () => {
 
   // Print Warehouse Return Voucher State
   const [printReturnVoucher, setPrintReturnVoucher] = useState<CustomerVisit | null>(null);
+
+  // فتح إنشاء مرتجع والعميل معبّى لما المندوب يختار سبب «مرتجع» من خطة الزيارات
+  useEffect(() => {
+    const open = (id?: string) => {
+      if (!id) return;
+      const c = getVisibleCustomers().find((x) => x.id === id);
+      if (!c) return;
+      setSelectedCustomer(c);
+      setIsCreateModalOpen(true);
+      try { sessionStorage.removeItem('dream_pending_return_customer'); } catch { /* ignore */ }
+    };
+    try {
+      const pending = sessionStorage.getItem('dream_pending_return_customer');
+      if (pending) open(pending);
+    } catch { /* ignore */ }
+    const onOpen = (e: Event) => open((e as CustomEvent).detail?.customerId);
+    window.addEventListener('dream:open-return', onOpen);
+    return () => window.removeEventListener('dream:open-return', onOpen);
+  }, [getVisibleCustomers]);
 
   const showErrorToast = (text: string) => {
     setFlashMsg({ type: 'error', text });
@@ -528,7 +561,9 @@ export const UnifiedReturnsView: React.FC = () => {
       returnHandledBy: currentUser?.name || 'المسؤول',
       returnHandledAt: new Date().toISOString(),
       returnHandledRole: currentUser?.role || 'user',
-      returnNote: note || undefined
+      returnNote: (note && currentUser?.role && !['warehouse_keeper', 'supervisor'].includes(currentUser.role) && !['بانتظار المشرف', 'عند العميل'].includes(String(visit.returnStatus || 'عند العميل'))
+        ? `${note} (تم بواسطة ${currentUser?.name || 'الإدارة'} بدل أمين المخزن)`
+        : note) || undefined
     });
 
     if (res.success) {
@@ -546,9 +581,28 @@ export const UnifiedReturnsView: React.FC = () => {
   };
 
   // Roles that can close or receive returns
-  const canManageReturn = ['admin', 'developer', 'branch_manager', 'supervisor', 'warehouse_keeper'].includes(
+  const canManageReturn = ['admin', 'developer', 'technical_support', 'branch_manager', 'supervisor', 'warehouse_keeper'].includes(
     currentUser?.role || ''
   );
+  // الاعتماد: المشرف/مدير الفرع. التنسيق والاستلام والتنفيذ: أمين المخزن (والأدمن/المطور/مدير الفرع كبديل)
+  const canApproveReturn = ['admin', 'developer', 'technical_support', 'branch_manager', 'supervisor'].includes(currentUser?.role || '');
+  const canReceiveReturn = ['admin', 'developer', 'technical_support', 'branch_manager', 'warehouse_keeper'].includes(currentUser?.role || '');
+
+  // أسماء الحالات المعروضة (المسار المبسّط). القيم المخزّنة في قاعدة البيانات ما بتتغيّرش.
+  const stageLabel = (st: string) => {
+    switch (st) {
+      case 'عند العميل':
+      case 'بانتظار المشرف': return 'بانتظار المراجعة';
+      case 'تم التحويل لأمين المخزن':
+      case 'بانتظار التنسيق':
+      case 'تم إرسال السيارة': return 'معتمد — بانتظار التنسيق';
+      case 'جاري الاستلام': return 'جاري استلام المرتجع';
+      case 'تم الاستلام بالمخزن':
+      case 'جاري تصفية المرتجع': return 'تم الاستلام — بانتظار الإغلاق';
+      case 'مغلق': return 'تم الاستلام والتنفيذ (مغلق)';
+      default: return st;
+    }
+  };
 
   return (
     <div className="tg-dash cr-page space-y-4 pb-16" dir="rtl">
@@ -638,7 +692,7 @@ export const UnifiedReturnsView: React.FC = () => {
           </div>
           <span className="tg-kpi__value tabular-nums">{metrics.inWarehouseCount}</span>
           <span className="tg-kpi__label">بالمخزن (قيد الفحص)</span>
-          <span className="tg-kpi__hint">تسليم لأمين المخزن للمراجعة</span>
+          <span className="tg-kpi__hint">معتمد وجاري التنسيق والاستلام</span>
         </button>
 
         <button
@@ -789,7 +843,7 @@ export const UnifiedReturnsView: React.FC = () => {
           </p>
         </div>
       ) : (
-        <div className="ret-list rt-grid">
+        <div className="ret-list space-y-3.5">
           {filteredReturns.slice(0, visibleReturnsCount).map((visit) => {
             const customer =
               (visit.customerId ? customerIndex.byId.get(visit.customerId) : undefined) ||
@@ -824,7 +878,7 @@ export const UnifiedReturnsView: React.FC = () => {
                           <span className="rt-hd__code">كود: {visit.customerCode}</span>
                         )}
                         <span className="rt-badge">
-                          {status === 'عند العميل' ? 'عميل لديه مرتجع (عند العميل)' : status}
+                          {stageLabel(status)}
                         </span>
                         {visit.geoVerification?.status && (() => {
                           const gMeta = geoStatusBadgeMeta(visit.geoVerification.status);
@@ -934,110 +988,52 @@ export const UnifiedReturnsView: React.FC = () => {
                 {/* Action Buttons for Warehouse / Supervisor / Manager / Admin */}
                 <div className="rt-ft flex items-center justify-between flex-wrap gap-2 pt-3 text-xs">
                   <div className="text-[11px] text-slate-500 font-bold">
-                    حالة الطلب: <strong className="rt-ft__st">{status}</strong>
+                    حالة الطلب: <strong className="rt-ft__st">{stageLabel(status)}</strong>
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
-                    {/* مراجعة المشرف: تحويل لأمين المخزن */}
-                    {canManageReturn && !isClosed && status !== 'مرفوض' && (status === 'بانتظار المشرف' || status === 'عند العميل') && (
+                    {/* المسار المبسّط: المندوب يسجّل ← المشرف/مدير الفرع يعتمد ← أمين المخزن ينسّق ويستلم ← تم الاستلام والتنفيذ (يتقفل) */}
+                    {canApproveReturn && !isClosed && (status === 'بانتظار المشرف' || status === 'عند العميل') && (
                       <button
                         type="button"
-                        onClick={() => handleUpdateReturnStage(visit.id, 'تم التحويل لأمين المخزن', 'تمت مراجعة المرتجع وتحويله لأمين المخزن لاعتماد السحب من العميل')}
+                        onClick={() => handleUpdateReturnStage(visit.id, 'تم التحويل لأمين المخزن', 'تمت مراجعة المرتجع واعتماده، وتحويله لأمين المخزن للتنسيق والاستلام')}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[11px] shadow-xs transition cursor-pointer"
-                        title="اعتماد المشرف وتحويل المرتجع لأمين المخزن"
+                        title="اعتماد المرتجع وتحويله لأمين المخزن"
                       >
                         <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>اعتماد وتحويل لأمين المخزن</span>
+                        <span>اعتماد المرتجع</span>
                       </button>
                     )}
 
-                    {/* اعتماد أمين المخزن لسحب المرتجع لدي العميل */}
-                    {canManageReturn && status === 'تم التحويل لأمين المخزن' && (
+                    {canReceiveReturn && !isClosed && (status === 'تم التحويل لأمين المخزن' || status === 'بانتظار التنسيق' || status === 'تم إرسال السيارة' || status === 'استلام جزئي' || status === 'تعذر الاستلام') && (
                       <button
                         type="button"
-                        onClick={() => handleUpdateReturnStage(visit.id, 'بانتظار التنسيق', 'اعتماد أمين المخزن لسحب المرتجع من العميل وبدء التنسيق')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--app-navy)] text-white font-black text-[11px] shadow-xs transition cursor-pointer hover:opacity-90"
-                        title="اعتماد أمين المخزن لسحب المرتجع لدي العميل"
-                      >
-                        <Warehouse className="w-3.5 h-3.5" />
-                        <span>اعتماد أمين المخزن لسحب المرتجع من العميل</span>
-                      </button>
-                    )}
-
-                    {canManageReturn && status === 'بانتظار التنسيق' && (
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateReturnStage(visit.id, 'تم إرسال السيارة', 'تم إرسال السيارة لسحب المرتجع من العميل')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-[11px] shadow-xs transition cursor-pointer"
-                      >
-                        <Truck className="w-3.5 h-3.5" />
-                        <span>تم إرسال السيارة للسحب</span>
-                      </button>
-                    )}
-
-                    {canManageReturn && (status === 'تم إرسال السيارة' || status === 'بانتظار التنسيق') && (
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateReturnStage(visit.id, 'جاري الاستلام', 'جاري استلام المرتجع من العميل')}
+                        onClick={() => handleUpdateReturnStage(visit.id, 'جاري الاستلام', 'تم التنسيق وجاري استلام المرتجع من العميل')}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-[11px] shadow-xs transition cursor-pointer"
+                        title="تم التنسيق، جاري استلام المرتجع"
                       >
                         <PackageCheck className="w-3.5 h-3.5" />
-                        <span>جاري الاستلام من العميل</span>
+                        <span>جاري استلام المرتجع</span>
                       </button>
                     )}
 
-                    {canManageReturn && (status === 'جاري الاستلام' || status === 'تم إرسال السيارة') && (
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateReturnStage(visit.id, 'تم الاستلام بالمخزن', 'تم استلام بضاعة المرتجع بالمخزن وجاري الفحص والمعاينة')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-[11px] shadow-xs transition cursor-pointer"
-                        title="تأكيد وصول واستلام بضاعة المرتجع إلى المخزن"
-                      >
-                        <Warehouse className="w-3.5 h-3.5" />
-                        <span>تأكيد الاستلام بالمخزن</span>
-                      </button>
-                    )}
-
-                    {canManageReturn && (status === 'استلام جزئي' || status === 'تعذر الاستلام') && (
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateReturnStage(visit.id, 'بانتظار التنسيق', 'إعادة تنسيق لسحب/استكمال المرتجع من العميل')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-[11px] shadow-xs transition cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>إعادة تنسيق للسحب</span>
-                      </button>
-                    )}
-
-                    {canManageReturn && (status === 'تم الاستلام بالمخزن' || status === 'جاري تصفية المرتجع') && (
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateReturnStage(visit.id, 'جاري تصفية المرتجع', 'بدء تصفية وفحص المرتجع بالمخزن')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-black text-[11px] shadow-xs transition cursor-pointer"
-                      >
-                        <Boxes className="w-3.5 h-3.5" />
-                        <span>بدء التصفية</span>
-                      </button>
-                    )}
-
-                    {/* Final Close & Settle Button */}
-                    {canManageReturn && !isClosed && status !== 'مرفوض' && (
+                    {canReceiveReturn && !isClosed && status !== 'مرفوض' && (status === 'جاري الاستلام' || status === 'تم الاستلام بالمخزن' || status === 'جاري تصفية المرتجع') && (
                       <button
                         type="button"
                         onClick={() => {
                           setActionVisit(visit);
                           setActionMode('close');
-                          setActionNote('تم اعتماد المرتجع وفحص البضاعة وإغلاق الطلب وتعديل حساب العميل والمخزن');
+                          setActionNote('تم استلام المرتجع وتنفيذه وإغلاق الطلب');
                         }}
                         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--app-ok)] text-white font-black text-xs shadow-xs transition cursor-pointer hover:brightness-110"
-                        title="إغلاق وتسوية إذن المرتجع نهائياً وتحديث الحسابات والمخزن"
+                        title="تأكيد الاستلام وتنفيذ المرتجع وإغلاق الطلب"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>إغلاق واعتماد المرتجع نهائياً</span>
+                        <span>تم الاستلام وتنفيذ المرتجع</span>
                       </button>
                     )}
 
-                    {/* Reject Button */}
+                    {/* رفض: المشرف/مدير الفرع/أمين المخزن قبل الإغلاق */}
                     {canManageReturn && !isClosed && status !== 'مرفوض' && (
                       <button
                         type="button"
