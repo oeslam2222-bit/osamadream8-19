@@ -67,6 +67,55 @@ const normalizeTextKey = (value?: string | number | null): string =>
     .replace(/\s+/g, ' ');
 
 
+/**
+ * مفتاح **تنظيف التكرار** — بيتجاهل ضوضاء صيغة الكود الموحد.
+ *
+ * السبب الحقيقي للتكرار اللي المستخدم شايفه اتكتشف على بيانات الإنتاج نفسها:
+ * الجدول فيه جولتين من الرفع (25 نوفمبر و27 نوفمبر) بنفس الأصناف بالظبط،
+ * لكن `unified_code` اتغيّر شكله بينهم: `#1000063` صار `1000063`،
+ * و`1005379# 42` صار `1005379_#_42`.
+ *
+ * لأن الـ id كان مبني على `unifiedCode || code`، تغيّر الصيغة = id جديد = صف
+ * جديد على السيرفر، والصف القديم ما بتمسحش (RPC المسح مش موجود → 404).
+ * المفتاح ده بيجمّع الصفين لأنهم نفس الصنف فعليًا:
+ *
+ *   - الكود الأساسي (بعد تحويل الأرقام العربية وإزالة # والفواصل)
+ *   - اللون والمقاس (دي بتفرّق المتغيرات الحقيقية لنفس الكود)
+ *   - القطاع (نفس الكود في قطاعين = صنفين مختلفين، مش تكرار)
+ *
+ * fallback من غير كود: الاسم + اللون + المقاس + الباركود.
+ */
+export const productDedupeKey = (p: Product): string => {
+  if (!p) return '';
+  const sector = p.sector === 'electrical' ? 'electrical' : p.sector === 'both' || p.sector === 'all' ? 'both' : 'home';
+  const color = normalizeTextKey(p.color);
+  const size = normalizeTextKey(p.size);
+  const code = normalizeProductCodeKey(p.code);
+  const unified = normalizeProductCodeKey(p.unifiedCode);
+  const base = code || unified;
+  if (base) return `c:${base}|${color}|${size}|${sector}`;
+  return `n:${normalizeTextKey(p.name)}|${color}|${size}|${normalizeTextKey(p.barcode)}|${sector}`;
+};
+
+/**
+ * id ثابت مبني على محتوى الصنف نفسه (مش على رقم الصف في الشيت ولا على صيغة
+ * الكود الموحد). نفس الصنف في أي رفع = نفس الـid = upsert بيحدّث نفس الصف
+ * بدل ما يزوّد صف جديد.
+ */
+export const makeStableProductId = (p: Product, fallbackIndex = 0): string => {
+  if (!p) return `prod-row-${fallbackIndex + 1}`;
+  const slug = (v?: string | number | null) =>
+    String(v ?? '').replace(/[^a-zA-Z0-9\u0600-\u06FF_-]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 60);
+  const base =
+    slug(normalizeProductCodeKey(p.code)) ||
+    slug(String(p.code ?? '').trim()) ||
+    slug(String(p.unifiedCode ?? '').trim()) ||
+    slug(p.name);
+  const variant = [slug(p.color), slug(p.size)].filter(Boolean).join('_');
+  if (!base) return `prod-row-${fallbackIndex + 1}`;
+  return variant ? `prod-${base}__${variant}` : `prod-${base}`;
+};
+
 export const productIdentityKey = (p: Product): string => {
   // هوية الصنف = الكود الأساسي + الكود الموحد.
   // الكود الأساسي قد يتكرر 10 مرات بنفس الاسم ولكن بكود موحد / لون / حجم / مخزون مختلف.

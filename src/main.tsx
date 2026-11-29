@@ -44,6 +44,14 @@ import './styles/layout-fix.css';
 // كروت المؤشرات الموحّدة (.kpi-card) — لازم يتجلّى بعد باقي الملفات
 // عشان يكسب بالترتيب مش بـ!important
 import './styles/kpi-cards.css';
+// كروت وأزرار أسامة — الشكل المعتمد لكل الأزرار في التطبيق (آخر ملف)
+import './styles/osama-global.css';
+import './styles/users-osama.css';
+import './styles/customers-osama.css';
+import './styles/forecast-osama.css';
+import './styles/osama-pages.css';
+// توحيد وتصغير الكروت والترويسات — لازم يفضل آخر ملف تنسيق
+import './styles/ui-compact.css';
 
 import { initMonitoring } from './services/monitoring';
 

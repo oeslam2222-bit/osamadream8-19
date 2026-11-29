@@ -12,7 +12,7 @@ import {
   encodeVisitGeoVerificationTag,
   extractVisitGeoFromNotes,
 } from './geoVerificationService';
-import { encodeTargetNotesWithSector, inferTargetSector } from './targetService';
+import { encodeTargetNotesWithSector, extractTargetSectorFromNotes, inferTargetSector } from './targetService';
 
 export const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').trim();
 export const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
@@ -183,6 +183,11 @@ const permissionGuardFetch: typeof fetch = async (input, init) => {
         .text()
         .then(async (body) => {
           if (!PERMISSION_HINT.test(body)) return;
+          // رفض صلاحية صف في عملية كتابة (insert/update على جدول معين) معناه إن
+          // السياسة مش مسموحة للعملية دي بس، مش إن النسخة قديمة ولا إن القراءة
+          // مرفوضة. الشاشة الإجبارية للقراءة والجلسة بس، والكتابة المرفوضة بتتسجل
+          // في الكونسول وبتتعلّم فاشلة في طابور الأوفلاين.
+          if (isMutation || /row-level security/i.test(body)) return;
           // طلبات من غير جلسة (مثل شاشة الدخول): الرفض من anon متوقع بعد p0
           // ومش معناه إن النسخة قديمة — منعرضش بوابة التحديث قبل الدخول أصلاً.
           try {
@@ -216,6 +221,9 @@ export function normalizeUserRole(rawRole: any, isAdminFlag?: boolean): UserRole
   if (isAdminFlag) return 'admin';
   if (!rawRole) return 'sales_rep';
   const r = String(rawRole).toLowerCase().trim();
+  if (r === 'warehouse_keeper' || r.includes('warehouse') || r.includes('keeper')) return 'warehouse_keeper';
+  if (r === 'legal_advisor' || r.includes('legal')) return 'legal_advisor';
+  if (r === 'technical_support' || r.includes('technical') || r.includes('support')) return 'technical_support';
   if (r === 'developer' || r.includes('dev')) return 'developer';
   if (r === 'admin' || r.includes('super_admin') || r.includes('superadmin')) return 'admin';
   if (r === 'branch_manager' || r.includes('manager') || r.includes('branch')) return 'branch_manager';
@@ -1946,7 +1954,7 @@ function buildTargetComparableSig(target: any): string {
 
 export async function saveTargetsToSupabase(
   targets: any[],
-  options?: { previousTargets?: any[] }
+  options?: { previousTargets?: any[]; mirrorSector?: 'home' | 'electrical' }
 ): Promise<{ success: boolean; changedCount?: number; error?: string }> {
   try {
     if (!isSupabaseConfigured) {
@@ -1997,6 +2005,51 @@ export async function saveTargetsToSupabase(
     for (let i = 0; i < payload.length; i += 500) {
       const { error } = await supabase.from('targets').upsert(payload.slice(i, i + 500), { onConflict: 'id' });
       if (error) return { success: false, error: error.message };
+    }
+    if (options?.mirrorSector) {
+      /**
+       * مسح التارجتات القديمة — الشيت هو المصدر.
+       *
+       * الدالة `prune_targets_not_in_sheet` مش موجودة على السيرفر (404) و
+       * `supabase.rpc()` عمره ما بيرمي استثناء (الخطأ بيرجع في `.error`)،
+       * فالـtry/catch القديم كان بيعدي فاضي وسيب أي تكرار يفضل.
+       *
+       * بنقارن المعرّفات مباشرة، وبنشترط إن الصف يكون معلّم بنفس القطاع من وسم
+       * `[[sector:...]]` جوه notes (الجدول مفيهوش عمود sector) عشان ما نمسحش
+       * تارجتات قطاع تاني.
+       */
+      try {
+        const keptIds = new Set(targets.map((t) => String(t.id)));
+        const staleIds: string[] = [];
+        for (let off = 0; ; off += 1000) {
+          const { data, error } = await supabase
+            .from('targets')
+            .select('id,notes')
+            .range(off, off + 999);
+          if (error) {
+            console.warn('prune_targets: fetch failed:', error.message);
+            break;
+          }
+          for (const row of data || []) {
+            const id = String(row.id);
+            if (keptIds.has(id)) continue;
+            if (extractTargetSectorFromNotes(row.notes).sector === options.mirrorSector) staleIds.push(id);
+          }
+          if (!data || data.length < 1000) break;
+        }
+        for (let i = 0; i < staleIds.length; i += 150) {
+          const { error } = await supabase.from('targets').delete().in('id', staleIds.slice(i, i + 150));
+          if (error) {
+            console.warn('prune_targets: delete failed:', error.message);
+            break;
+          }
+        }
+        if (staleIds.length > 0) {
+          console.info(`Supabase prune: removed ${staleIds.length} stale target rows (${options.mirrorSector}).`);
+        }
+      } catch (e: any) {
+        console.warn('prune_targets:', e?.message || e);
+      }
     }
     return { success: true, changedCount: payload.length };
   } catch (error: any) {
@@ -3828,9 +3881,103 @@ function buildProductComparableSig(p: Product): string {
   ]);
 }
 
+type ProductsSaveOptions = {
+  snapshot?: boolean;
+  previousProducts?: Product[];
+  mirrorSector?: 'home' | 'electrical';
+  mirrorSectors?: Array<'home' | 'electrical'>;
+};
+
+/**
+ * مسح الأجيال القديمة من جدول `products` بعد رفع الشيت.
+ *
+ * السبب في التكرار (12,633 صف لشيت فيه 6,650): الدالة `prune_products_not_in_sheet`
+ * مش موجودة على السيرفر (404)، و`supabase.rpc()` عمره ما بيرمي استثناء — الخطأ
+ * بيرجع في `.error` — فالـtry/catch القديم كان بيعدي فاضي، وكل رفع كان بيسيب
+ * جولته القديمة في الجدول من غير ما تتمسح.
+ *
+ * الطريقة: نجيب معرّفات السيرفر للفروع المطلوبة ونحذف اللي مش من معرّفات الشيت
+ * الحالي. المقارنة بالـid مش بالكود لأن الكود الواحد بيظهر في أصناف متعددة
+ * (متغيرات لون/مقاس) — والصف القديم لازم يتمسح حتى لو كوده موجود في الشيت.
+ */
+async function pruneProductsNotInSheet(
+  sectors: Array<'home' | 'electrical'>,
+  keptIds: Set<string>
+): Promise<number> {
+  if (!isSupabaseConfigured || sectors.length === 0 || keptIds.size === 0) return 0;
+  let pruned = 0;
+  for (const sector of sectors) {
+    try {
+      const staleIds: string[] = [];
+      for (let off = 0; ; off += 1000) {
+        const { data, error } = await supabase
+          .from('products')
+          .select('id')
+          .eq('sector', sector)
+          .range(off, off + 999);
+        if (error) {
+          console.warn(`prune_products(${sector}): fetch failed:`, error.message);
+          return pruned;
+        }
+        for (const row of data || []) {
+          const id = String(row.id);
+          if (!keptIds.has(id)) staleIds.push(id);
+        }
+        if (!data || data.length < 1000) break;
+        if (off > 200000) break;
+      }
+      if (staleIds.length === 0) continue;
+      // 150 معرّف في الطلب = عنوان URL في حدود الآمن (~6KB) والرد minimal
+      for (let i = 0; i < staleIds.length; i += 150) {
+        const { error } = await supabase
+          .from('products')
+          .delete()
+          .in('id', staleIds.slice(i, i + 150));
+        if (error) {
+          console.warn(`prune_products(${sector}): delete failed:`, error.message);
+          return pruned;
+        }
+        pruned += Math.min(150, staleIds.length - i);
+      }
+    } catch (e: any) {
+      console.warn(`prune_products(${sector}):`, e?.message || e);
+    }
+  }
+  return pruned;
+}
+
+/** يجمّع القطاعات من الخيارات ويطلّع مسح الأجيال القديمة (لو فيه قطاع واحد على الأقل). */
+function runProductsPrune(
+  options: ProductsSaveOptions | undefined,
+  products: Product[]
+): Promise<number> {
+  const sectors = Array.from(
+    new Set([
+      ...(options?.mirrorSectors || []),
+      ...(options?.mirrorSector ? [options.mirrorSector] : []),
+    ])
+  ) as Array<'home' | 'electrical'>;
+  if (sectors.length === 0 || !isSupabaseConfigured || products.length === 0) {
+    return Promise.resolve(0);
+  }
+  const keptIds = new Set(products.map((p) => resolveSafeProductId(p)));
+  return pruneProductsNotInSheet(sectors, keptIds).then((n) => {
+    if (n > 0) {
+      console.info(`Supabase prune: removed ${n} stale product rows (${sectors.join(', ')}).`);
+    }
+    return n;
+  });
+}
+
 export async function saveProductsToSupabase(
   products: Product[],
-  options?: { snapshot?: boolean; previousProducts?: Product[] }
+  options?: {
+    snapshot?: boolean;
+    previousProducts?: Product[];
+    mirrorSector?: 'home' | 'electrical';
+    /** نفس mirrorSector بس لأكتر من قطاع (استيراد الكتالوج الكامل للأدمن) */
+    mirrorSectors?: Array<'home' | 'electrical'>;
+  }
 ): Promise<{ success: boolean; changedCount?: number; error?: string }> {
   try {
     if (!products || products.length === 0) return { success: true, changedCount: 0 };
@@ -3847,21 +3994,22 @@ export async function saveProductsToSupabase(
 
     let productsToWrite = uniqueProducts;
     if (options?.previousProducts && options.previousProducts.length > 0) {
-      const prevSigByKey = new Map<string, string>();
+      const prevSigById = new Map<string, string>();
       options.previousProducts.forEach((prev) => {
-        const sig = buildProductComparableSig(prev);
-        prevSigByKey.set(`id:${resolveSafeProductId(prev)}`, sig);
-        if (prev.code?.trim()) {
-          prevSigByKey.set(`code:${prev.code.trim().toLowerCase()}`, sig);
-        }
+        prevSigById.set(resolveSafeProductId(prev), buildProductComparableSig(prev));
       });
+      // المطابقة **بالـid بس** (كانت بالكود كمان): المطابقة بالكود كانت بتخلي
+      // صنفًا ذي id جديد (تبديل هوية قديم) "غير متغيّر" فمش بيُكتب، وبعدين
+      // ماسح الأجيال القديمة كان بيمسح صفه القديم → الصنف بيضيع.
+      // الـid دلوقتي ثابت من محتوى الصنف، فالمقارنة بالـid كافية ودقيقة.
       productsToWrite = uniqueProducts.filter((p) => {
-        const keyByCode = p.code?.trim() ? `code:${p.code.trim().toLowerCase()}` : '';
-        const prevSig = (keyByCode && prevSigByKey.get(keyByCode)) || prevSigByKey.get(`id:${resolveSafeProductId(p)}`);
+        const prevSig = prevSigById.get(resolveSafeProductId(p));
         if (!prevSig) return true;
         return prevSig !== buildProductComparableSig(p);
       });
       if (productsToWrite.length === 0) {
+        // حتى لو مفيش صف اتغيّر، لسه ممكن يكون فيه أجيال قديمة على السيرفر تتمسح
+        await runProductsPrune(options, uniqueProducts);
         return { success: true, changedCount: 0 };
       }
     }
@@ -4030,6 +4178,9 @@ export async function saveProductsToSupabase(
     }
 
     if (saveError) return { success: false, error: saveError };
+
+    // الشيت هو المصدر الوحيد: امسح من السيرفر أصناف نفس القطاعات اللي مش في الشيت
+    await runProductsPrune(options, uniqueProducts);
 
     if (usedRichPayload) {
       console.info(

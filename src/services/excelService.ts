@@ -557,6 +557,14 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       norm === 'سعرعرض' ||
       norm.includes('سعرالعرض') ||
       norm.includes('سعرخاص') ||
+      norm.includes('بعدالخصم') ||
+      norm.includes('سعرالخصم') ||
+      norm.includes('بعدالعرض') ||
+      norm.includes('سعرالترويج') ||
+      norm.includes('سعرترويجي') ||
+      norm === 'العرض' ||
+      norm === 'عرض' ||
+      norm.includes('offer') ||
       norm.includes('promo') ||
       norm.includes('promoprice') ||
       norm.includes('offerprice')
@@ -844,10 +852,17 @@ export function parseRawRowsToProducts(rawRows: any[]): {
     const rawImg = cleanGoogleSheetImageUrl(getVal(colMap.imageUrl));
 
     // Generate distinct product ID to guarantee preservation of all rows and prevent unwanted code merging
-    // id ثابت مبني على unifiedCode لضمان upsert صحيح وعدم تكرار الصفوف
-    const idBase = unifiedCode || code || `prd_r${r}`;
-    const safeSlug = String(idBase).replace(/[^a-zA-Z0-9\u0600-\u06FF_-]/g, '_').slice(0, 120);
-    const deterministicId = `prod-${safeSlug}`;
+    // id ثابت مبني على **الكود الأساسي** (أكتر حقل ثباتًا في الشيت) + اللون/المقاس
+    // لتمييز المتغيرات. كانوا بيبنوا الـid على `unifiedCode` الأول، وصيغته بتتبدل
+    // بين الرفعات (`#1000063` ← `1000063`)، فكل رفع كان بيدوّي id جديد وبيعمل
+    // صف جديد على السيرفر — ده سبب تضخم الجدول (12,633 صف لشيت 6,650).
+    const idBase = code || unifiedCode || name;
+    const safeSlug = String(idBase).replace(/[^a-zA-Z0-9\u0600-\u06FF_-]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 120);
+    const variantSlug = [colorVal, sizeVal]
+      .map((v) => String(v || '').replace(/[^a-zA-Z0-9\u0600-\u06FF_-]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40))
+      .filter(Boolean)
+      .join('_');
+    const deterministicId = safeSlug ? (variantSlug ? `prod-${safeSlug}__${variantSlug}` : `prod-${safeSlug}`) : `prod-prd_r${r}`;
 
     const rawSector = getVal(colMap.sector).toLowerCase();
     let sectorVal: 'home' | 'electrical' | 'both' = 'home';
@@ -2047,6 +2062,14 @@ export function parseRawRowsToCustomers(rawRows: any[]): {
       norm.includes('المتبقي') ||
       norm.includes('متبقي')
     ) {
+      // عمود «إجمالي المستحقات» بالاسم ده هو مصدر رقم «المستحق» دايمًا، حتى لو
+      // فيه عمود تاني قبله فيه كلمة «متأخرات» أو «مستحق» أو «متبقي».
+      // (قبل كده أول عمود يطابق أي كلمة من دول كان بياخد المكان.)
+      const isExplicitTotalDues = norm.includes('اجماليالمستحقات') || norm.includes('اجماليالمستحق');
+      if (isExplicitTotalDues) {
+        colMap.totalOverdueAndDue = idx;
+        colMap.overdueBalance = idx;
+      }
       if (colMap.totalOverdue === -1) colMap.totalOverdue = idx;
       if (colMap.totalOverdueAndDue === -1) colMap.totalOverdueAndDue = idx;
       if (colMap.overdueBalance === -1) colMap.overdueBalance = idx;
@@ -2530,10 +2553,11 @@ export function parseRawRowsToCustomers(rawRows: any[]): {
 
     // Overdue balance calculation: User noted: "اجمالي المتأخرات دي المبالغ المستحقة الي بتظهر للمندوب عند طلب طلبية"
     const hasExplicitOverdueCol = colMap.totalOverdue !== -1 || colMap.totalOverdueAndDue !== -1 || colMap.dueUntilPeriod !== -1;
-    const finalTotalOverdue = parsedTotalOverdue !== undefined
-      ? parsedTotalOverdue
-      : (parsedTotalOverdueAndDue !== undefined
-          ? parsedTotalOverdueAndDue
+    // «إجمالي المستحقات» الأول، وبعده «إجمالي المتأخرات» لو الشيت مفيهوش المستحقات.
+    const finalTotalOverdue = parsedTotalOverdueAndDue !== undefined
+      ? parsedTotalOverdueAndDue
+      : (parsedTotalOverdue !== undefined
+          ? parsedTotalOverdue
           : (parsedDueUntilPeriod !== undefined
               ? parsedDueUntilPeriod
               : (hasExplicitOverdueCol ? 0 : (parsedBalance !== undefined ? parsedBalance : 0))));

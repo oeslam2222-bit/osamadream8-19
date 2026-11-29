@@ -3,7 +3,7 @@ import { inferBranchFromText, normalizeArabicText } from '../services/arabicMatc
 import { deduplicateAndMergeCustomers } from '../services/customerDeduplicationService';
 import { calculateCustomerFinancials, isSummaryOrTotalRow } from '../services/customerFinancialService';
 import { resolveCustomerDuesValue } from '../services/customerDues';
-import { productIdentityKey, deduplicateProductArray, normalizeProductCodeKey, normalizeVariantCodeKey } from '../services/productIdentity';
+import { productIdentityKey, deduplicateProductArray, normalizeProductCodeKey, normalizeVariantCodeKey, productDedupeKey, makeStableProductId } from '../services/productIdentity';
 import { resolveProductPricing, stripPlaceholderText } from '../services/productPricing';
 import { applyCustomerSectorHeuristic } from '../services/sectorResolver';
 
@@ -225,19 +225,29 @@ export const sanitizeStoredImageUrl = (value?: string): string | undefined => {
 
 export const sanitizeProducts = (list: Product[]): Product[] => {
   if (!Array.isArray(list)) return [];
-  const usedIds = new Set<string>();
 
-  // لا دمج: كل صف وارد يبقى صنف مستقل في الكتالوج، حتى لو الكود مكرر مع اختلاف
-  // اللون أو المقاس أو المخزون. كل صف يأخذ رقم تعريفي فريد (product-row-N)،
-  // فمفيش دمج أو حذف لأي صف من الشيت.
-  return list.filter(Boolean).map((rawProduct, index) => {
+  const shortHash = (value: string): string => {
+    let h = 5381;
+    for (let i = 0; i < value.length; i++) h = ((h << 5) + h + value.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36).slice(0, 6);
+  };
+
+  const result: Product[] = [];
+  const keyIndex = new Map<string, number>();
+  const idOwner = new Map<string, string>();
+
+  /**
+   * التكرار كان بيظهر بسبب حاجتين مع بعض:
+   *  1. id مبني على رقم الصف/صيغة الكود الموحد → أي تغيّر في الشيت = id جديد
+   *     = صف جديد على السيرفر، والقديم ما بيتمسحش (RPC المسح غير موجود → 404).
+   *  2. مفيش دمج: الجولتين من الرفع كانوا بيتظاهروا كصنفين مختلفين.
+   *
+   * دلوقتي: كل صف بياخد id ثابت من محتوّاه، والصفوف اللي نفس هويتها
+   * (كود + لون + مقاس + قطاع) بتتدمج في صف واحد — اللاحق (الجولة الأحدث)
+   * بيغلب في الحقول، والـid المتطابق مع المفتاح الجديد بيتفضّل.
+   */
+  list.filter(Boolean).forEach((rawProduct, index) => {
     const p = { ...rawProduct };
-    const originalId = String(p.id || '').trim();
-    let rowId = originalId || `product-row-${index + 1}`;
-    if (usedIds.has(rowId)) {
-      rowId = `${rowId}-${index + 1}`;
-    }
-    usedIds.add(rowId);
 
     const cartonQty = Math.max(1, Number(p.cartonQuantity || p.factor) || 1);
     const savedCartonPrice = Number(
@@ -272,9 +282,8 @@ export const sanitizeProducts = (list: Product[]): Product[] => {
     // سعر العرض سارٍ فقط إذا كان أكبر من سعر القطعة الفردية وأقل من سعر الكرتونة
     const cleanPromo = rawPromo > piecePrice && rawPromo < cartonPrice ? rawPromo : undefined;
 
-    return {
+    const normalized: Product = {
       ...p,
-      id: rowId,
       imageUrl: sanitizeStoredImageUrl(p.imageUrl),
       // `(blank)` و`((blank))` مش بيانات — بتتشال من النص نفسه عشان متظهرش في الكارت.
       // لو الاسم كله كان placeholder بنرجع لكود الصنف بدل ما نعرض كلمة blank.
@@ -292,7 +301,38 @@ export const sanitizeProducts = (list: Product[]): Product[] => {
       promoPrice: cleanPromo,
       offerPrice: cleanPromo,
     };
+
+    const dedupeKey = productDedupeKey(normalized);
+    const originalId = String(normalized.id || '').trim();
+    let rowId = originalId || makeStableProductId(normalized, index);
+
+    // نفس الـid لصنفين مختلفين (كان بيحصل مع البادئة `-N` المرتبطة بترتيب الصف):
+    // نعمل لاحقة ثابتة من محتوى الصنف — مش من رقم صفه — فتفضل ثابتة مع أي رفع.
+    const owner = idOwner.get(rowId);
+    if (owner !== undefined && owner !== dedupeKey) {
+      rowId = `${rowId}~${shortHash(dedupeKey)}`;
+    }
+    idOwner.set(rowId, dedupeKey);
+
+    const stableId = makeStableProductId(normalized, index);
+    const existingIdx = keyIndex.get(dedupeKey);
+    if (existingIdx !== undefined) {
+      const existing = result[existingIdx];
+      const preferredId =
+        rowId === stableId ? rowId : String(existing.id || '').trim() === stableId ? existing.id : rowId;
+      result[existingIdx] = {
+        ...existing,
+        ...normalized,
+        id: preferredId,
+      } as Product;
+      return;
+    }
+
+    keyIndex.set(dedupeKey, result.length);
+    result.push({ ...normalized, id: rowId });
   });
+
+  return result;
 };
 
 // Deduplicate customers by code / phone / name to prevent 3,000 becoming 6,000 on daily updates
@@ -335,7 +375,7 @@ export const deduplicateTargetRecords = (records: TargetRecord[]): TargetRecord[
  * التعريف: الصنف = الكود. راجع الملف ده للسبب (قاعدة البيانات عليها
  * `UNIQUE(lower(trim(code)))` على جدول products، فالكود هو الهوية).
  */
-export { productIdentityKey, normalizeProductCodeKey, normalizeVariantCodeKey, deduplicateProductArray } from '../services/productIdentity';
+export { productIdentityKey, productDedupeKey, makeStableProductId, normalizeProductCodeKey, normalizeVariantCodeKey, deduplicateProductArray } from '../services/productIdentity';
 
 export const sanitizeCustomers = (list: Customer[]): Customer[] => {
   if (!Array.isArray(list)) return [];

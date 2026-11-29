@@ -9,8 +9,22 @@ export { buildGoogleSheetsPublicCsvUrl } from './productCodeUtils';
  * normalizes alif variants, taa marbuta, alef maqsura, compound names (عبد الفتاح / عبدالفتاح),
  * honorific prefixes (أ/ , ك/ , م/ , د/ ), and punctuation.
  */
+// كاش للنص بعد التنظيف: نفس الأسماء بتتنضف آلاف المرات (14+ regex كل مرة)
+const NORM_CACHE = new Map<string, string>();
+const NORM_CACHE_MAX = 60000;
+
 export function normalizeArabicText(str?: string): string {
   if (!str) return '';
+  const key = typeof str === 'string' ? str : String(str);
+  const hit = NORM_CACHE.get(key);
+  if (hit !== undefined) return hit;
+  const out = normalizeArabicTextRaw(key);
+  if (NORM_CACHE.size >= NORM_CACHE_MAX) NORM_CACHE.clear();
+  NORM_CACHE.set(key, out);
+  return out;
+}
+
+function normalizeArabicTextRaw(str: string): string {
   let text = str
     .toString()
     // 0. Remove Unicode Replacement Character \uFFFD, replacement mark , control chars, and weird artifacts

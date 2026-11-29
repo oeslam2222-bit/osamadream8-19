@@ -1,7 +1,9 @@
 import { idbGet, idbSet } from './storageService';
+import { supabase } from './supabaseService';
 import { UserRole } from '../types';
 
 export const PERMISSIONS_STORAGE_KEY = 'tantawy_custom_permissions_v1';
+const CLOUD_TABLE = 'user_tab_permissions';
 
 export interface UserPermissionOverride {
   userId: string;
@@ -48,7 +50,8 @@ export const ALL_AVAILABLE_TABS: { id: string; label: string; icon?: string }[] 
   { id: 'legal_advisor', label: 'الشؤون القانونية' },
 ];
 
-export async function getCustomPermissions(): Promise<UserPermissionOverride[]> {
+// ---------- كاش محلي (IndexedDB): احتياطي لو النت قطع ----------
+async function readLocal(): Promise<UserPermissionOverride[]> {
   try {
     const data = await idbGet<UserPermissionOverride[]>(PERMISSIONS_STORAGE_KEY);
     return Array.isArray(data) ? data : [];
@@ -65,6 +68,27 @@ export async function saveCustomPermissions(overrides: UserPermissionOverride[])
   }
 }
 
+// ---------- المصدر الأساسي: Supabase (بيتشارك بين كل الأجهزة) ----------
+/** الأدمن بيجيب صلاحيات الكل، والمستخدم العادي بيجيب صفه هو بس (RLS). لو السحابة مش متاحة نرجع للكاش. */
+export async function getCustomPermissions(): Promise<UserPermissionOverride[]> {
+  try {
+    const { data, error } = await supabase.from(CLOUD_TABLE).select('user_id, allowed_tabs, updated_at');
+    if (error) return readLocal();
+    const rows: UserPermissionOverride[] = (data || []).map((r: any) => ({
+      userId: String(r.user_id),
+      allowedTabs: Array.isArray(r.allowed_tabs) ? r.allowed_tabs : [],
+      updatedAt: r.updated_at || '',
+    }));
+    // نحدّث الكاش بآخر نسخة من السحابة (بدون مسح صفوف مستخدمين تانيين لو الصف الحالي بس هو اللي رجع)
+    const local = await readLocal();
+    const merged = [...rows, ...local.filter((l) => !rows.some((r) => r.userId === l.userId) && rows.length === 0)];
+    saveCustomPermissions(rows.length ? rows : merged).catch(() => {});
+    return rows;
+  } catch {
+    return readLocal();
+  }
+}
+
 export async function getUserAllowedTabs(userId: string, role: UserRole): Promise<string[]> {
   const overrides = await getCustomPermissions();
   const override = overrides.find((o) => o.userId === userId);
@@ -72,23 +96,52 @@ export async function getUserAllowedTabs(userId: string, role: UserRole): Promis
   return DEFAULT_ROLE_TABS[role] || ['home'];
 }
 
-export async function setUserAllowedTabs(userId: string, tabs: string[]): Promise<boolean> {
-  const overrides = await getCustomPermissions();
-  const idx = overrides.findIndex((o) => o.userId === userId);
-  const entry: UserPermissionOverride = {
-    userId,
-    allowedTabs: tabs,
-    updatedAt: new Date().toISOString(),
-  };
-  if (idx >= 0) overrides[idx] = entry;
-  else overrides.push(entry);
-  return saveCustomPermissions(overrides);
+export async function setUserAllowedTabs(userId: string, tabs: string[], updatedBy?: string): Promise<boolean> {
+  try {
+    const { error } = await supabase.from(CLOUD_TABLE).upsert(
+      { user_id: userId, allowed_tabs: tabs, updated_by: updatedBy || null, updated_at: new Date().toISOString() },
+      { onConflict: 'user_id' }
+    );
+    if (error) return false;
+    const local = (await readLocal()).filter((o) => o.userId !== userId);
+    local.push({ userId, allowedTabs: tabs, updatedAt: new Date().toISOString() });
+    saveCustomPermissions(local).catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function resetUserPermissions(userId: string): Promise<boolean> {
-  const overrides = await getCustomPermissions();
-  const filtered = overrides.filter((o) => o.userId !== userId);
-  return saveCustomPermissions(filtered);
+  try {
+    const { error } = await supabase.from(CLOUD_TABLE).delete().eq('user_id', userId);
+    if (error) return false;
+    const local = (await readLocal()).filter((o) => o.userId !== userId);
+    saveCustomPermissions(local).catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** ينقل صلاحيات اتحفظت قبل كده على الجهاز ده لـ Supabase (مرة، للأدمن). بيرجّع عدد اللي اترفع. */
+export async function syncLocalPermissionsToCloud(updatedBy?: string): Promise<number> {
+  try {
+    const local = await readLocal();
+    if (!local.length) return 0;
+    const { data, error } = await supabase.from(CLOUD_TABLE).select('user_id');
+    if (error) return 0;
+    const have = new Set((data || []).map((r: any) => String(r.user_id)));
+    const missing = local.filter((o) => !have.has(o.userId) && Array.isArray(o.allowedTabs) && o.allowedTabs.length > 0);
+    if (!missing.length) return 0;
+    const { error: e2 } = await supabase.from(CLOUD_TABLE).upsert(
+      missing.map((o) => ({ user_id: o.userId, allowed_tabs: o.allowedTabs, updated_by: updatedBy || null, updated_at: o.updatedAt || new Date().toISOString() })),
+      { onConflict: 'user_id' }
+    );
+    return e2 ? 0 : missing.length;
+  } catch {
+    return 0;
+  }
 }
 
 export function getDefaultTabsForRole(role: UserRole): string[] {

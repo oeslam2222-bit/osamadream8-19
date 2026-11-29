@@ -31,7 +31,7 @@ import { DesktopSidebar } from './components/layout/DesktopSidebar';
 import { AppProvider, useApp } from './context/AppContext';
 import { useCart } from './context/cartContext';
 import { ThemeProvider, useTheme } from './context/themeContext';
-import { getUserAllowedTabs, getCustomPermissions, UserPermissionOverride } from './services/permissionService';
+import { getUserAllowedTabs, getCustomPermissions, ALL_AVAILABLE_TABS, UserPermissionOverride } from './services/permissionService';
 import { EncouragementProvider } from './components/EncouragementSystem';
 import { InvoiceProvider } from './context/invoiceContext';
 import { CustomerProvider } from './context/customerContext';
@@ -46,16 +46,16 @@ export const ROLE_ALLOWED_TABS: Record<UserRole, string[]> = {
   admin: [
     'home', 'catalog', 'offers', 'promotions', 'customer_item_sales', 'all_customers', 'customers', 'reps',
     'dashboard', 'product_sales', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
-    'excel', 'users', 'guide', 'permissions', 'audit_log', 'legal_advisor', 'pending_sync'
+    'users', 'guide', 'permissions', 'audit_log', 'legal_advisor', 'pending_sync'
   ],
   branch_manager: [
     'home', 'catalog', 'offers', 'promotions', 'customer_item_sales', 'all_customers', 'customers', 'reps',
-    'dashboard', 'product_sales', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
+    'dashboard', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
     'users', 'guide', 'pending_sync'
   ],
   supervisor: [
     'home', 'catalog', 'offers', 'promotions', 'customer_item_sales', 'all_customers', 'customers', 'reps',
-    'dashboard', 'product_sales', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
+    'dashboard', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
     'users', 'pending_sync'
   ],
   sales_rep: [
@@ -64,11 +64,11 @@ export const ROLE_ALLOWED_TABS: Record<UserRole, string[]> = {
   ],
   technical_support: [
     'home', 'catalog', 'offers', 'promotions', 'customer_item_sales', 'all_customers', 'customers', 'reps',
-    'dashboard', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
+    'dashboard', 'product_sales', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
     'excel', 'users', 'guide', 'permissions', 'pending_sync'
   ],
   legal_advisor: ["home", "legal_advisor", "pending_sync"],
-  warehouse_keeper: ["home", "returns", "guide", "pending_sync"],
+  warehouse_keeper: ["returns"],
 };
 
 // Lightweight Skeleton for tab transitions
@@ -143,15 +143,19 @@ const MOUNTED_TABS_LIMIT = 5;
 const PINNED_TABS: readonly string[] = ['home'];
 const ACTIVE_TAB_STORAGE_KEY = 'tantawy_active_tab';
 
+// صفحات تقيلة ما نفتحهاش تلقائي أول ما التطبيق يقوم (لو الجهاز علّق عليها، الريستارت كان بيرجّعه لنفس الصفحة)
+const HEAVY_START_TABS = new Set(['product_sales', 'customer_item_sales']);
+
 function readSavedActiveTab(userId?: string, allowGlobalFallback = true): string {
+  const safe = (t: string) => (HEAVY_START_TABS.has(t) ? 'home' : t);
   try {
     if (userId) {
       const userScoped = localStorage.getItem(`${ACTIVE_TAB_STORAGE_KEY}:${userId}`);
-      if (userScoped && userScoped.trim()) return userScoped.trim();
+      if (userScoped && userScoped.trim()) return safe(userScoped.trim());
     }
     if (allowGlobalFallback) {
       const saved = localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
-      if (saved && saved.trim()) return saved.trim();
+      if (saved && saved.trim()) return safe(saved.trim());
     }
   } catch {}
   return 'home';
@@ -193,17 +197,14 @@ const MainLayout: React.FC = () => {
   const { cart, getCartSummary } = useCart();
 
   const [activeTab, setActiveTabState] = useState<string>(() => readSavedActiveTab(currentUser?.id, false));
-  const [, startTabTransition] = React.useTransition();
   const setActiveTab = useCallback((nextTab: React.SetStateAction<string>) => {
-    startTabTransition(() => {
-      setActiveTabState((prev) => {
-        const resolved = typeof nextTab === 'function' ? nextTab(prev) : nextTab;
-        const clean = resolved && resolved.trim() ? resolved.trim() : 'home';
-        persistActiveTab(clean, currentUser?.id);
-        return clean;
-      });
+    setActiveTabState((prev) => {
+      const resolved = typeof nextTab === 'function' ? nextTab(prev) : nextTab;
+      const clean = resolved && resolved.trim() ? resolved.trim() : 'home';
+      persistActiveTab(clean, currentUser?.id);
+      return clean;
     });
-  }, [currentUser?.id, startTabTransition]);
+  }, [currentUser?.id]);
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [orderInitialCustomer, setOrderInitialCustomer] = useState<Customer | null>(null);
   const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
@@ -243,25 +244,42 @@ const MainLayout: React.FC = () => {
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.id) return;
     let active = true;
-    getCustomPermissions().then((overrides) => {
-      if (active) setCustomPermissionOverrides(overrides);
-    }).catch(() => {}).finally(() => {
-      if (active) setPermissionsLoaded(true);
-    });
-    return () => { active = false; };
+    const load = () =>
+      getCustomPermissions().then((overrides) => {
+        if (active) setCustomPermissionOverrides(overrides);
+      }).catch(() => {}).finally(() => {
+        if (active) setPermissionsLoaded(true);
+      });
+    load();
+    // تحديث تلقائي: لما المستخدم يرجع للتطبيق، وكل 5 دقايق، عشان تعديل الأدمن يوصله من غير تسجيل خروج
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(load, 5 * 60 * 1000);
+    return () => { active = false; document.removeEventListener('visibilitychange', onVisible); window.clearInterval(timer); };
   }, [isAuthenticated, currentUser?.id]);
 
   const allowedTabs = useMemo(() => {
     if (!currentUser) return ['home'];
     // شاشة الإعدادات متاحة لكل الأدوار (بيانات الحساب والفروع والإشعارات)
     if (currentUser.role === 'admin' || currentUser.role === 'developer') {
-      return Array.from(new Set([...ROLE_ALLOWED_TABS.developer, 'settings']));
+      // الإكسل/رفع البيانات للمطوّر والدعم الفني فقط — الإدارة بتتابع وتعتمد
+      const tabs = currentUser.role === 'developer' ? ROLE_ALLOWED_TABS.developer : ROLE_ALLOWED_TABS.developer.filter((t) => t !== 'excel');
+      return Array.from(new Set([...tabs, 'settings']));
+    }
+    // أمين المخزن: صفحة المرتجعات فقط (+ الإعدادات لبيانات الحساب). أي إضافة من مركز الصلاحيات بتتطبق ما عدا الرئيسية.
+    if (currentUser.role === 'warehouse_keeper') {
+      const ov = customPermissionOverrides.find((o) => o.userId === currentUser.id);
+      const extra = ov && Array.isArray(ov.allowedTabs) ? ov.allowedTabs.filter((t) => t !== 'home' && t !== 'pending_sync') : [];
+      return Array.from(new Set(['home', 'returns', 'settings', ...extra]));
     }
     const baseTabs = ROLE_ALLOWED_TABS[currentUser.role] || ROLE_ALLOWED_TABS.sales_rep || ['home'];
     const override = customPermissionOverrides.find((o) => o.userId === currentUser.id);
     if (override && Array.isArray(override.allowedTabs) && override.allowedTabs.length > 0) {
-      // Merge role base tabs with custom override tabs so system screens are never inadvertently blocked
-      return Array.from(new Set([...baseTabs, ...override.allowedTabs, 'settings', 'pending_sync']));
+      // الشاشات اللي بتظهر في مركز الصلاحيات بتتحدد من تخصيص الأدمن بالكامل (تفعيل وإيقاف).
+      // أي شاشة تانية مش في المركز (زي الإعدادات) بتفضل على حسب الدور.
+      const managed = new Set(ALL_AVAILABLE_TABS.map((t) => t.id));
+      const unmanaged = baseTabs.filter((t) => !managed.has(t));
+      return Array.from(new Set([...unmanaged, ...override.allowedTabs, 'home', 'settings', 'pending_sync']));
     }
     return Array.from(new Set([...baseTabs, 'settings', 'pending_sync']));
   }, [currentUser, customPermissionOverrides]);
@@ -284,12 +302,38 @@ const MainLayout: React.FC = () => {
     if (currentUser && permissionsLoaded) {
       const allowed = allowedTabs.includes(activeTab);
       if (!allowed) {
-        setActiveTab('home');
+        setActiveTab(currentUser.role === 'warehouse_keeper' ? 'returns' : 'home');
       } else {
         persistActiveTab(activeTab, currentUser.id);
       }
     }
   }, [currentUser?.id, currentUser?.role, activeTab, allowedTabs, permissionsLoaded, setActiveTab]);
+
+  // تنقّل من شاشات تانية (مثلاً خطة الزيارات ← المرتجعات) بدون ما نمرر props
+  useEffect(() => {
+    const onNavigate = (e: Event) => {
+      const tab = (e as CustomEvent).detail?.tab as string | undefined;
+      const customerId = (e as CustomEvent).detail?.customerId as string | undefined;
+      // فتح بروفايل عميل من أي مكان (إشعار، بوب أوب الزيارة...)
+      if (customerId) {
+        const profileTab = allowedTabs.includes('customers') ? 'customers' : allowedTabs.includes('reps') ? 'reps' : null;
+        if (profileTab) {
+          setProfileFocusCustomerId(customerId);
+          setActiveTab(profileTab);
+        }
+        return;
+      }
+      if (!tab) return;
+      const target = allowedTabs.includes(tab)
+        ? tab
+        : tab === 'returns' && allowedTabs.includes('returns_customers')
+        ? 'returns_customers'
+        : null;
+      if (target) setActiveTab(target);
+    };
+    window.addEventListener('dream:navigate', onNavigate);
+    return () => window.removeEventListener('dream:navigate', onNavigate);
+  }, [allowedTabs, setActiveTab]);
 
   /**
    * سجل التبويبات المحفوظة mounted (مخفية) — كل تبويب جديد بيتسجّل آخر القائمة
@@ -414,7 +458,7 @@ const MainLayout: React.FC = () => {
     };
     const target = tabAliases[tab] || tab;
     const permitted = allowedTabs.includes(target);
-    setActiveTab(permitted ? target : 'home');
+    setActiveTab(permitted ? target : (currentUser?.role === 'warehouse_keeper' ? 'returns' : 'home'));
   };
 
   const handleGlobalNavigate = (tab: string, query?: string) => {
@@ -431,7 +475,7 @@ const MainLayout: React.FC = () => {
     const permitted = allowedTabs.includes(target);
     setGlobalSearchQuery(query || '');
     setGlobalSearchSeq((s) => s + 1);
-    setActiveTab(permitted ? target : 'home');
+    setActiveTab(permitted ? target : (currentUser?.role === 'warehouse_keeper' ? 'returns' : 'home'));
   };
 
   return (
@@ -693,7 +737,7 @@ const MainLayout: React.FC = () => {
 
           {openTabs.has('settings') && allowedTabs.includes('settings') && (
             <TabPane hidden={activeTab !== 'settings'}>
-              <SettingsCenterView onNavigate={(tab) => setActiveTab(tab)} canOpenGuide={allowedTabs.includes('guide')} />
+              <SettingsCenterView onNavigate={(tab) => setActiveTab(tab)} />
             </TabPane>
           )}
 

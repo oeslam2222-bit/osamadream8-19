@@ -585,6 +585,21 @@ export function parseRawRowsToCustomerItemSales(rawRows: any[][]): {
 
   const result: CustomerItemSaleRecord[] = [];
 
+  /**
+   * مفتاح هوية السطر — **ثابت ومستقل عن ترتيب الصفوف في الشيت**.
+   *
+   * كانوا بيحطّوا `CUST-${i}` و`ITEM-${i}` (رقم الصف) جوه المفتاح:
+   * أي إزاحة/إضافة صف فوق = كل المفاتيح بتتبدل = id جديدة = صف جديد على
+   * السيرفر مع كل رفع (تكرار). والـid الرجعي في الرفع كان فيه `i + idx`
+   * (رقم الدفعة) — نفس المشكلة بالظبط.
+   *
+   * المفتاح ده بيجمع كل الحقول اللي بتحدّد هوية سطر البيع نفسه (بدون
+   * الكمية/المبلغ عشان تعديلهم يحدث نفس الصف مش يعمل واحد جديد)، ولو لقينا
+   * صفين بنفس المفتاح بالظبط بنضيف ترقيم تسلسلي بدل ما نسيب واحد فيهم.
+   */
+  const lineKeyCounts = new Map<string, number>();
+  const stableSuffix = (value: string): string => toValidUUID(value || 'empty').slice(0, 8);
+
   for (let i = headerIndex + 1; i < rawRows.length; i++) {
     const row = rawRows[i];
     if (!row || row.length === 0) continue;
@@ -635,28 +650,38 @@ export function parseRawRowsToCustomerItemSales(rawRows: any[][]): {
     const familyDimension = getVal(colMap.familyDimension) || itemGroup;
     const sector = parseSalesSectorValue(colMap.sector >= 0 ? row[colMap.sector] : '');
 
+    // بدائل ثابتة للصفوف الناقصة (بدون رقم الصف `i` — كان بيغيّر الـid مع أي إزاحة).
+    const custKey = customerAccount || (invoicingName ? `CUST-${stableSuffix(invoicingName)}` : 'CUST-NA');
+    const itemKey = unifiedCode || itemCode || (itemName || definitions ? `ITM-${stableSuffix(itemName || definitions)}` : 'ITM-NA');
+
+    const lineKey = [
+      custKey,
+      itemKey,
+      String(month),
+      salesOrder || rawDate || '',
+      warehouse,
+      familyDimension,
+      definitions,
+      unit
+    ].join('|');
+    const occurrence = (lineKeyCounts.get(lineKey) || 0) + 1;
+    lineKeyCounts.set(lineKey, occurrence);
+
     const record: CustomerItemSaleRecord = {
       // معرّف ثابت من مفاتيح السطر فقط (بدون quantity/amount!) —
       // عشان لو اتحول رقم أو كمية أو سعر في الشيت اليومي، يتحدّث نفس الصف
       // بدل ما يتعمل صف جديد (upsert on same data).
-      id: toValidUUID(
-        [
-          customerAccount || `CUST-${i}`,
-          unifiedCode || itemCode || `ITEM-${i}`,
-          String(month),
-          salesOrder || rawDate || ''
-        ].join('|')
-      ),
-      customerAccount: customerAccount || `CUST-${i}`,
-      invoicingName: invoicingName || customerAccount || `عميل #${i}`,
+      id: toValidUUID(occurrence === 1 ? lineKey : `${lineKey}#${occurrence}`),
+      customerAccount: custKey,
+      invoicingName: invoicingName || customerAccount || custKey,
       salesOrder: salesOrder || undefined,
       date: rawDate || undefined,
       repName,
       month,
       monthName: MONTH_NAMES_MAP[month] || 'غير محدد',
       warehouse,
-      itemCode: itemCode || `ITEM-${i}`,
-      itemName: itemName || definitions || itemCode || `صنف #${i}`,
+      itemCode: itemKey,
+      itemName: itemName || definitions || itemCode || itemKey,
       unifiedCode: unifiedCode || undefined,
       unit,
       factor,
@@ -779,6 +804,7 @@ export function buildCustomerDirectoryLookup(customers: Customer[]) {
   const byNormCode = new Map<string, Customer>();
   const byId = new Map<string, Customer>();
   const byCleanName = new Map<string, Customer>();
+  const byToken = new Map<string, Array<[string, Customer]>>();
 
   customers.forEach((c) => {
     if (c.code) {
@@ -794,8 +820,16 @@ export function buildCustomerDirectoryLookup(customers: Customer[]) {
       if (normId) byNormCode.set(normId, c);
     }
     if (c.name) {
-      const cleanName = normalizeArabicText(c.name).replace(/\s+/g, '');
+      const norm = normalizeArabicText(c.name);
+      const cleanName = norm.replace(/\s+/g, '');
       if (cleanName) byCleanName.set(cleanName, c);
+      // فهرس بالكلمات: عشان المطابقة التقريبية تقارن بالعملاء اللي يشاركوا كلمة بس
+      // (كانت بتلف على كل العملاء لكل اسم مش متطابق ← 40 ثانية تهنيج في «حركات البيع التفصيلية»)
+      new Set(norm.split(' ').filter((t) => t.length >= 2)).forEach((tok) => {
+        const bucket = byToken.get(tok);
+        if (bucket) bucket.push([cleanName, c]);
+        else byToken.set(tok, [[cleanName, c]]);
+      });
     }
   });
 
@@ -816,14 +850,26 @@ export function buildCustomerDirectoryLookup(customers: Customer[]) {
         byId.get(acc);
     }
     if (!resolved && invoicingName) {
-      const cleanName = normalizeArabicText(invoicingName).replace(/\s+/g, '');
+      const norm = normalizeArabicText(invoicingName);
+      const cleanName = norm.replace(/\s+/g, '');
       if (cleanName && byCleanName.has(cleanName)) {
         resolved = byCleanName.get(cleanName);
       } else if (cleanName.length >= 3) {
-        for (const [key, cust] of byCleanName.entries()) {
-          if (cleanName.includes(key) || key.includes(cleanName) || isArabicNameMatch(invoicingName, cust.name)) {
-            resolved = cust;
-            break;
+        // المرشحين: العملاء اللي بيشاركوا الاسم في أندر كلمتين (بدل اللف على كل العملاء)
+        const buckets = Array.from(new Set(norm.split(' ').filter((t) => t.length >= 2)))
+          .map((t) => byToken.get(t))
+          .filter((b): b is Array<[string, Customer]> => Boolean(b))
+          .sort((x, y) => x.length - y.length)
+          .slice(0, 2);
+        const seen = new Set<Customer>();
+        outer: for (const bucket of buckets) {
+          for (const [key, cust] of bucket) {
+            if (seen.has(cust)) continue;
+            seen.add(cust);
+            if (cleanName.includes(key) || key.includes(cleanName) || isArabicNameMatch(invoicingName, cust.name)) {
+              resolved = cust;
+              break outer;
+            }
           }
         }
       }
@@ -1669,9 +1715,31 @@ export function toValidUUID(key: string): string {
  */
 export async function pushCustomerItemSalesToSupabase(
   sales: CustomerItemSaleRecord[],
-  onProgress?: (synced: number, total: number) => void
-): Promise<{ success: boolean; syncedCount: number; prunedCount?: number; error?: string }> {
+  onProgress?: (synced: number, total: number) => void,
+  /** mirrorSheet: الشيت هو المصدر الوحيد — يمسح من السيرفر صفوف نفس القطاع/الشهور اللي مش في الشيت الحالي */
+  options?: { mirrorSheet?: boolean }
+): Promise<{ success: boolean; syncedCount: number; prunedCount?: number; skippedNoMonth?: number; error?: string }> {
   if (!sales || sales.length === 0) return { success: true, syncedCount: 0 };
+  const pushStartedAt = new Date().toISOString();
+
+  /**
+   * الصفوف اللي شهرها مش معروف (month = 0 «غير محدد») مرفوضة من السيرفر
+   * بسبب customer_item_sales_month_check (الشهر لازم 1..12). كانت بتوقع آخر
+   * دفعة كلها وتلغي تنظيف الشيت. دلوقتي بتتشال قبل الرفع وبيترجع عددها
+   * عشان يتعرض للأدمن ويصلّح عمود الشهر/التاريخ في الشيت.
+   */
+  const allSales = sales;
+  sales = allSales.filter((s) => {
+    const m = Number(s.month);
+    return m >= 1 && m <= 12;
+  });
+  const skippedNoMonth = allSales.length - sales.length;
+  if (skippedNoMonth > 0) {
+    console.warn(`pushCustomerItemSales: skipped ${skippedNoMonth} row(s) with unknown month`);
+  }
+  if (sales.length === 0) {
+    return { success: true, syncedCount: 0, skippedNoMonth };
+  }
 
   const batchSize = 250;
   let syncedCount = 0;
@@ -1700,7 +1768,7 @@ export async function pushCustomerItemSalesToSupabase(
 
     for (let i = 0; i < sales.length; i += batchSize) {
       const slice = sales.slice(i, i + batchSize);
-      const batch = slice.map((s, idx) => {
+      const batch = slice.map((s) => {
         // ID ثابت دقيق ومتوافق مع UUID و TEXT في PostgreSQL لمنع أخطاء النوع والتعارض
         let finalId: string;
         if (s.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.id)) {
@@ -1708,7 +1776,17 @@ export async function pushCustomerItemSalesToSupabase(
         } else if (s.id && s.id.trim().length > 0) {
           finalId = toValidUUID(s.id.trim());
         } else {
-          const naturalKey = `${String(s.customerAccount || 'UNK')}|${String(s.itemCode || 'UNK')}|${String(s.month || '0')}|${String(s.salesOrder || '0')}|${String(s.date || '')}|${i + idx}`;
+          // مفتاح رجعي ثابت — بدون رقم الصف/الدفعة (`i + idx`) لأنها كانت
+          // بتتبدل مع أي إزاحة في الشيت = id جديدة = صف جديد = تكرار مع كل رفع.
+          const naturalKey = [
+            String(s.customerAccount || 'UNK'),
+            String(s.itemCode || s.itemName || 'UNK'),
+            String(s.month || '0'),
+            String(s.salesOrder || '0'),
+            String(s.date || ''),
+            String(s.warehouse || ''),
+            String(s.familyDimension || '')
+          ].join('|');
           finalId = toValidUUID(naturalKey);
         }
 
@@ -1775,7 +1853,61 @@ export async function pushCustomerItemSalesToSupabase(
       if (onProgress) onProgress(syncedCount, sales.length);
     }
 
-    return { success: true, syncedCount, prunedCount };
+    /**
+     * تنظيف بقايا الرفع السابق — الشيت هو المصدر الوحيد.
+     *
+     * الدالة `prune_item_sales_not_in_sheet` مش موجودة على السيرفر (404)، و
+     * `supabase.rpc()` عمره ما بيرمي استثناء — الخطأ بيرجع في `.error`، فالـ
+     * try/catch القديم كان بيعدي فاضي ويسيب كل الأجيال القديمة في الجدول
+     * (السبب في 47,112 صف متكرر).
+     *
+     * الطريقة: أي صف قديم (updated_at أقدم من بداية الرفع) تابع لصنف من الشيت
+     * الحالي ونفس الشهور = مش موجود في الشيت ده = يتمسح. التصنيف بitem_code
+     * (مش بالsector لأن الجدول مفيهوش عمود sector) عشان ما نمسحش صفوف قطاع
+     * تاني لو في شيت منفصل لقطاع الكهرباء بنفس الشهور.
+     */
+    if (options?.mirrorSheet && syncedCount >= sales.length) {
+      const months = Array.from(new Set(sales.map((r) => Number(r.month) || 0)));
+      const itemCodes = Array.from(
+        new Set(sales.map((r) => String(r.itemCode || '').trim()).filter(Boolean))
+      );
+      if (months.length > 0 && itemCodes.length > 0) {
+        // 250 كود في الطلب الواحد = عنوان URL في حدود الآمن (~4KB) والرد minimal
+        const CODE_CHUNK = 250;
+        for (let c = 0; c < itemCodes.length; c += CODE_CHUNK) {
+          const codeChunk = itemCodes.slice(c, c + CODE_CHUNK);
+          const { count, error: countErr } = await supabase
+            .from('customer_item_sales')
+            .select('id', { count: 'exact', head: true })
+            .in('month', months)
+            .in('item_code', codeChunk)
+            .lt('updated_at', pushStartedAt);
+          if (countErr) {
+            console.warn('prune_item_sales: count failed:', countErr.message);
+            break;
+          }
+          if (!count) continue;
+          const { error: deleteErr } = await supabase
+            .from('customer_item_sales')
+            .delete()
+            .in('month', months)
+            .in('item_code', codeChunk)
+            .lt('updated_at', pushStartedAt);
+          if (deleteErr) {
+            console.warn('prune_item_sales: delete failed:', deleteErr.message);
+            break;
+          }
+          prunedCount += count;
+        }
+      }
+    }
+    // تحديث ملخص المبيعات المجمّع على السيرفر بعد الرفع.
+    // لو الدالة مش موجودة بيرجع خطأ PGRST202 — نتجاهله، وأي خطأ تاني نكتبه.
+    const { error: summaryErr } = await supabase.rpc('refresh_item_sales_summary');
+    if (summaryErr && summaryErr.code !== 'PGRST202') {
+      console.warn('refresh_item_sales_summary:', summaryErr.message);
+    }
+    return { success: true, syncedCount, prunedCount, skippedNoMonth };
   } catch (err: any) {
     console.error('pushCustomerItemSalesToSupabase error:', err);
     return {
@@ -1889,6 +2021,43 @@ export async function fetchItemSalesForCustomer(
     return rows;
   } catch (error) {
     console.warn('fetchItemSalesForCustomer failed:', error);
+    return cached?.rows || [];
+  }
+}
+
+const repSalesCache = new Map<string, { at: number; rows: CustomerItemSaleRecord[] }>();
+
+/**
+ * مبيعات الأصناف لمندوب واحد من السيرفر — لبروفايل المندوب لما الجهاز ما عندوش الداتا الخام
+ * (أدمن/دعم بيشتغلوا على الملخصات بس). بيجيب صفوف المندوب ده بس (rep_name)
+ * ومتخزن في الذاكرة 10 دقايق عشان فتح البروفايل تاني ما يسحبش egress تاني.
+ */
+export async function fetchItemSalesForRep(repName?: string): Promise<CustomerItemSaleRecord[]> {
+  const name = String(repName || '').trim();
+  if (!name) return [];
+  const cached = repSalesCache.get(name);
+  if (cached && Date.now() - cached.at < SINGLE_CUSTOMER_TTL_MS) return cached.rows;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return cached?.rows || [];
+  try {
+    const raw: any[] = [];
+    const pageSize = 1000;
+    for (let from = 0; from < 20000; from += pageSize) {
+      const { data, error } = await supabase
+        .from('customer_item_sales')
+        .select(CUSTOMER_ITEM_SALES_SELECT_COLUMNS)
+        .eq('rep_name', name)
+        .order('month', { ascending: true })
+        .range(from, from + pageSize - 1);
+      if (error) throw error;
+      const page = data || [];
+      raw.push(...page);
+      if (page.length < pageSize) break;
+    }
+    const rows = raw.map(mapSupabaseRowToCustomerItemSale);
+    repSalesCache.set(name, { at: Date.now(), rows });
+    return rows;
+  } catch (error) {
+    console.warn('fetchItemSalesForRep failed:', error);
     return cached?.rows || [];
   }
 }

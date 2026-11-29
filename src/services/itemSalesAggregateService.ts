@@ -428,6 +428,31 @@ export async function fetchItemSalesForRep(
 }
 
 
+/** كل صفوف مندوب واحد بالاسم بالظبط (مش ilike) — بديل لما ملفات التفصيل المجمّعة تكون ناقصة. بتتخزن 10 دقايق. */
+const repExactCache = new Map<string, { at: number; rows: CustomerItemSaleRecord[] }>();
+export async function fetchItemSalesForRepExact(repName: string): Promise<CustomerItemSaleRecord[]> {
+  const name = String(repName || '').trim();
+  if (!name) return [];
+  const hit = repExactCache.get(name);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.rows;
+  const { mapSupabaseRowToCustomerItemSale } = await import('./customerItemSalesService');
+  const raw: any[] = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const { data, error } = await supabase
+      .from('customer_item_sales')
+      .select('*')
+      .eq('rep_name', name)
+      .order('id', { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    raw.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  const rows = raw.map(mapSupabaseRowToCustomerItemSale);
+  repExactCache.set(name, { at: Date.now(), rows });
+  return rows;
+}
+
 /* ==========================================================================
    تفصيل الفرع/المندوب بالصنف (Cross docs)
    --------------------------------------------------------------------------

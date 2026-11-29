@@ -187,6 +187,7 @@ import {
   deduplicateCustomersArray,
   deduplicateTargetRecords,
   normalizeVariantCodeKey,
+  makeStableProductId,
   sanitizeCustomers,
 } from './appContextHelpers';
 import { useUiPreferences } from './useUiPreferences';
@@ -1462,8 +1463,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const deduplicated = deduplicateTargetRecords(parsed);
       const withSector = tagTargetsSector(deduplicated);
       const merged = mergeSectorTargets(withSector);
+      const prevTargetsSnapshot = targetsRef.current;
       setTargets(merged);
-      await saveTargetsToSupabase(merged);
+      // يكتب بس الأهداف الجديدة/المتغيرة (بدل إعادة كتابة كل الصفوف مع كل رفع)
+      const tSectors = Array.from(new Set(withSector.map((t) => t.sector).filter(Boolean)));
+      await saveTargetsToSupabase(merged, {
+        previousTargets: prevTargetsSnapshot,
+        mirrorSector: tSectors.length === 1 && (tSectors[0] === 'home' || tSectors[0] === 'electrical') ? (tSectors[0] as 'home' | 'electrical') : undefined,
+      });
       publishNewDataVersion({
         scope: 'targets',
         updatedBy: currentUser?.name || 'مدير النظام',
@@ -1491,8 +1498,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const deduplicated = deduplicateTargetRecords(parsed);
       const withSector = tagTargetsSector(deduplicated);
       const merged = mergeSectorTargets(withSector);
+      const prevTargetsSnapshot = targetsRef.current;
       setTargets(merged);
-      await saveTargetsToSupabase(merged);
+      // يكتب بس الأهداف الجديدة/المتغيرة (بدل إعادة كتابة كل الصفوف مع كل رفع)
+      const tSectors = Array.from(new Set(withSector.map((t) => t.sector).filter(Boolean)));
+      await saveTargetsToSupabase(merged, {
+        previousTargets: prevTargetsSnapshot,
+        mirrorSector: tSectors.length === 1 && (tSectors[0] === 'home' || tSectors[0] === 'electrical') ? (tSectors[0] as 'home' | 'electrical') : undefined,
+      });
       publishNewDataVersion({
         scope: 'targets',
         updatedBy: currentUser?.name || 'مدير النظام',
@@ -3077,30 +3090,34 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
   /**
    * scope القراءة من جدول الزيارات:
-   * - المندوب: آخر 90 يوماً فقط + عملائه هو فقط + قطاعه.
-   * - المشرف: آخر 180 يوماً + مندوبيه التابعين + قطاعه.
-   * - مدير الفرع: آخر 180 يوماً + فرعه + القطاع النشط.
-   * - الأدمن والمطور والدعم الفني: آخر 210 يوماً + القطاع النشط.
+   * - المندوب: آخر 120 يوماً فقط + عملائه هو فقط + قطاعه.
+   * - المشرف: آخر سنة + مندوبيه التابعين + قطاعه.
+   * - مدير الفرع: آخر سنة + فرعه + القطاع النشط.
+   * - الأدمن والمطور والدعم الفني: آخر سنة + القطاع النشط.
    */
   const visitFetchScope = useMemo<VisitFetchScope | undefined>(() => {
     if (!currentUser || effectiveSectorFilter === 'none') return undefined;
     const role = currentUser.role;
     const sector = activeApiSector;
 
+    // مدة تحميل الزيارات بالأيام (للتقارير). المندوب أقل عشان موبايله يفضل خفيف.
+    const VISIT_DAYS_ADMIN = 365;
+    const VISIT_DAYS_MANAGER = 365;
+    const VISIT_DAYS_REP = 120;
     if (role === 'admin' || role === 'developer' || CROSS_SECTOR_ADMIN_ROLES.has(role)) {
       const adminSince = new Date();
-      adminSince.setDate(adminSince.getDate() - 210);
+      adminSince.setDate(adminSince.getDate() - VISIT_DAYS_ADMIN);
       return { sinceDate: adminSince.toISOString().slice(0, 10), sector };
     }
     if (role !== 'sales_rep' && role !== 'branch_manager' && role !== 'supervisor') {
       const adminSince = new Date();
-      adminSince.setDate(adminSince.getDate() - 210);
+      adminSince.setDate(adminSince.getDate() - VISIT_DAYS_ADMIN);
       return { sinceDate: adminSince.toISOString().slice(0, 10), sector };
     }
 
     const since = new Date();
     if (role === 'sales_rep') {
-      since.setDate(since.getDate() - 90);
+      since.setDate(since.getDate() - VISIT_DAYS_REP);
       if (!customerFetchScope) return { sinceDate: since.toISOString().slice(0, 10), sector };
       return {
         ...(customerFetchScope.repNames?.length || customerFetchScope.repIds?.length
@@ -3115,7 +3132,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       };
     }
 
-    since.setDate(since.getDate() - 180);
+    since.setDate(since.getDate() - VISIT_DAYS_MANAGER);
     if (role === 'supervisor') {
       const cleanName = (value?: string) =>
         (value || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
@@ -6404,7 +6421,11 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
      * دلوقتي التنين نفس الدالة، فمفيش طريق للبتر.
      */
     // لا مطابقة للكود القديم: كل منتج وارد يُحفظ كما هو (مع رقم تعريفي فريد داخلي).
-    const processedIncoming = dedupedIncoming.map((incoming) => protectReserved({ ...incoming, id: incoming.id || `prod-${Date.now()}-${Math.random().toString(36).slice(2,6)}` }));
+    // id افتراضي ثابت مبني على محتوى الصنف — كانوا بيعملوه `prod-${Date.now()}-${random}`
+    // فكل صف بلا كود كان بياخد id جديد مع كل رفع = صف جديد على السيرفر = تكرار.
+    const processedIncoming = dedupedIncoming.map((incoming, index) =>
+      protectReserved({ ...incoming, id: incoming.id || makeStableProductId(incoming, index) })
+    );
 
     let finalUpdated: Product[] = [];
     if (mode === 'replace') {
@@ -6430,7 +6451,24 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     // بعد أول إعادة تحميل.
     let saveResult: { success: boolean; error?: string };
     try {
-      saveResult = await saveProductsToSupabase(finalUpdated, { snapshot: true });
+      const inSectors = Array.from(new Set(processedIncoming.map((p) => p.sector).filter(Boolean)));
+      // الاستيراد بوضع replace = الشيت هو المصدر: نمسح من السيرفر صفوف القطاعات
+      // اللي في الشيت لكن مش موجودة فيه (أجيال الرفعات القديمة). من غير المسح
+      // كان كل رفع بيدوّي جدول جديد (12,633 صف لشيت 6,650).
+      const mirrorSectors =
+        mode === 'replace'
+          ? (inSectors.filter((s): s is 'home' | 'electrical' => s === 'home' || s === 'electrical') as Array<
+              'home' | 'electrical'
+            >)
+          : [];
+      saveResult = await saveProductsToSupabase(finalUpdated, {
+        snapshot: true,
+        // Delta: نرفع الصفوف اللي اتغيّرت فقط بدل الـ6,650 صف كل مرة.
+        // ده بيقلّل شغل الناطقة الرئيسي أثناء رفع الشيت بشكل كبير
+        // (كان بيبني payload ضخم وبيعمل JSON.stringify للكتالوج كله مع كل رفع).
+        previousProducts: products,
+        mirrorSectors,
+      });
     } catch (err: any) {
       saveResult = { success: false, error: err?.message || 'تعذر الاتصال بقاعدة البيانات' };
     }
@@ -8503,6 +8541,16 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       if (visit.supervisorId === currentUser.id || visit.createdBy === currentUser.id) return true;
       const rep = users.find((u) => u.id === visit.repId || isArabicNameMatch(u.name, visit.repName || ''));
       return Boolean(rep && (rep.supervisorId === currentUser.id || rep.id === currentUser.id));
+    }
+    // أمين المخزن: مراحل مرتجعات فرعه فقط. الدعم الفني: المرتجعات بدل أمين المخزن.
+    if (currentUser.role === 'warehouse_keeper' || currentUser.role === 'technical_support') {
+      const isRet = Boolean((visit as any).isReturn) || visit.type === ('مرتجع' as any) || Boolean((visit as any).returnStatus);
+      if (!isRet) return false;
+      if (currentUser.role === 'technical_support') return true;
+      if (!currentUser.branchName) return false;
+      const c = customers.find((cust) => cust.id === visit.customerId);
+      const vb = visit.branchName || c?.branchName || '';
+      return Boolean(vb) && isBranchMatch(vb, currentUser.branchName, { allowUnassigned: false });
     }
     return (
       visit.createdBy === currentUser.id ||
