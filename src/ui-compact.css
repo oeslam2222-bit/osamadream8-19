@@ -934,3 +934,7 @@ html.dark .ss-medal:not(#_):not(.ss-medal--1):not(.ss-medal--2):not(.ss-medal--3
 html.dark .bg-slate-300.text-slate-900:not(#_),
 html.dark .bg-amber-400.text-amber-950:not(#_),
 html.dark .bg-orange-300.text-orange-950:not(#_){color:#0f172a !important}
+
+/* 37. text-[var(--app-navy)]: في الليلي --app-navy لونه كحلي غامق (#17243A) لأنه معمول للخلفيات،
+   فأي كلام بالكلاس ده كان كحلي على كحلي (زي مبالغ لوحة المشرف «0 ج.م»). */
+html.dark .text-\[var\(--app-navy\)\]:not(#_){color:#e2e8f0}
