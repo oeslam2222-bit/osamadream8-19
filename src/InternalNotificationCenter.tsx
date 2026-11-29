@@ -1,32 +1,26 @@
 import {
   Bell,
-  BellRing,
-  Boxes,
   CalendarCheck,
   CalendarClock,
   Check,
   CheckCheck,
   ChevronDown,
-  Database,
-  Eye,
-  EyeOff,
-  Flame,
-  Package,
-  RefreshCw,
   RotateCcw,
-  Scale,
   ShieldAlert,
   Target,
-  Trash2,
   TrendingUp,
   Truck,
   Wallet,
   X,
 } from 'lucide-react';
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import { formatCurrency } from '../services/invoiceService';
 import type { LucideIcon } from 'lucide-react';
+import { openAppTab, openCustomerProfile } from '../services/appNav';
+import { detectChanges, loadStore, type NotifEvent, type EventKind } from '../services/notificationEvents';
+export { openAppTab, openCustomerProfile };
 
 interface AppNotification {
   id: string;
@@ -39,7 +33,52 @@ interface AppNotification {
   iconBg: string;
   actionTab?: string;
   actionLabel?: string;
+  /** فتح بروفايل عميل واحد مباشرة عند الضغط على الإشعار */
+  customerId?: string;
+  /** صفحة فرعية (مثلاً توقع التحصيل جوه صفحة التحصيل) */
+  actionSub?: string;
+  /** قايمة صغيرة جوه الإشعار — كل سطر بيفتح عميله */
+  items?: NotifItem[];
+  /** وقت الحدث (للأحداث الجديدة) */
+  ts?: number;
 }
+
+interface NotifItem {
+  id: string;
+  label: string;
+  sub?: string;
+  value?: string;
+  customerId?: string;
+}
+
+const EVENT_LOOK: Record<EventKind, { kind: AppNotification['kind']; icon: LucideIcon; accent: string; iconBg: string }> = {
+  customer: { kind: 'customer', icon: Wallet, accent: 'text-[var(--app-warn-text)]', iconBg: 'bg-[var(--app-warn-tint)] text-[var(--app-warn-text)]' },
+  visit: { kind: 'visit', icon: CalendarCheck, accent: 'text-[var(--app-ok-text)]', iconBg: 'bg-[var(--app-ok-tint)] text-[var(--app-ok-text)]' },
+  return: { kind: 'visit', icon: RotateCcw, accent: 'text-[var(--app-risk-text)]', iconBg: 'bg-[var(--app-risk-tint)] text-[var(--app-risk-text)]' },
+  target: { kind: 'target', icon: Target, accent: 'text-[var(--app-ok-text)]', iconBg: 'bg-[var(--app-ok-tint)] text-[var(--app-ok-text)]' },
+  forecast: { kind: 'target', icon: TrendingUp, accent: 'text-[var(--app-navy-text)]', iconBg: 'bg-[var(--app-navy-tint)] text-[var(--app-navy-text)]' },
+};
+
+/** بصمة قصيرة لمجموعة عناصر — تتغير لو دخل أو خرج عنصر */
+const hashIds = (ids: string[]): string => {
+  const str = [...ids].sort().join('|');
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return `${ids.length}-${(h >>> 0).toString(36)}`;
+};
+
+const timeAgo = (ts?: number): string => {
+  if (!ts) return '';
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return 'دلوقتي';
+  if (m < 60) return `من ${m} دقيقة`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `من ${h} ساعة`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'امبارح' : `من ${d} أيام`;
+};
+
+const MONTH_AR = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 
 interface InternalNotificationCenterProps {
   onNavigateToTab?: (tab: string) => void;
@@ -59,19 +98,31 @@ const priorityOrder: Record<AppNotification['priority'], number> = {
 };
 
 const priorityStyles: Record<AppNotification['priority'], string> = {
-  high: 'border-[var(--app-risk-line)] bg-[var(--app-risk-tint)] hover:bg-[var(--app-risk-tint)] dark:bg-slate-900 dark:border-[var(--app-risk)] dark:hover:bg-slate-850 shadow-xs',
-  medium: 'border-[var(--app-warn-line)] bg-[var(--app-warn-tint)] hover:bg-[var(--app-warn-tint)] dark:bg-slate-900 dark:border-[var(--app-warn)] dark:hover:bg-slate-850 shadow-xs',
-  low: 'border-slate-200 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-850 shadow-xs',
+  high: 'border-rose-100 bg-rose-50/20 hover:bg-rose-50/40 dark:bg-slate-900 dark:border-rose-900/30 dark:hover:bg-slate-800/80',
+  medium: 'border-amber-100 bg-amber-50/20 hover:bg-amber-50/40 dark:bg-slate-900 dark:border-amber-900/30 dark:hover:bg-slate-800/80',
+  low: 'border-slate-200/80 bg-white hover:bg-slate-50/80 dark:bg-slate-900 dark:border-slate-700/80 dark:hover:bg-slate-800/80',
 };
 
 const priorityDot: Record<AppNotification['priority'], string> = {
-  high: 'bg-[var(--app-risk)]',
-  medium: 'bg-[var(--app-warn)]',
-  low: 'bg-slate-400',
+  high: 'bg-rose-500',
+  medium: 'bg-amber-500',
+  low: 'bg-slate-300 dark:bg-slate-600',
 };
 
-const BASE_READ_STORAGE_KEY = 'tantawy_notifications_read_v5';
-const BASE_DISMISSED_STORAGE_KEY = 'tantawy_notifications_dismissed_v5';
+const priorityBorder: Record<AppNotification['priority'], string> = {
+  high: 'border-r-rose-500',
+  medium: 'border-r-amber-400',
+  low: 'border-r-slate-300 dark:border-r-slate-600',
+};
+
+const priorityLabel: Record<AppNotification['priority'], string> = {
+  high: 'مهم',
+  medium: 'متابعة',
+  low: 'تحديث',
+};
+
+const BASE_READ_STORAGE_KEY = 'tantawy_notifications_read_v6';
+const BASE_DISMISSED_STORAGE_KEY = 'tantawy_notifications_dismissed_v6';
 const GLOBAL_ALL_READ_KEY = 'tantawy_notifications_all_read_ts_v5';
 
 export const InternalNotificationCenter: React.FC<InternalNotificationCenterProps> = ({
@@ -83,12 +134,12 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
     visits,
     customers,
     targets,
-    products,
     getVisibleInvoices,
     getVisibleVisits,
     getVisibleCustomers,
     getVisibleTargets,
-    getVisibleProducts,
+    forecasts,
+    activeSectorFilter,
   } = useApp();
 
   const userSuffix = currentUser?.id || currentUser?.username || 'user';
@@ -97,12 +148,30 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
   const userAllReadTimestampKey = `${GLOBAL_ALL_READ_KEY}_${userSuffix}`;
 
   const [isOpen, setIsOpen] = useState(false);
+  const bellRef = useRef<HTMLButtonElement | null>(null);
+  // مكان اللوحة على الشاشات العريضة (fixed + portal عشان ما تتقصّش داخل الشريط العلوي)
+  const [panelPos, setPanelPos] = useState<{ top: number; left: number } | null>(null);
+  const PANEL_WIDTH = 420;
+  const toggleOpen = () => {
+    setIsOpen((v) => {
+      const next = !v;
+      if (next && typeof window !== 'undefined' && bellRef.current && window.innerWidth >= 640) {
+        const r = bellRef.current.getBoundingClientRect();
+        const left = Math.max(8, Math.min(r.left, window.innerWidth - PANEL_WIDTH - 8));
+        setPanelPos({ top: r.bottom + 8, left });
+      } else if (next) {
+        setPanelPos(null);
+      }
+      return next;
+    });
+  };
   const [filterMode, setFilterMode] = useState<'unread' | 'all'>('unread');
+  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
   
   // خريطة الإشعارات المقروءة
   const [readNotifMap, setReadNotifMap] = useState<Record<string, boolean>>(() => {
     try {
-      const raw = localStorage.getItem(readStorageKey) || localStorage.getItem('tantawy_notifications_read_v4') || localStorage.getItem('tantawy_notifications_read_v3');
+      const raw = localStorage.getItem(readStorageKey);
       return raw ? JSON.parse(raw) : {};
     } catch {
       return {};
@@ -112,7 +181,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
   // خريطة الإشعارات المخفية/المحذوفة نهائياً (مثل إخفاء الإشعار في فيسبوك)
   const [dismissedMap, setDismissedMap] = useState<Record<string, boolean>>(() => {
     try {
-      const raw = localStorage.getItem(dismissedStorageKey) || localStorage.getItem('tantawy_notifications_dismissed_v4');
+      const raw = localStorage.getItem(dismissedStorageKey);
       return raw ? JSON.parse(raw) : {};
     } catch {
       return {};
@@ -143,407 +212,154 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
     }
   }, [readStorageKey, dismissedStorageKey, userAllReadTimestampKey]);
 
+  // ===== أحداث "الجديد بس" (تغييرات العملاء والزيارات والمرتجعات والتارجت والتوقعات) =====
+  const sectorKey = String(activeSectorFilter || 'all');
+  const [events, setEvents] = useState<NotifEvent[]>(() => loadStore(userSuffix, sectorKey).events);
+  useEffect(() => {
+    setEvents(loadStore(userSuffix, sectorKey).events);
+  }, [userSuffix, sectorKey]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const visibleCustomers = getVisibleCustomers ? getVisibleCustomers() : customers;
+    const visibleVisits = getVisibleVisits ? getVisibleVisits() : visits;
+    // البيانات لسه ماتحمّلتش — مانلمسش الصورة المحفوظة
+    if (visibleCustomers.length === 0 && visibleVisits.length === 0) return;
+    // نستنى البيانات تستقر (التحميل بيوصل على دفعات)
+    const t = window.setTimeout(() => {
+      const now = new Date();
+      const role = currentUser.role;
+      const isManager = role === 'supervisor' || role === 'branch_manager' || role === 'admin' || role === 'developer';
+      const visibleTargets = getVisibleTargets ? getVisibleTargets() : targets;
+      const myBranch = currentUser.branchName || '';
+      const fc = (forecasts || []).filter((f) => {
+        if (role === 'sales_rep') return f.repId === currentUser.id || f.repName === currentUser.name;
+        if (role === 'admin' || role === 'developer') return true;
+        return !myBranch || f.branchName === myBranch;
+      });
+      const list = detectChanges(
+        userSuffix,
+        sectorKey,
+        {
+          customers: visibleCustomers,
+          visits: visibleVisits as any,
+          targets: visibleTargets as any,
+          forecasts: fc,
+          year: now.getFullYear(),
+          month: now.getMonth() + 1,
+          monthLabel: MONTH_AR[now.getMonth()],
+          fmt: formatCurrency,
+        },
+        { isManager, isRep: role === 'sales_rep', repId: currentUser.id, repName: currentUser.name },
+      );
+      setEvents(list);
+    }, 3000);
+    return () => window.clearTimeout(t);
+  }, [customers, visits, targets, forecasts, currentUser, userSuffix, sectorKey, getVisibleCustomers, getVisibleVisits, getVisibleTargets]);
+
   const rawNotifications = useMemo<AppNotification[]>(() => {
     const list: AppNotification[] = [];
     const visibleInvoices = getVisibleInvoices ? getVisibleInvoices() : invoices;
     const visibleVisits = getVisibleVisits ? getVisibleVisits() : visits;
-    const visibleCustomers = getVisibleCustomers ? getVisibleCustomers() : customers;
-    const visibleTargets = getVisibleTargets ? getVisibleTargets() : targets;
-    const visibleProducts = getVisibleProducts ? getVisibleProducts() : products;
-
-    const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonthNum = now.getMonth() + 1;
+    const role = currentUser?.role;
+    const isManager = role === 'supervisor' || role === 'branch_manager' || role === 'admin' || role === 'developer';
     const today = todayKey();
 
-    // ===== التارجت: متبقي البيع والتحصيل =====
-    const monthTargets = visibleTargets.filter(
-      (t) => t.year === currentYear && t.month === currentMonthNum
-    );
-    const salesTarget = monthTargets.reduce((s, t) => s + (t.salesTarget || 0), 0);
-    const salesAchieved = monthTargets.reduce((s, t) => s + (t.salesAchieved || 0), 0);
-    const collectionTarget = monthTargets.reduce((s, t) => s + (t.collectionTarget || 0), 0);
-    const collectionAchieved = monthTargets.reduce((s, t) => s + (t.collectionAchieved || 0), 0);
-    const remainingSales = Math.max(0, salesTarget - salesAchieved);
-    const remainingCollection = Math.max(0, collectionTarget - collectionAchieved);
-    const salesRate = salesTarget > 0 ? Math.round((salesAchieved / salesTarget) * 100) : 0;
-
-    if (remainingSales > 0 || remainingCollection > 0) {
+    // 1) الأحداث الجديدة (بتظهر مرة واحدة بس لما يحصل تغيير)
+    events.forEach((e) => {
+      const look = EVENT_LOOK[e.kind];
       list.push({
-        id: 'target-remaining',
-        kind: 'target',
-        priority: salesRate < 50 ? 'high' : salesRate < 75 ? 'medium' : 'low',
-        title: `متبقي التارجت: ${formatCurrency(remainingSales)}`,
-        detail: `إنجاز البيع ${salesRate}% • متبقي للتحصيل ${formatCurrency(remainingCollection)}`,
-        icon: Target,
-        accent: 'text-[var(--app-ok-text)]',
-        iconBg: 'bg-[var(--app-ok-tint)] text-[var(--app-ok-text)]',
-        actionTab: 'targets',
-        actionLabel: 'التارجت',
+        id: e.id,
+        kind: look.kind,
+        priority: e.priority,
+        title: e.title,
+        detail: e.detail,
+        icon: look.icon,
+        accent: look.accent,
+        iconBg: look.iconBg,
+        actionTab: e.actionTab,
+        actionSub: e.actionSub,
+        actionLabel: e.actionLabel,
+        items: e.items,
+        ts: e.ts,
       });
-    }
+    });
 
-    // ===== زيارات مجدولة غير منفذة (متأخرة + اليوم) للمندوب =====
-    const overdueVisits = visibleVisits.filter(
-      (v) => v.status === 'مجدولة' && (v.date || '') < today
-    );
-    const todayVisits = visibleVisits.filter(
-      (v) => v.status === 'مجدولة' && v.date === today
-    );
-    const pendingVisitCount = overdueVisits.length + todayVisits.length;
-    if (pendingVisitCount > 0) {
+    // 2) حاجات مستنية قرار منك — الـ id مبني على العناصر نفسها،
+    //    فلو قريته مش هيرجع تاني إلا لو دخل عنصر جديد.
+    const pushAction = (
+      key: string, ids: string[], n: Omit<AppNotification, 'id' | 'kind' | 'accent' | 'iconBg'> & { tone?: 'risk' | 'warn' },
+    ) => {
+      if (!ids.length) return;
+      const tone = n.tone || 'warn';
       list.push({
-        id: 'unperformed-visits',
-        kind: 'visit',
-        priority: overdueVisits.length > 0 ? 'high' : 'medium',
-        title: `${pendingVisitCount} زيارة مجدولة غير منفذة`,
-        detail:
-          overdueVisits.length > 0
-            ? `${overdueVisits.length} متأخرة عن موعدها • ${todayVisits.length} مجدولة اليوم`
-            : `${todayVisits.length} مجدولة اليوم`,
+        ...n,
+        id: `act-${key}-${hashIds(ids)}`,
+        kind: 'system',
+        accent: `text-[var(--app-${tone}-text)]`,
+        iconBg: `bg-[var(--app-${tone}-tint)] text-[var(--app-${tone}-text)]`,
+      });
+    };
+
+    if (role === 'sales_rep') {
+      const overdueVisits = visibleVisits.filter((v) => v.status === 'مجدولة' && (v.date || '') < today);
+      pushAction('visits-overdue', overdueVisits.map((v) => String(v.id)), {
+        priority: 'high',
+        tone: 'risk',
+        title: `${overdueVisits.length} زيارة مجدولة فات معادها`,
+        detail: 'سجّل نتيجة الزيارة أو أعد جدولتها',
         icon: CalendarClock,
-        accent: 'text-[var(--app-risk-text)]',
-        iconBg: 'bg-[var(--app-risk-tint)] text-[var(--app-risk-text)]',
         actionTab: 'visits',
         actionLabel: 'الزيارات',
+        items: overdueVisits.map((v) => ({ id: String(v.id), label: v.customerName || 'عميل', sub: v.date, customerId: v.customerId || undefined })),
       });
     }
 
-    // ===== الزيارات المنفذة حديثاً تصل للمشرف ومدير الفرع والإدارة للمتابعة السريعة =====
-    const isSupervisorOrManager =
-      currentUser?.role === 'supervisor' ||
-      currentUser?.role === 'branch_manager' ||
-      currentUser?.role === 'admin' ||
-      currentUser?.role === 'developer';
-
-    if (isSupervisorOrManager) {
-      // ===== مرتجعات بانتظار موافقة المشرف — تنبيه فوري للإدارة والمشرف =====
-      const pendingReturns = visibleVisits.filter(
-        (v) => v.isReturn && v.returnStatus === 'بانتظار المشرف'
-      );
-      if (pendingReturns.length > 0) {
-        const pendingReturnValue = pendingReturns.reduce(
-          (sum, v) => sum + (Number(v.returnValue) || 0),
-          0
-        );
-        list.push({
-          id: `pending-returns-${today}`,
-          kind: 'visit',
-          priority: 'high',
-          title: `${pendingReturns.length} مرتجع بانتظار الموافقة`,
-          detail: `إجمالي قيمة المرتجعات ${formatCurrency(pendingReturnValue)} — بعد الموافقة تتحوّل لأمين المخزن للتنسيق والاستلام`,
-          icon: Package,
-          accent: 'text-[var(--app-warn-text)]',
-          iconBg: 'bg-[var(--app-warn-tint)] text-[var(--app-warn-text)]',
-          actionTab: 'visits',
-          actionLabel: 'الزيارات والمرتجعات',
-        });
-      }
-
-      const completedTodayVisits = visibleVisits.filter(
-        (v) => (v.status === 'منفذة' || v.status === 'لم تتم') && v.date === today
-      );
-      if (completedTodayVisits.length > 0) {
-        const collectedToday = completedTodayVisits.reduce(
-          (sum, v) => sum + (Number(v.collectedAmount) || 0),
-          0
-        );
-        list.push({
-          id: `completed-visits-today-${today}`,
-          kind: 'visit',
-          priority: 'medium',
-          title: `تم تنفيذ ${completedTodayVisits.length} زيارة ميدانية اليوم 🚗`,
-          detail: `زيارات مسجلة من المناديب • تحصيلات مسجلة بالزيارات: ${formatCurrency(collectedToday)}`,
-          icon: CalendarCheck,
-          accent: 'text-[var(--app-ok-text)]',
-          iconBg: 'bg-[var(--app-ok-tint)] text-[var(--app-ok-text)]',
-          actionTab: 'visits',
-          actionLabel: 'مراجعة الزيارات',
-        });
-      }
-    }
-
-    // ===== إشعارات تحديث قاعدة البيانات والتارجت والأصناف =====
-    // إشعار صغير فوري يؤكد حدوث التحديث مع إمكانية التعليم كمقروء
-    try {
-      const dbLastSync = localStorage.getItem('tantawy_db_last_sync_time');
-      const targetLastSync = localStorage.getItem('tantawy_targets_last_sync_time');
-      const catalogLastSync = localStorage.getItem('tantawy_catalog_last_sync_time');
-      
-      if (dbLastSync) {
-        list.push({
-          id: `db-sync-notice-${dbLastSync.slice(0, 13)}`,
-          kind: 'system',
-          priority: 'low',
-          title: 'تم تحديث قاعدة البيانات والمزامنة بنجاح ⚡',
-          detail: 'تم استقبال أحدث البيانات من الخادم ومزامنة السجلات المحلية.',
-          icon: Database,
-          accent: 'text-[var(--app-navy-text)]',
-          iconBg: 'bg-[var(--app-navy-tint)] text-[var(--app-navy-text)]',
-          actionTab: 'command',
-          actionLabel: 'اللوحة',
-        });
-      }
-
-      if (targetLastSync) {
-        list.push({
-          id: `target-sync-notice-${targetLastSync.slice(0, 13)}`,
-          kind: 'target',
-          priority: 'low',
-          title: 'تم تحديث تارجت المبيعات والتحصيل 🎯',
-          detail: 'تم اعتماد وتحديث أهداف المبيعات والتحصيل للفترة الحالية.',
-          icon: Target,
-          accent: 'text-[var(--app-ok-text)]',
-          iconBg: 'bg-[var(--app-ok-tint)] text-[var(--app-ok-text)]',
-          actionTab: 'targets',
-          actionLabel: 'التارجت',
-        });
-      }
-
-      if (catalogLastSync) {
-        list.push({
-          id: `catalog-sync-notice-${catalogLastSync.slice(0, 13)}`,
-          kind: 'product',
-          priority: 'low',
-          title: 'تم تحديث قائمة الأصناف والأسعار 📦',
-          detail: 'كتالوج المنتجات والأسعار محدث بأحدث بيانات المخزون والتسعير.',
-          icon: Package,
-          accent: 'text-[var(--app-ok-text)]',
-          iconBg: 'bg-[var(--app-ok-tint)] text-[var(--app-ok-text)]',
-          actionTab: 'catalog',
-          actionLabel: 'الكتالوج',
-        });
-      }
-    } catch {
-      /* ignore */
-    }
-
-    // ===== عملاء تجاوزوا حد الائتمان (تنبيه حرج للمراجعة قبل إنشاء طلبيات جديدة) =====
-    const overLimit = visibleCustomers.filter((c) => {
-      const bal = Number(c.currentBalance ?? c.balance ?? 0);
-      const limit = Number(c.creditLimit ?? 0);
-      return limit > 0 && bal > limit;
-    });
-    if (overLimit.length > 0) {
-      list.push({
-        id: 'over-limit',
-        kind: 'customer',
+    if (isManager) {
+      const pendingReturns = visibleVisits.filter((v) => v.isReturn && v.returnStatus === 'بانتظار المشرف');
+      pushAction('returns-approval', pendingReturns.map((v) => String(v.id)), {
         priority: 'high',
-        title: `${overLimit.length} عميل تجاوز حد الائتمان`,
-        detail: 'تجاوز حدود السحب الائتماني — راجع الكشف قبل اعتماد طلبيات جديدة',
-        icon: ShieldAlert,
-        accent: 'text-[var(--app-risk-text)]',
-        iconBg: 'bg-[var(--app-risk-tint)] text-[var(--app-risk-text)]',
-        actionTab: 'all_customers',
-        actionLabel: 'العملاء',
-      });
-    }
-
-    // ===== نواقص فواتير الفرع =====
-    const shortageInvoices = visibleInvoices.filter((invoice) => invoice.hasOctoberShortages && invoice.status !== 'ملغاة');
-    shortageInvoices.slice(0, 20).forEach((invoice) => {
-      list.push({
-        id: `invoice-shortage-${invoice.id}`,
-        kind: 'system',
-        priority: 'high',
-        title: `طلب توريد من مخزن أكتوبر — فاتورة #${invoice.invoiceNumber}`,
-        detail: `${invoice.branchName} • ${invoice.shortageItemsCount || 0} أصناف ناقصة • مطلوب مراجعة المشرف ومدير الفرع`,
-        icon: Truck,
-        accent: 'text-[var(--app-risk-text)]',
-        iconBg: 'bg-[var(--app-risk-tint)] text-[var(--app-risk-text)]',
-        actionTab: 'invoices',
-        actionLabel: 'الفواتير',
-      });
-    });
-
-    // ===== أصناف ناقصة =====
-    const shortage = visibleProducts.filter((p) => p.status === 'نواقص');
-    if (shortage.length > 0) {
-      list.push({
-        id: 'shortage',
-        kind: 'product',
-        priority: 'medium',
-        title: `${shortage.length} صنف ناقص (نواقص)`,
-        detail: 'أصناف تحتاج توريدًا من المخزن الرئيسي',
-        icon: Package,
-        accent: 'text-[var(--app-warn-text)]',
-        iconBg: 'bg-[var(--app-warn-tint)] text-[var(--app-warn-text)]',
-        actionTab: 'inventory',
-        actionLabel: 'المخزون',
-      });
-    }
-
-    // ===== أصناف بعرض ترويجي (جديدة/مميزة) =====
-    const promo = visibleProducts.filter((p) => p.status === 'عرض ترويجي');
-    if (promo.length > 0) {
-      list.push({
-        id: 'promo',
-        kind: 'product',
-        priority: 'low',
-        title: `${promo.length} صنف بعرض ترويجي`,
-        detail: 'أصناف مميزة بأسعار خاصة — روّج لها للعملاء',
-        icon: Flame,
-        accent: 'text-[var(--app-warn-text)]',
-        iconBg: 'bg-[var(--app-warn-tint)] text-[var(--app-warn-text)]',
-        actionTab: 'catalog',
-        actionLabel: 'الكتالوج',
-      });
-    }
-
-    // ===== أصناف راكدة =====
-    const slow = visibleProducts.filter((p) => p.status === 'راكد');
-    if (slow.length > 0) {
-      list.push({
-        id: 'slow',
-        kind: 'product',
-        priority: 'low',
-        title: `${slow.length} صنف راكد`,
-        detail: 'أصناف بطيئة الحركة — فكّر في عروض لتنشيطها',
-        icon: Boxes,
-        accent: 'text-slate-600',
-        iconBg: 'bg-slate-100 text-slate-600',
-        actionTab: 'catalog',
-        actionLabel: 'الكتالوج',
-      });
-    }
-
-    // ===== مرتجعات معلقة (pending returns) =====
-    const pendingReturns = visibleVisits.filter((v) => v.isReturn && v.returnStatus && (v.returnStatus as string) !== 'مغلق' && (v.returnStatus as string) !== 'مكتمل' && v.returnStatus !== 'مرفوض');
-    if (pendingReturns.length > 0) {
-      list.push({
-        id: 'pending-returns',
-        kind: 'visit',
-        priority: pendingReturns.length > 5 ? 'high' : 'medium',
-        title: `${pendingReturns.length} مرتجع معلق`,
-        detail: 'مرتجعات بانتظار المعالجة — أمين المخزن',
+        title: `${pendingReturns.length} مرتجع مستني موافقتك`,
+        detail: `إجمالي ${formatCurrency(pendingReturns.reduce((s, v) => s + (Number(v.returnValue) || 0), 0))}`,
         icon: RotateCcw,
-        accent: 'text-[var(--app-risk-text)]',
-        iconBg: 'bg-[var(--app-risk-tint)] text-[var(--app-risk-text)]',
         actionTab: 'returns',
         actionLabel: 'المرتجعات',
+        items: pendingReturns.map((v) => ({ id: String(v.id), label: v.customerName || 'عميل', sub: v.repName, value: formatCurrency(Number(v.returnValue) || 0), customerId: v.customerId || undefined })),
+      });
+
+      const invByStatus = (st: string) => visibleInvoices.filter((inv) => inv.status === st);
+      const invItems = (l: typeof visibleInvoices) => l.map((inv) => ({ id: String(inv.id), label: inv.customerName || `فاتورة #${inv.invoiceNumber}`, sub: `#${inv.invoiceNumber}`, value: formatCurrency(inv.estimatedGrandTotal || 0) }));
+      const sup = invByStatus('قيد مراجعة المشرف');
+      pushAction('inv-sup', sup.map((i) => String(i.id)), {
+        priority: 'high', title: `${sup.length} طلبية مستنية مراجعة المشرف`,
+        detail: `إجمالي ${formatCurrency(sup.reduce((s, i) => s + (i.estimatedGrandTotal || 0), 0))}`,
+        icon: ShieldAlert, actionTab: 'invoices', actionLabel: 'الطلبات', items: invItems(sup),
+      });
+      const br = invByStatus('معلقة بانتظار اعتماد الفرع');
+      pushAction('inv-branch', br.map((i) => String(i.id)), {
+        priority: 'high', tone: 'risk', title: `${br.length} طلبية مستنية اعتماد الفرع`,
+        detail: `إجمالي ${formatCurrency(br.reduce((s, i) => s + (i.estimatedGrandTotal || 0), 0))}`,
+        icon: ShieldAlert, actionTab: 'invoices', actionLabel: 'الطلبات', items: invItems(br),
+      });
+      if (role !== 'supervisor') {
+        const adm = invByStatus('في انتظار اعتماد الإدارة');
+        pushAction('inv-admin', adm.map((i) => String(i.id)), {
+          priority: 'high', tone: 'risk', title: `${adm.length} طلبية مستنية اعتماد الإدارة`,
+          detail: `إجمالي ${formatCurrency(adm.reduce((s, i) => s + (i.estimatedGrandTotal || 0), 0))}`,
+          icon: ShieldAlert, actionTab: 'invoices', actionLabel: 'الطلبات', items: invItems(adm),
+        });
+      }
+      const shortage = visibleInvoices.filter((inv) => inv.hasOctoberShortages && inv.status !== 'ملغاة');
+      pushAction('inv-shortage', shortage.map((i) => String(i.id)), {
+        priority: 'medium', title: `${shortage.length} طلبية فيها نواقص من مخزن أكتوبر`,
+        detail: 'محتاجة طلب توريد', icon: Truck, actionTab: 'invoices', actionLabel: 'الطلبات', items: invItems(shortage),
       });
     }
 
-    // ===== فواتير بانتظار مراجعة المشرف — تنبيه للمشرفين ومديري الفروع والإدارة =====
-    const isSupervisorOrManagerOrAdmin =
-      currentUser?.role === 'supervisor' ||
-      currentUser?.role === 'branch_manager' ||
-      currentUser?.role === 'admin' ||
-      currentUser?.role === 'developer';
-
-    if (isSupervisorOrManagerOrAdmin) {
-      const pendingSupervisorReview = visibleInvoices.filter(
-        (inv) => inv.status === 'قيد مراجعة المشرف'
-      );
-      if (pendingSupervisorReview.length > 0) {
-        const pendingValue = pendingSupervisorReview.reduce(
-          (sum, inv) => sum + (inv.estimatedGrandTotal || 0),
-        0);
-        list.push({
-          id: `invoices-pending-supervisor-${today}`,
-          kind: 'system',
-          priority: 'high',
-          title: `${pendingSupervisorReview.length} فاتورة بانتظار مراجعة المشرف`,
-          detail: `إجمالي قيمة الفواتير ${formatCurrency(pendingValue)} — تتطلب المراجعة والاعتماد قبل التحويل لمدير الفرع`,
-          icon: ShieldAlert,
-          accent: 'text-[var(--app-warn-text)]',
-          iconBg: 'bg-[var(--app-warn-tint)] text-[var(--app-warn-text)]',
-          actionTab: 'invoices',
-          actionLabel: 'مراجعة الفواتير',
-        });
-      }
-
-      // ===== فواتير بانتظار اعتماد الفرع — تنبيه لمديري الفروع والإدارة =====
-      const pendingBranchApproval = visibleInvoices.filter(
-        (inv) => inv.status === 'معلقة بانتظار اعتماد الفرع'
-      );
-      if (pendingBranchApproval.length > 0) {
-        const pendingValue = pendingBranchApproval.reduce(
-          (sum, inv) => sum + (inv.estimatedGrandTotal || 0),
-        0);
-        list.push({
-          id: `invoices-pending-branch-${today}`,
-          kind: 'system',
-          priority: 'high',
-          title: `${pendingBranchApproval.length} فاتورة بانتظار اعتماد الفرع`,
-          detail: `إجمالي القيمة ${formatCurrency(pendingValue)} — بعد اعتماد مدير الفرع تتحول للإدارة للمراجعة النهائية`,
-          icon: ShieldAlert,
-          accent: 'text-[var(--app-risk-text)]',
-          iconBg: 'bg-[var(--app-risk-tint)] text-[var(--app-risk-text)]',
-          actionTab: 'invoices',
-          actionLabel: 'اعتماد الفواتير',
-        });
-      }
-
-      // ===== فواتير بانتظار اعتماد الإدارة — لمدير الفرع والإدارة فقط =====
-      if (currentUser?.role !== 'supervisor') {
-        const pendingAdminApproval = visibleInvoices.filter(
-          (inv) => inv.status === 'في انتظار اعتماد الإدارة'
-        );
-        if (pendingAdminApproval.length > 0) {
-          const pendingValue = pendingAdminApproval.reduce(
-            (sum, inv) => sum + (inv.estimatedGrandTotal || 0),
-          0);
-          list.push({
-            id: `invoices-pending-admin-${today}`,
-            kind: 'system',
-            priority: 'high',
-            title: `${pendingAdminApproval.length} فاتورة بانتظار اعتماد الإدارة`,
-            detail: `إجمالي القيمة ${formatCurrency(pendingValue)} — اعتماد نهائي قبل التجهيز`,
-            icon: ShieldAlert,
-            accent: 'text-[var(--app-risk-text)]',
-            iconBg: 'bg-[var(--app-risk-tint)] text-[var(--app-risk-text)]',
-            actionTab: 'invoices',
-            actionLabel: 'اعتماد الفواتير',
-          });
-        }
-      }
-
-      // ===== فواتير تجاوزت حد الائتمان — تنبيه حرج للإدارة =====
-      const overCreditInvoices = visibleInvoices.filter(
-        (inv) => inv.creditLimitExceeded === true
-      );
-      if (overCreditInvoices.length > 0) {
-        const overValue = overCreditInvoices.reduce(
-          (sum, inv) => sum + (inv.estimatedGrandTotal || 0),
-        0);
-        list.push({
-          id: `invoices-over-credit-${today}`,
-          kind: 'system',
-          priority: 'high',
-          title: `${overCreditInvoices.length} فاتورة تجاوزت حد الائتمان للعميل`,
-          detail: `إجمالي الفواتير ${formatCurrency(overValue)} — يتطلب مراجعة موقف العميل المالي قبل الاعتماد`,
-          icon: Wallet,
-          accent: 'text-[var(--app-risk-text)]',
-          iconBg: 'bg-[var(--app-risk-tint)] text-[var(--app-risk-text)]',
-          actionTab: 'invoices',
-          actionLabel: 'الفواتير',
-        });
-      }
-    }
-
-    // ===== شؤون قانونية (legal cases) =====
-    const legalCustomers = visibleCustomers.filter((c) => c.isLegalPending || c.legalStatus);
-    if (legalCustomers.length > 0) {
-      list.push({
-        id: 'legal-cases',
-        kind: 'customer',
-        priority: 'medium',
-        title: `${legalCustomers.length} قضية قانونية`,
-        detail: 'عملاء محولون للشؤون القانونية',
-        icon: Scale,
-        accent: 'text-[var(--app-navy-text)]',
-        iconBg: 'bg-[var(--app-navy-tint)] text-[var(--app-navy-text)]',
-        actionTab: 'legal_advisor',
-        actionLabel: 'الشؤون القانونية',
-      });
-    }
-
-    return list.sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]);
+    return list.sort((a, b) => (b.ts || 0) - (a.ts || 0) || priorityOrder[a.priority] - priorityOrder[b.priority]);
   }, [
-    invoices, visits, customers, targets, products,
-    getVisibleInvoices, getVisibleVisits, getVisibleCustomers,
-    getVisibleTargets, getVisibleProducts,
+    events, invoices, visits, currentUser,
+    getVisibleInvoices, getVisibleVisits,
   ]);
 
   // استبعاد الإشعارات التي تم إخفاؤها نهائياً (Dismissed like Facebook)
@@ -558,13 +374,8 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
 
   // فحص هل الإشعار مقروء
   const isNotificationRead = (n: AppNotification): boolean => {
-    if (readNotifMap[n.id] || readNotifMap[`${n.id}__${n.title}`]) return true;
-    const baseId = n.id.split('-')[0];
-    if (readNotifMap[baseId]) return true;
-    if (allReadTimestamp > 0) {
-      if (readNotifMap[n.kind]) return true;
-    }
-    return false;
+    // مقروء بالـ id بالظبط بس — أي حدث جديد له id جديد فيظهر جديد
+    return Boolean(readNotifMap[n.id]);
   };
 
   const unreadNotifications = useMemo(
@@ -587,18 +398,14 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
       /* ignore */
     }
 
-    setReadNotifMap((prev) => {
-      const updated = { ...prev };
+    setReadNotifMap(() => {
+      // نحتفظ بس بالإشعارات الموجودة دلوقتي عشان الذاكرة ماتكبرش
+      const updated: Record<string, boolean> = {};
       notifications.forEach((n) => {
         updated[n.id] = true;
-        updated[`${n.id}__${n.title}`] = true;
-        updated[n.kind] = true;
-        const base = n.id.split('-')[0];
-        if (base) updated[base] = true;
       });
       try {
         localStorage.setItem(readStorageKey, JSON.stringify(updated));
-        localStorage.setItem('tantawy_notifications_read_v5_global', JSON.stringify(updated));
       } catch {
         /* ignore */
       }
@@ -610,13 +417,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
   const markSingleRead = (n: AppNotification, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     setReadNotifMap((prev) => {
-      const base = n.id.split('-')[0];
-      const updated = {
-        ...prev,
-        [n.id]: true,
-        [`${n.id}__${n.title}`]: true,
-        ...(base ? { [base]: true } : {}),
-      };
+      const updated = { ...prev, [n.id]: true };
       try {
         localStorage.setItem(readStorageKey, JSON.stringify(updated));
       } catch {
@@ -668,8 +469,25 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
   // عند النقر على كارت الإشعار بأكمله (مثل فيسبوك): يتم قراءته فوراً والانتقال للقسم المعني
   const handleCardClick = (n: AppNotification) => {
     markSingleRead(n);
+    if (n.customerId) {
+      setIsOpen(false);
+      openCustomerProfile(n.customerId);
+      return;
+    }
     if (n.actionTab) {
       setIsOpen(false);
+      if (n.actionSub) { openAppTab(n.actionTab, n.actionSub); return; }
+      onNavigateToTab?.(n.actionTab);
+    }
+  };
+
+  const handleItemClick = (n: AppNotification, it: NotifItem, e: React.MouseEvent) => {
+    e.stopPropagation();
+    markSingleRead(n);
+    setIsOpen(false);
+    if (it.customerId) { openCustomerProfile(it.customerId); return; }
+    if (n.actionTab) {
+      if (n.actionSub) { openAppTab(n.actionTab, n.actionSub); return; }
       onNavigateToTab?.(n.actionTab);
     }
   };
@@ -678,257 +496,256 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
 
   return (
     <div className="relative">
-      {/* زر الجرس — مثل فيسبوك: يظهر الرقم فقط إذا كانت هناك إشعارات غير مقروءة، ويختفي تماماً عند القراءة */}
       <button
         type="button"
-        onClick={() => setIsOpen((v) => !v)}
+        ref={bellRef}
+        onClick={toggleOpen}
         aria-label="الإشعارات"
         aria-expanded={isOpen}
-        className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer transition active:scale-95 shadow-xs"
-        title={hasUnread ? `${unreadCount} إشعار جديد غير مقروء` : 'الإشعارات (جميعها مقروءة)'}
+        className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center cursor-pointer transition active:scale-95 border ${
+          hasUnread
+            ? 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-sm dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100'
+            : 'bg-slate-100/80 border-transparent text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 dark:bg-slate-800 dark:text-slate-400'
+        }`}
+        title={hasUnread ? `${unreadCount} إشعار جديد` : 'الإشعارات'}
       >
-        {hasUnread ? (
-          <BellRing className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[var(--app-warn-text)] animate-pulse" />
-        ) : (
-          <Bell className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-slate-500" />
-        )}
+        <Bell className={`w-[18px] h-[18px] ${hasUnread ? 'text-slate-700 dark:text-slate-200' : ''}`} />
         {hasUnread && (
           <span
-            className={`absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black text-white flex items-center justify-center shadow-md animate-in zoom-in ${
-              highUnreadCount > 0 ? 'bg-[var(--app-risk)] ring-2 ring-white' : 'bg-[var(--app-warn)] ring-2 ring-white'
+            className={`absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full text-[10px] font-black text-white flex items-center justify-center ring-2 ring-white dark:ring-slate-950 ${
+              highUnreadCount > 0 ? 'bg-rose-500' : 'bg-blue-600'
             }`}
+            aria-hidden="true"
           >
-            {unreadCount}
+            {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
       </button>
 
-      {/* اللوحة */}
-      {isOpen && (
+      {isOpen && createPortal(
         <>
-          {/* خلفية شفافة للإغلاق عند النقر بالخارج */}
           <div
-            className="fixed inset-0 z-40 bg-slate-900/30 backdrop-blur-[2px]"
+            className="fixed inset-0 z-[1000] bg-slate-900/10 dark:bg-black/30 sm:bg-transparent sm:dark:bg-transparent"
             onClick={() => setIsOpen(false)}
             aria-hidden
           />
           <div
             role="dialog"
             aria-label="مركز الإشعارات"
-            className="fixed inset-x-2 top-16 sm:absolute sm:inset-x-auto sm:top-full sm:mt-2 rtl:sm:left-0 ltr:sm:right-0 sm:w-[420px] max-w-[calc(100vw-16px)] max-h-[82vh] overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-navy-dark2 shadow-2xl flex flex-col z-50 animate-in fade-in zoom-in-95"
+            style={panelPos ? { top: panelPos.top, left: panelPos.left, width: PANEL_WIDTH } : undefined}
+            className="fixed inset-x-2 top-16 sm:inset-x-auto max-w-[calc(100vw-16px)] max-h-[calc(100dvh-80px)] sm:max-h-[min(78vh,640px)] overflow-hidden rounded-[18px] border border-slate-200/90 border-t-[3px] border-t-[#1d4ed8] dark:border-slate-800 dark:border-t-[#3b82f6] bg-white dark:bg-slate-950 shadow-[0_20px_60px_-20px_rgba(15,23,42,0.35)] flex flex-col z-[1001]"
+            dir="rtl"
           >
-            {/* Facebook-style arrow indicator pointing to bell */}
-            <div className="hidden sm:block absolute -top-1.5 rtl:left-3.5 ltr:right-3.5 w-3 h-3 rotate-45 bg-slate-50 dark:bg-slate-900 border-t border-s border-slate-200 dark:border-slate-800 z-10" />
-            {/* الترويسة الرئيسية */}
-            <div className="p-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/90 space-y-2.5">
+            <div className="px-3 pt-2.5 pb-2.5 border-b border-blue-100/70 dark:border-slate-800 bg-gradient-to-l from-blue-50/70 via-white to-white dark:from-slate-900 dark:via-slate-950 dark:to-slate-950">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-8 h-8 rounded-xl bg-[var(--app-warn)] text-slate-950 flex items-center justify-center shrink-0 shadow-xs font-black">
-                    <BellRing className="w-4 h-4" />
+                  <span className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <Bell className="w-4 h-4" />
                   </span>
-                  <div className="min-w-0">
-                    <div className="text-[13px] font-black text-slate-900 dark:text-slate-100">مركز الإشعارات والتنبيهات</div>
-                    <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                      {hasUnread ? `${unreadCount} تنبيه جديد غير مقروء` : 'جميع التنبيهات مقروءة بالكامل'}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
+                  <h3 className="text-[15px] font-black text-slate-900 dark:text-white tracking-tight">الإشعارات</h3>
                   {hasUnread && (
-                    <button
-                      type="button"
-                      onClick={markAllRead}
-                      className="flex items-center gap-1 bg-[var(--app-ok)] hover:bg-[var(--app-ok)] text-white text-[10.5px] font-black px-2.5 py-1.5 rounded-xl cursor-pointer transition shadow-xs active:scale-95"
-                      title="تعيين كافة الإشعارات كمقروءة وإخفاء علامة التنبيه (زي فيسبوك)"
-                    >
-                      <CheckCheck className="w-3.5 h-3.5" />
-                      <span>تم قراءة الكل</span>
-                    </button>
+                    <span className="inline-flex items-center h-5 px-2 rounded-full bg-rose-500 text-white text-[10px] font-black">
+                      {unreadCount} جديد
+                    </span>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setIsOpen(false)}
-                    className="w-7 h-7 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center cursor-pointer transition"
-                    aria-label="إغلاق"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setIsOpen(false)}
+                  className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer transition shrink-0"
+                  aria-label="إغلاق"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
-              {/* تبويبات الفرز على طريقة فيسبوك: غير المقروءة والكل */}
-              <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-200/60 dark:border-slate-800/80">
-                <div className="flex items-center gap-1 bg-slate-200/70 dark:bg-slate-800 p-0.5 rounded-xl text-[10.5px] font-black flex-1">
+              <div className="mt-2 flex items-center gap-2">
+                <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => setFilterMode('unread')}
-                    className={`flex-1 py-1 rounded-lg transition text-center cursor-pointer ${
+                    className={`px-3 h-7 rounded-lg text-[11px] font-black transition cursor-pointer ${
                       filterMode === 'unread'
-                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                        : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
                     }`}
                   >
-                    غير المقروءة ({unreadCount})
+                    غير مقروءة{unreadCount > 0 ? ` (${unreadCount})` : ''}
                   </button>
                   <button
                     type="button"
                     onClick={() => setFilterMode('all')}
-                    className={`flex-1 py-1 rounded-lg transition text-center cursor-pointer ${
+                    className={`px-3 h-7 rounded-lg text-[11px] font-black transition cursor-pointer ${
                       filterMode === 'all'
-                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                        : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
                     }`}
                   >
-                    كل الإشعارات ({notifications.length})
+                    الكل ({notifications.length})
                   </button>
                 </div>
-
-                {filterMode === 'all' && notifications.some((n) => isNotificationRead(n)) && (
-                  <button
-                    type="button"
-                    onClick={clearAllRead}
-                    className="text-[10px] font-bold text-slate-500 hover:text-[var(--app-risk-text)] dark:text-slate-400 dark:hover:text-[#ef4444] px-2 py-1 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
-                    title="مسح الإشعارات المقروءة من القائمة"
-                  >
-                    مسح المقروء
-                  </button>
-                )}
+                <div className="mr-auto flex items-center gap-1">
+                  {notifications.some(isNotificationRead) && (
+                    <button
+                      type="button"
+                      onClick={clearAllRead}
+                      className="h-7 px-2 rounded-lg text-[11px] font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition cursor-pointer"
+                      title="إخفاء الإشعارات المقروءة"
+                    >
+                      مسح المقروء
+                    </button>
+                  )}
+                  {hasUnread && (
+                    <button
+                      type="button"
+                      onClick={markAllRead}
+                      className="h-7 px-2.5 rounded-lg text-[11px] font-bold text-white bg-blue-600 hover:bg-blue-700 inline-flex items-center gap-1 transition cursor-pointer"
+                      title="تحديد الكل كمقروء"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" />
+                      قراءة الكل
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
-            {/* قائمة الإشعارات */}
-            <div className="flex-1 overflow-y-auto p-2.5 space-y-2 max-h-[60vh] dark:bg-navy-dark2">
+            <div className="flex-1 overflow-y-auto overscroll-contain p-2 max-h-[calc(100dvh-170px)] sm:max-h-[60vh] bg-slate-50/40 dark:bg-slate-950">
               {displayedNotifications.length === 0 ? (
-                <div className="text-center py-10 px-4 space-y-2">
-                  <div className="w-12 h-12 rounded-2xl bg-[var(--app-ok-tint)] dark:bg-[var(--app-ok)] text-[var(--app-ok-text)] dark:text-[#0d9488] flex items-center justify-center mx-auto shadow-xs">
-                    <CheckCheck className="w-6 h-6 stroke-[2.5]" />
+                <div className="text-center py-12 px-4">
+                  <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 dark:bg-slate-900 dark:border-slate-800 text-slate-400 flex items-center justify-center mx-auto shadow-sm">
+                    <CheckCheck className="w-7 h-7" />
                   </div>
-                  <div className="text-sm font-black text-slate-800 dark:text-slate-100">
-                    {filterMode === 'unread' ? 'تمت قراءة جميع الإشعارات بنجاح ✅' : 'لا توجد تنبيهات حالياً'}
+                  <div className="text-sm font-black text-slate-800 dark:text-slate-100 mt-3">
+                    {filterMode === 'unread' ? 'لا توجد إشعارات غير مقروءة' : 'لا توجد إشعارات'}
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto leading-relaxed">
+                  <p className="text-[12px] text-slate-500 dark:text-slate-400 max-w-[260px] mx-auto leading-relaxed mt-1">
                     {filterMode === 'unread'
-                      ? 'مثل فيسبوك تماماً؛ تم تفريغ الإشعارات المقروءة واختفى الرقم من على الجرس ولن يزعجك ثانية.'
-                      : 'كافة أمور الحسابات والمخزون والزيارات منتظمة تماماً.'}
+                      ? 'تم الاطلاع على كل التنبيهات الحالية.'
+                      : 'ستظهر هنا تنبيهات التارجت والزيارات والعملاء والنظام.'}
                   </p>
                   {filterMode === 'unread' && notifications.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setFilterMode('all')}
-                      className="text-xs font-bold text-[var(--app-navy-text)] dark:text-[#60a5fa] hover:underline pt-1 cursor-pointer block mx-auto"
+                      className="mt-3 text-[12px] font-bold text-blue-700 dark:text-blue-300 hover:underline cursor-pointer"
                     >
-                      استعراض الإشعارات السابقة ({notifications.length})
+                      عرض الإشعارات السابقة
                     </button>
                   )}
                 </div>
               ) : (
-                displayedNotifications.map((n) => {
-                  const Icon = n.icon;
-                  const isRead = isNotificationRead(n);
+                <div className="space-y-1.5">
+                  {displayedNotifications.map((n) => {
+                    const Icon = n.icon;
+                    const isRead = isNotificationRead(n);
 
-                  return (
-                    <div
-                      key={n.id}
-                      onClick={() => handleCardClick(n)}
-                      className={`rounded-xl border p-3 transition relative group cursor-pointer active:scale-[0.99] select-none ${
-                        isRead
-                          ? 'border-slate-200 bg-slate-50/70 opacity-70 hover:opacity-100 hover:bg-slate-100/70 dark:bg-slate-900/50 dark:border-slate-800/80 dark:opacity-60 dark:hover:opacity-100 dark:hover:bg-slate-800/60'
-                          : priorityStyles[n.priority]
-                      }`}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <span
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${n.iconBg} dark:bg-slate-850 dark:border dark:border-slate-700/60`}
-                        >
-                          <Icon className="w-4 h-4" />
-                        </span>
+                    return (
+                      <div
+                        key={n.id}
+                        onClick={() => handleCardClick(n)}
+                        className={`group relative rounded-[16px] border border-r-[3px] ${priorityBorder[n.priority]} p-2.5 transition cursor-pointer select-none ${
+                          isRead
+                            ? 'bg-white/70 border-slate-200/80 dark:bg-slate-900/40 dark:border-slate-800 dark:border-r-slate-700 opacity-[0.82] hover:opacity-100'
+                            : `${priorityStyles[n.priority]} shadow-[0_6px_18px_-14px_rgba(15,23,42,0.28)]`
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <span className={`mt-0.5 w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${n.iconBg} dark:bg-slate-800 dark:border dark:border-slate-700/60`}>
+                            <Icon className="w-4 h-4" />
+                          </span>
 
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              {!isRead ? (
-                                <span
-                                  className={`w-2 h-2 rounded-full shrink-0 ${priorityDot[n.priority]} ring-2 ring-white dark:ring-slate-900`}
-                                  title="غير مقروء"
-                                />
-                              ) : (
-                                <span className="text-[10px] font-bold text-slate-400 shrink-0" title="تمت القراءة">
-                                  ✓
-                                </span>
-                              )}
-                              <span className="text-[12px] font-black text-slate-900 dark:text-slate-100 leading-tight truncate">
-                                {n.title}
-                              </span>
-                            </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  {!isRead && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${priorityDot[n.priority]}`} title="غير مقروء" />}
+                                  <span className={`text-[13px] leading-5 truncate ${isRead ? 'font-bold text-slate-700 dark:text-slate-300' : 'font-black text-slate-900 dark:text-slate-100'}`}>
+                                    {n.title}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-bold text-slate-400 dark:text-slate-500">
+                                  <span>{priorityLabel[n.priority]}</span>
+                                  {n.actionLabel && <><span className="text-slate-300 dark:text-slate-700">•</span><span>{n.actionLabel}</span></>}
+                                  {n.ts && <><span className="text-slate-300 dark:text-slate-700">•</span><span>{timeAgo(n.ts)}</span></>}
+                                </div>
+                              </div>
 
-                            {/* أزرار الإجراءات الفردية مثل فيسبوك */}
-                            <div className="flex items-center gap-1 shrink-0">
-                              {!isRead ? (
+                              <div className="flex items-center gap-1 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                                {!isRead && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => markSingleRead(n, e)}
+                                    className="w-7 h-7 rounded-lg text-slate-400 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-slate-800 dark:hover:text-blue-300 flex items-center justify-center transition cursor-pointer"
+                                    title="تحديد كمقروء"
+                                  >
+                                    <Check className="w-4 h-4" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={(e) => markSingleRead(n, e)}
-                                  className="text-[10.5px] font-black text-white bg-[var(--app-ok)] hover:bg-[var(--app-ok)] dark:bg-[var(--app-ok)] dark:hover:bg-[var(--app-ok)] dark:text-slate-950 px-2.5 py-0.5 rounded-lg shrink-0 cursor-pointer transition active:scale-95 shadow-sm"
-                                  title="تحديد هذا الإشعار كمقروء وإخفاؤه من التنبيهات"
+                                  onClick={(e) => dismissNotification(n, e)}
+                                  className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-slate-800 dark:hover:text-rose-300 flex items-center justify-center transition cursor-pointer"
+                                  title="إخفاء الإشعار"
                                 >
-                                  تم القراءة ✓
+                                  <X className="w-4 h-4" />
                                 </button>
-                              ) : (
-                                <span className="text-[9.5px] font-bold text-slate-500 dark:text-slate-300 bg-slate-200/80 dark:bg-slate-800 px-2 py-0.5 rounded">
-                                  مقروء
-                                </span>
-                              )}
-
-                              {/* زر إخفاء الإشعار نهائياً (زي فيسبوك: Hide this notification) */}
-                              <button
-                                type="button"
-                                onClick={(e) => dismissNotification(n, e)}
-                                className="w-5 h-5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-850 text-slate-400 hover:text-[var(--app-risk-text)] dark:hover:text-[#ef4444] flex items-center justify-center transition cursor-pointer"
-                                title="إخفاء هذا الإشعار تماماً"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
+                              </div>
                             </div>
-                          </div>
 
-                          <p className="text-[11.5px] font-medium text-slate-800 dark:text-slate-200 mt-1 leading-snug">
-                            {n.detail}
-                          </p>
+                            <p className={`text-[12px] mt-1 leading-5 ${isRead ? 'text-slate-500 dark:text-slate-400' : 'text-slate-600 dark:text-slate-300'}`}>
+                              {n.detail}
+                            </p>
 
-                          <div className="flex items-center justify-between gap-2 mt-2 pt-1 border-t border-slate-200/70 dark:border-slate-800">
-                            {n.actionTab && n.actionLabel ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-black text-[var(--app-warn-text)] dark:text-[#d97706] hover:underline underline-offset-2">
-                                {n.actionLabel}
-                                <ChevronDown className="w-3 h-3 -rotate-90" />
-                              </span>
-                            ) : (
-                              <span />
+                            {n.items && n.items.length > 0 && (
+                              <div className="mt-2 rounded-lg border border-slate-200/80 dark:border-slate-800 overflow-hidden bg-slate-50/70 dark:bg-slate-900/40">
+                                {(expandedItems[n.id] ? n.items : n.items.slice(0, 3)).map((it, idx) => (
+                                  <button
+                                    key={it.id}
+                                    type="button"
+                                    onClick={(e) => handleItemClick(n, it, e)}
+                                    className={`w-full flex items-center gap-2 px-2.5 py-2 text-right hover:bg-white dark:hover:bg-slate-800 transition cursor-pointer ${idx > 0 ? 'border-t border-slate-200/70 dark:border-slate-800' : ''}`}
+                                  >
+                                    <span className="flex-1 min-w-0">
+                                      <span className="block text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">{it.label}</span>
+                                      {it.sub && <span className="block text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{it.sub}</span>}
+                                    </span>
+                                    {it.value && <span className="text-[11px] font-black tabular-nums text-slate-700 dark:text-slate-200 shrink-0">{it.value}</span>}
+                                    <span className="text-[10px] font-bold text-blue-600 dark:text-blue-300 shrink-0">{it.customerId ? 'فتح' : 'عرض'}</span>
+                                  </button>
+                                ))}
+                                {n.items.length > 3 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); setExpandedItems((m) => ({ ...m, [n.id]: !m[n.id] })); }}
+                                    className="w-full px-2.5 py-1.5 text-center text-[11px] font-black text-blue-700 dark:text-blue-300 border-t border-slate-200/70 dark:border-slate-800 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                                  >
+                                    {expandedItems[n.id] ? 'عرض أقل' : `عرض الكل (${n.items.length})`}
+                                  </button>
+                                )}
+                              </div>
                             )}
 
-                            <span className="text-[9.5px] text-slate-500 dark:text-slate-300 font-medium">
-                              انقر للانتقال مباشرة 👈
-                            </span>
+                            {(n.actionTab && n.actionLabel) && (
+                              <div className="mt-1.5 flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 dark:text-blue-300">
+                                  {n.actionLabel}
+                                  <ChevronDown className="w-3.5 h-3.5 -rotate-90" />
+                                </span>
+                              </div>
+                            )}
                           </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })
+                    );
+                  })}
+                </div>
               )}
             </div>
 
-            {/* التذييل */}
-            <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex items-center justify-between gap-2 text-[9.5px] font-bold text-slate-500 dark:text-slate-400">
-              <span className="truncate">
-                طنطاوي دريم جروب • إشعارات ذكية
-              </span>
-              <span className="flex items-center gap-1 shrink-0">
-                <TrendingUp className="w-3 h-3 text-[var(--app-ok-text)]" />
-                تحفظ القراءة والإخفاء فورياً
-              </span>
-            </div>
           </div>
-        </>
+        </>,
+        document.body
       )}
     </div>
   );

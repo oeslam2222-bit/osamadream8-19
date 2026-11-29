@@ -60,9 +60,6 @@ import repAvatarUrl from '../assets/images/rep_avatar_1794555996338.jpg';
 
 /* الشاشات دي بتتفتح من أيقونات نادرة الاستخدام، وكانت كلها جوه الحزمة الأولى
    (~600KB زيادة على أول تحميل). بقت chunks منفصلة بتتنزّل أول مرة تتفتح فقط. */
-const GlobalSearch = lazy(() =>
-  import('./GlobalSearch').then((m) => ({ default: m.GlobalSearch })),
-);
 const InstallAppModal = lazy(() =>
   import('./InstallAppModal').then((m) => ({ default: m.InstallAppModal })),
 );
@@ -133,7 +130,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   // Avatar upload disabled: official avatar is fixed for all users.
-  const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const [isDbModalOpen, setIsDbModalOpen] = useState(false);
   const [isSyncCenterOpen, setIsSyncCenterOpen] = useState(false);
   const { isDark, toggleTheme } = useTheme();
@@ -198,11 +194,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const pendingApprovalsCount = users.filter((u) => {
     if (u.approvalStatus !== 'pending_approval') return false;
-    if (currentUser.role === 'admin' || currentUser.role === 'developer') return true;
-    if (currentUser.role === 'branch_manager') return u.branchName === currentUser.branchName;
-    return currentUser.role === 'supervisor' &&
-      u.role === 'sales_rep' &&
-      u.branchName === currentUser.branchName;
+    // تفعيل الحسابات للمطور والدعم الفني فقط
+    return currentUser.role === 'developer' || currentUser.role === 'technical_support';
   }).length;
   
   const userVisibleInvoices = useMemo(() => getVisibleInvoices(), [getVisibleInvoices]);
@@ -231,7 +224,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const navItems = [
     { id: 'home', label: 'الرئيسية', icon: Home, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper', 'legal_advisor'] },
-    { id: 'product_sales', label: 'مبيعات الأصناف', icon: ShoppingBag, roles: ['admin', 'developer', 'branch_manager', 'supervisor'] },
+    { id: 'product_sales', label: 'مبيعات الأصناف', icon: ShoppingBag, roles: ['admin', 'developer', 'technical_support'] },
     { id: 'invoices', label: 'أوامر البيع والاعتمادات', icon: Receipt, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'], badge: pendingOrdersCount },
     { id: 'catalog', label: 'الكتالوج', icon: Boxes, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
     { id: 'customers', label: 'العملاء', icon: Users, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
@@ -242,11 +235,11 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'offers', label: 'العروض', icon: Percent, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'], promo: true },
     { id: 'targets', label: 'التارجت', icon: Target, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
     { id: 'visits', label: 'الزيارات', icon: CalendarCheck, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
-    { id: 'excel', label: 'الإكسل', icon: FileSpreadsheet, roles: ['admin', 'developer'] },
+    { id: 'excel', label: 'الإكسل', icon: FileSpreadsheet, roles: ['developer', 'technical_support'] },
     { id: 'guide', label: 'الدليل', icon: BookOpen, roles: isFieldRole ? [] : ['admin', 'branch_manager', 'developer', 'warehouse_keeper'] },
-    { id: 'users', label: 'الفريق', icon: UserCheck, roles: ['admin', 'developer', 'branch_manager', 'supervisor'], badge: pendingApprovalsCount },
+    { id: 'users', label: 'الفريق', icon: UserCheck, roles: ['admin', 'developer', 'technical_support'], badge: pendingApprovalsCount },
     { id: 'permissions', label: 'الصلاحيات', icon: ShieldCheck, roles: ['admin', 'developer'] },
-    { id: 'pending_sync', label: 'مزامنة معلقة', icon: UploadCloud, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper', 'legal_advisor'], badge: (pendingInvoicesCount || 0) + (offlineQueueCount || 0) + (deadLetterCount || 0) },
+    { id: 'pending_sync', label: 'مزامنة معلقة', icon: UploadCloud, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'legal_advisor'], badge: (pendingInvoicesCount || 0) + (offlineQueueCount || 0) + (deadLetterCount || 0) },
     { id: 'settings', label: 'الإعدادات', icon: Settings, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper', 'legal_advisor'] },
 
   ];
@@ -331,22 +324,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="ds-brand__sub">Dream Tantawy</div>
             </div>
           </div>
-
-          {/* بحث ذكي (حقل مرن مع الأيقونة داخل الحقل) */}
-          {activeTab === 'home' && (
-          <div className="ds-search ds-vis-ge-lg flex-1 min-w-0 relative">
-            <input
-              type="text"
-              placeholder="ابحث عن عميل، فاتورة، صنف، مرتجع..."
-              className="w-full px-3 py-2 pr-9 pl-4 rounded-xl border border-slate-200 dark:border-[#243756] bg-slate-50/70 dark:bg-[#132542] text-slate-900 dark:text-white text-sm font-medium placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all"
-              onFocus={() => setIsGlobalSearchOpen(true)}
-              onClick={(e) => e.stopPropagation()}
-              readOnly
-              aria-label="بحث ذكي"
-            />
-            <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 dark:text-slate-400" aria-hidden="true" />
-          </div>
-          )}
 
           <div className="ds-topbar__spacer" />
 
@@ -572,16 +549,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             )}
 
-            {/* البحث (موبايل) */}
-            <button
-              type="button"
-              onClick={() => setIsGlobalSearchOpen(true)}
-              className="ds-iconbtn ds-vis-lt-lg"
-              title="بحث ذكي"
-              aria-label="بحث ذكي"
-            >
-              <Search aria-hidden="true" />
-            </button>
+
 
             {/* الإشعارات — مركز الإشعارات الفعلي (كان الجرس مش متوصّل) */}
             <InternalNotificationCenter onNavigateToTab={(tab) => setActiveTab(tab)} />
@@ -820,7 +788,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <ShoppingCart aria-hidden="true" />
                 <span>الطلبية{cartSummary.itemCount > 0 ? ` (${cartSummary.itemCount})` : ''}</span>
               </button>
-              <button type="button" className="ds-btn" onClick={() => { setIsSettingsModalOpen(true); setIsMobileDrawerOpen(false); }}>
+              <button type="button" className="ds-btn ds-drawer__settings" title="إعدادات النظام والخصوصية" aria-label="إعدادات النظام والخصوصية" onClick={() => { setIsSettingsModalOpen(true); setIsMobileDrawerOpen(false); }}>
                 <Settings aria-hidden="true" />
                 <span>إعدادات النظام والخصوصية</span>
               </button>
@@ -873,27 +841,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             onClose={() => setIsSyncCenterOpen(false)}
             onOpenPendingSyncPage={() => {
               setIsSyncCenterOpen(false);
-              setActiveTab('pending_sync');
+              if (currentUser.role !== 'warehouse_keeper') setActiveTab('pending_sync');
             }}
           />
         </Suspense>
       )}
 
-      {/* بحث ذكي عام */}
-      {isGlobalSearchOpen && (
-        <Suspense fallback={null}>
-          <GlobalSearch
-            isOpen={isGlobalSearchOpen}
-            onClose={() => setIsGlobalSearchOpen(false)}
-            allowedTabs={filteredNavItems.map((i) => (i.id === 'customers' ? 'all_customers' : i.id))}
-            onNavigate={(tab, q) => {
-              if (onGlobalNavigate) onGlobalNavigate(tab, q);
-              else setActiveTab(tab);
-              setIsGlobalSearchOpen(false);
-            }}
-          />
-        </Suspense>
-      )}
+
     </>
   );
 };

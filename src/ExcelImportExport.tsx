@@ -48,7 +48,6 @@ import {
 } from '../services/supabaseService';
 import {
   buildItemSalesAggregates,
-  publishItemSalesSummaries,
   saveItemSalesAggregates,
 } from '../services/itemSalesAggregateService';
 import {
@@ -79,7 +78,8 @@ import {
   parseTargetExcel
 } from '../services/excelService';
 import { formatCurrency } from '../services/invoiceService';
-import { Customer, Product } from '../types';
+import { Customer, Product, PromotionOffer } from '../types';
+import { applyPromotionsToProducts, parsePromotionsFromGoogleSheet } from '../services/promotionService';
 import {
   enrichCustomerItemSalesWithDirectory,
   fetchCustomerItemSalesFromGoogleSheet,
@@ -112,24 +112,6 @@ export interface ExcelImportExportProps {
   onNavigateToItemSales?: () => void;
 }
 
-/**
- * مبلغ مع معالجة اتجاه صحيح: الرقم والأرقام السالبة تفضل LTR (السالبة تظهر قبل الرقم)
- * و«ج.م» تتكتب RTL في مكانها بدل ما تظهر مقلوبة أو السالب في الآخر.
- */
-const MoneyLtr: React.FC<{ value: number; className?: string }> = ({ value, className }) => {
-  const parts = formatCurrency(value).split(' ');
-  const number = parts[0];
-  const unit = parts.slice(1).join(' ');
-  return (
-    <span className={`inline-flex items-baseline justify-center gap-1 ${className || ''}`}>
-      <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="tabular-nums">
-        {number}
-      </span>
-      <span>{unit}</span>
-    </span>
-  );
-};
-
 export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigateToItemSales }) => {
   const {
     products,
@@ -150,6 +132,8 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
     syncTargetsIncrementally,
     syncProductsIncrementally,
     syncCustomerItemSalesIncrementally,
+    promotions,
+    saveAndSyncPromotions,
   } = useApp();
 
   // دليل العملاء المحدَّث دائماً: "مزامنة الكل" بتنفذ أكثر من استيراد في نفس الدورة،
@@ -399,18 +383,19 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
         const pushRes = await pushCustomerItemSalesToSupabase(finalSales, (synced, total) => {
           setRowUploadProgress({ synced, total });
           onRowProgress?.(synced, total);
-        }).catch((err) => ({
+        }, { mirrorSheet: true }).catch((err) => ({
           syncedCount: 0,
           error: err?.message || 'فشل رفع مبيعات الأصناف للسحابة',
         }));
 
         // الملخص الشهري بيتجمع هنا مرة واحدة — كل الأجهزة بتقرأه بدل الجدول.
-        // + تفصيل الفروع والمناديب بالصنف (لفلاتر صفحة مبيعات الأصناف)
-        void publishItemSalesSummaries(finalSales, {
-          maxCustomers: 0,
-          resolveSector: (record) =>
-            (record as any).sector === 'electrical' || activeSectorTab === 'electrical' ? 'electrical' : 'home',
-        }).catch(() => {});
+        void saveItemSalesAggregates(
+          buildItemSalesAggregates(finalSales, {
+            maxCustomers: 0,
+            resolveSector: (record) =>
+              (record as any).sector === 'electrical' || activeSectorTab === 'electrical' ? 'electrical' : 'home',
+          })
+        ).catch(() => {});
 
         // Extract and deduplicate customer profiles from sales records
         const codeMap = new Map<string, Customer>();
@@ -487,6 +472,9 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
         setSheetSuccess((prev) => ({
           ...prev,
           [key]: `تم بنجاح مزامنة ${finalSales.length.toLocaleString('ar-EG')} حركة مبيعات صنف لـ (${activeSectorTab === 'electrical' ? 'قطاع الكهرباء' : 'قطاع الأدوات المنزلية'})، وتم ربط كود العميل بقاعدة العملاء لـ (${enrichedRes.distinctCustomersMatched} عميل) لاستخراج فروعهم ومناديبهم تلقائياً بدون تكرار! البيانات متاحة الآن في قسم "مبيعات الأصناف".` +
+            (pushRes && (pushRes as any).skippedNoMonth > 0
+              ? ` — تنبيه: ${Number((pushRes as any).skippedNoMonth).toLocaleString('ar-EG')} صف مالهمش شهر أو تاريخ مفهوم في الشيت واتجاهلوا في الرفع؛ راجع عمود الشهر/التاريخ للصفوف دي.`
+              : '') +
             (pushRes && (pushRes as any).error ? ` — تنبيه: المزامنة السحابية (${(pushRes as any).error})` : '')
         }));
         return { ok: true, message: `تم مزامنة ${finalSales.length} حركة مبيعات صنف` };
@@ -681,51 +669,44 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
       saveSingleSourceUrl(key, url);
       setSources(getPublishedDataSources());
 
-      // Read sheet and match promo prices / discounts
-      const res = await fetchAndParseGoogleSheet(url);
+      /**
+       * شيت العروض بيتقري بنفس القارئ اللي بتستخدمه صفحة «العروض».
+       * قبل كده كان بيتقري كأنه شيت أصناف، وبيدوّر على عمود «سعر العرض» بس،
+       * ومكانش بيحفظ أي عرض في قائمة العروض — فصفحة العروض كانت بتفضل 0
+       * والأصناف كمان 0 لو اسم العمود مختلف.
+       */
+      const sectorName = activeSectorTab === 'electrical' ? 'قطاع الكهرباء' : 'قطاع الأدوات المنزلية';
+      const parsedOffers = await parsePromotionsFromGoogleSheet(url);
+      const sheetOffers: PromotionOffer[] = (parsedOffers.promotions || []).map((offer) => ({
+        ...offer,
+        sector: offer.sector || activeSectorTab,
+      }));
       let appliedOffersCount = 0;
-      if (res.products && res.products.length > 0) {
-        // Merge promotional pricing into existing products catalog
-        const offerMap = new Map<string, { promoPrice?: number; discount?: number }>();
-        res.products.forEach((p) => {
-          const k = (p.code || p.unifiedCode || '').trim().toLowerCase();
-          // سعر العرض الحقيقي فقط: السعر العادي (cartonPrice) مش عرض،
-          // وإلا كل صنف في الشيت كان بيتحسب "عرض مفعل" بالغلط.
-          const promo = p.promoPrice || p.offerPrice || 0;
-          if (k && promo > 0) {
-            offerMap.set(k, {
-              promoPrice: promo,
-              discount: p.cartonPrice ? Math.round(((p.cartonPrice - promo) / p.cartonPrice) * 100) : undefined,
-            });
-          }
+      if (sheetOffers.length > 0) {
+        // عروض القطاع التاني بتفضل زي ما هي؛ عروض القطاع ده بتتبدل بالشيت
+        const otherSectorOffers = (promotions || []).filter((offer) => {
+          const sec = offer.sector;
+          return sec && sec !== activeSectorTab && sec !== 'both' && sec !== 'all';
         });
+        await saveAndSyncPromotions([...otherSectorOffers, ...sheetOffers]);
 
-        const updatedProds = products.map((p) => {
-          const k = (p.code || p.unifiedCode || '').trim().toLowerCase();
-          const offer = offerMap.get(k);
-          if (offer && offer.promoPrice) {
-            appliedOffersCount++;
-            return {
-              ...p,
-              promoPrice: offer.promoPrice,
-            };
-          }
-          return p;
-        });
-
+        const applied = applyPromotionsToProducts(products, sheetOffers);
+        appliedOffersCount = applied.updatedCount;
         if (appliedOffersCount > 0) {
-          importProductsList(updatedProds, 'replace');
+          importProductsList(applied.updatedProducts, 'replace');
         }
 
         setSheetSuccess((prev) => ({
           ...prev,
-          [key]: `تم بنجاح مزامنة شيت عروض (${activeSectorTab === 'electrical' ? 'قطاع الكهرباء' : 'قطاع الأدوات المنزلية'}) وتطبيق أسعار العروض الترويجية على ${appliedOffersCount} صنف في الكتالوج والفواتير فورياً!`
+          [key]: `تم بنجاح مزامنة شيت عروض (${sectorName}): ${sheetOffers.length.toLocaleString('ar-EG')} عرض اتحفظ في صفحة العروض، واتطبّق سعر العرض على ${appliedOffersCount.toLocaleString('ar-EG')} صنف في الكتالوج.` +
+            (appliedOffersCount === 0 ? ' — تنبيه: ولا كود في الشيت طابق كود صنف في الكتالوج؛ راجع عمود الكود في شيت العروض.' : '')
         }));
       } else {
-        setSheetSuccess((prev) => ({
+        setSheetErrors((prev) => ({
           ...prev,
-          [key]: `تم حفظ وتأكيد رابط شيت عروض (${activeSectorTab === 'electrical' ? 'قطاع الكهرباء' : 'قطاع الأدوات المنزلية'}) بنجاح وهو متصل ومتاح للاستخدام الدائم.`
+          [key]: `الشيت اتقرا بس مفيهوش عروض مفهومة لـ (${sectorName}). اتأكد إن فيه عمود لكود الصنف وعمود لسعر العرض أو نسبة الخصم. ${parsedOffers.message || ''}`.trim()
         }));
+        return { ok: false, message: 'لم يتم العثور على عروض في الشيت' };
       }
       return { ok: true, message: `تم تطبيق أسعار العروض على ${appliedOffersCount} صنف` };
     } catch (err: any) {
@@ -1108,7 +1089,9 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
     const totalDebt = customers.reduce((sum, c) => sum + (c.currentBalance ?? c.balance ?? 0), 0);
     const totalCredit = customers.reduce((sum, c) => sum + (c.creditLimit || 0), 0);
     const totalSales2026 = customers.reduce((sum, c) => sum + (c.sales2026 || c.totalMonthlySales || 0), 0);
-    const totalCollections2026 = customers.reduce((sum, c) => sum + (c.collections2026 || c.totalMonthlyCollections || 0), 0);
+    // الشيت بيسجل التحصيل بالسالب (حركة دائن)، والقيم الموجبة القليلة تسويات/ارتجاع.
+    // بنجمع الصافي زي الشيت بالظبط وبعدين نعرضه موجب — نفس الرقم من غير ما نغيّر قيمته.
+    const totalCollections2026 = Math.abs(customers.reduce((sum, c) => sum + Number(c.collections2026 || c.totalMonthlyCollections || 0), 0));
     const activeDealersCount = customers.filter((c) => c.hasDealtIn2026 || (c.sales2026 || 0) > 0).length;
 
     const totalProducts = products.length;
@@ -1241,7 +1224,7 @@ function onEdit(e) {
             <div className="bg-white/10 backdrop-blur-xs border border-white/15 rounded-2xl p-4 text-center min-w-[130px]">
               <div className="text-[11px] text-slate-200 font-bold">قاعدة العملاء</div>
               <div className="text-2xl font-black text-white font-mono tabular-nums mt-0.5">
-                {metrics.totalCustomers.toLocaleString('en-US')}
+                {metrics.totalCustomers.toLocaleString('ar-EG')}
               </div>
               <div className="text-[11px] text-sky-200 font-semibold mt-1">عميل فريد (0 تكرار)</div>
             </div>
@@ -1268,7 +1251,7 @@ function onEdit(e) {
               <button
                 type="button"
                 onClick={() => handleDataReadModeChange('google_sheets')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${dataReadMode === 'google_sheets' ? 'bg-emerald-700 text-white border-emerald-300 shadow-sm' : 'bg-white/10 text-slate-100 border-white/20 hover:bg-white/20'}`}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${dataReadMode === 'google_sheets' ? 'bg-emerald-500 text-white border-emerald-300 shadow-sm' : 'bg-white/10 text-slate-100 border-white/20 hover:bg-white/20'}`}
               >
                 Google Sheets مباشر
               </button>
@@ -1279,121 +1262,103 @@ function onEdit(e) {
               وضع القراءة من Google Sheets مفعّل على هذا الجهاز. حمّل/زامن الشيتات (عملاء، أصناف، تارجت) من الأسفل ثم حدّث الصفحة لتظهر البيانات مباشرة من الشيت وتوفير استهلاك Supabase.
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleSyncAllSheets}
-              disabled={syncingKey !== null}
-              className="bg-[var(--app-accent)] hover:bg-[#00827a] text-white font-black px-5 py-2.5 rounded-xl text-xs sm:text-sm shadow-lg transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              {syncingKey === 'all' ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>جاري مزامنة الشيتات الـ 5...</span>
-                </>
-              ) : (
-                <>
-                  <CloudLightning className="w-4 h-4 text-white" />
-                  <span>مزامنة جميع الشيتات الـ 5 دفعة واحدة</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleRunDedupAudit}
-              className="bg-white/10 hover:bg-white/20 text-white border border-white/15 font-bold px-4 py-2.5 rounded-xl text-xs transition flex items-center gap-2 cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4 text-[#7fc0ff]" />
-              <span>فحص ومنع التكرار الشامل (0 تكرار)</span>
-            </button>
-
-            {/* مزامنة العملاء التراكمية من السيرفر — للمطور والدعم الفني فقط */}
-            {isDevOrSupport && (
-              <>
+          <div className="space-y-3">
+            {/* الإجراءات الأساسية */}
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={async () => {
-                  const res = await syncCustomersIncrementally();
-                  alert(
-                    res.success
-                      ? res.message || 'تم مزامنة العملاء من السيرفر بنجاح'
-                      : 'فشل المزامنة: ' + (res.message || 'خطأ غير معروف')
-                  );
-                }}
-                className="bg-[#1e3a8a] hover:bg-[#1e408f] text-white font-bold px-4 py-2.5 rounded-xl text-xs transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                title="يسحب فقط العملاء الجدد أو اللي اتعدلوا منذ آخر مزامنة (لا يستبدل الـ 5000 عميل)"
+                onClick={handleSyncAllSheets}
+                disabled={syncingKey !== null}
+                className="bg-[var(--app-accent)] hover:bg-[#00827a] text-white font-black px-5 py-2.5 rounded-xl text-xs sm:text-sm shadow-lg transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
-              <RefreshCw className="w-4 h-4" />
-              <span>مزامنة العملاء من السيرفر (تراكمي)</span>
-            </button>
+                {syncingKey === 'all' ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>جاري مزامنة الشيتات الـ 5...</span>
+                  </>
+                ) : (
+                  <>
+                    <CloudLightning className="w-4 h-4 text-white" />
+                    <span>مزامنة كل الشيتات (5)</span>
+                  </>
+                )}
+              </button>
 
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await syncTargetsIncrementally();
-                alert(
-                  res.success
-                    ? res.message || 'تم مزامنة الأهداف من السيرفر بنجاح'
-                    : 'فشل المزامنة: ' + (res.message || 'خطأ غير معروف')
-                );
-              }}
-              className="bg-[#1e3a8a] hover:bg-[#1e408f] text-white font-bold px-4 py-2.5 rounded-xl text-xs transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              title="يسحب فقط الأهداف الجدد أو اللي اتعدلوا منذ آخر مزامنة"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>مزامنة الأهداف من السيرفر (تراكمي)</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleRunDedupAudit}
+                className="bg-white/10 hover:bg-white/20 text-white border border-white/15 font-bold px-4 py-2.5 rounded-xl text-xs transition flex items-center gap-2 cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4 text-[#7fc0ff]" />
+                <span>فحص التكرار</span>
+              </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await syncProductsIncrementally();
-                alert(
-                  res.success
-                    ? res.message || 'تم مزامنة الأصناف من السيرفر بنجاح'
-                    : 'فشل المزامنة: ' + (res.message || 'خطأ غير معروف')
-                );
-              }}
-              className="bg-[#1e3a8a] hover:bg-[#1e408f] text-white font-bold px-4 py-2.5 rounded-xl text-xs transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              title="يسحب فقط الأصناف الجدد أو اللي اتعدلوا منذ آخر مزامنة (بما في ذلك أسعار العروض)"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>مزامنة الأصناف والعروض من السيرفر (تراكمي)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await syncCustomerItemSalesIncrementally();
-                alert(
-                  res.success
-                    ? res.message || 'تم مزامنة مبيعات الأصناف من السيرفر بنجاح'
-                    : 'فشل المزامنة: ' + (res.message || 'خطأ غير معروف')
-                );
-              }}
-              className="bg-[#1e3a8a] hover:bg-[#1e408f] text-white font-bold px-4 py-2.5 rounded-xl text-xs transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              title="يسحب فقط سجلات مبيعات الأصناف الجدد أو اللي اتعدلوا منذ آخر مزامنة"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>مزامنة مبيعات الأصناف من السيرفر (تراكمي)</span>
-            </button>
-              </>
+            {/* سحب التحديثات من السيرفر — للمطور والدعم الفني فقط */}
+            {isDevOrSupport && (
+              <div className="flex flex-wrap items-center gap-2 bg-white/5 border border-white/10 rounded-2xl p-2.5">
+                <span className="text-[11px] sm:text-xs font-black text-slate-200 px-1.5 flex items-center gap-1.5">
+                  <RefreshCw className="w-3.5 h-3.5 text-sky-300" />
+                  <span>سحب آخر التحديثات من السيرفر:</span>
+                </span>
+                {[
+                  {
+                    label: 'العملاء',
+                    title: 'يسحب فقط العملاء الجدد أو اللي اتعدلوا منذ آخر مزامنة',
+                    okMsg: 'تم مزامنة العملاء من السيرفر بنجاح',
+                    run: () => syncCustomersIncrementally(),
+                  },
+                  {
+                    label: 'الأهداف',
+                    title: 'يسحب فقط الأهداف الجديدة أو اللي اتعدلت منذ آخر مزامنة',
+                    okMsg: 'تم مزامنة الأهداف من السيرفر بنجاح',
+                    run: () => syncTargetsIncrementally(),
+                  },
+                  {
+                    label: 'الأصناف والعروض',
+                    title: 'يسحب فقط الأصناف الجديدة أو اللي اتعدلت منذ آخر مزامنة (بما فيها أسعار العروض)',
+                    okMsg: 'تم مزامنة الأصناف من السيرفر بنجاح',
+                    run: () => syncProductsIncrementally(),
+                  },
+                  {
+                    label: 'مبيعات الأصناف',
+                    title: 'يسحب فقط سجلات مبيعات الأصناف الجديدة أو اللي اتعدلت منذ آخر مزامنة',
+                    okMsg: 'تم مزامنة مبيعات الأصناف من السيرفر بنجاح',
+                    run: () => syncCustomerItemSalesIncrementally(),
+                  },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    title={item.title}
+                    onClick={async () => {
+                      const res: any = await item.run();
+                      alert(
+                        res?.success
+                          ? res.message || item.okMsg
+                          : 'فشل المزامنة: ' + (res?.message || 'خطأ غير معروف')
+                      );
+                    }}
+                    className="bg-white/10 hover:bg-white/20 text-white border border-white/15 font-bold px-3 py-1.5 rounded-lg text-xs transition cursor-pointer"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             )}
-          </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsWipeModalOpen(true)}
-              className="bg-white/10 hover:bg-rose-500/20 text-[#fecaca] border border-[var(--app-risk-line)] font-bold px-3.5 py-2 rounded-xl text-xs transition flex items-center gap-1.5 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>تصفير ومسح البيانات للبدء من جديد</span>
-            </button>
+            {/* منطقة الخطر: مفصولة عن باقي الأزرار عشان محدش يدوس عليها بالغلط */}
+            <div className="flex justify-end pt-3 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => setIsWipeModalOpen(true)}
+                className="bg-transparent hover:bg-rose-500/20 text-[#fecaca] border border-[var(--app-risk-line)] font-bold px-3.5 py-2 rounded-xl text-xs transition flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>تصفير البيانات والبدء من جديد</span>
+              </button>
+            </div>
           </div>
-        </div>
         </div>
 
         {/* Sync Progress Bar — نسبة حقيقية لمزامنة الكل، وشريط غير محدد للشيت الواحد / رفع الملفات */}
@@ -1475,29 +1440,12 @@ function onEdit(e) {
         )}
       </div>
 
-      {/* Reassurance & Zero-Duplication Guarantee Banner */}
-      <div className="bg-[var(--app-ok-tint)] border border-[var(--app-ok-line)] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[var(--app-ok-text)] text-xs">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-[var(--app-ok)] text-white flex items-center justify-center font-black shrink-0">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
-          <div>
-            <strong className="block text-sm font-black text-[var(--app-ok-text)]">
-              ضمان عدم تكرار البيانات وتحديث المناديب فورياً (Strict In-Place Deduplication)
-            </strong>
-            <p className="text-[var(--app-ok-text)] text-[11px] mt-0.5">
-              كل شيت يتم مزامنته أو رفعه يمر تلقائياً عبر محرك الفحص الذكي (المطابقة بالكود الموحد، رقم الهاتف، واسم النشاط). يتم تحديث بيانات نفس العميل والصنف في مكانه بدون مضاعفة السجلات أو خلق صفوف مكررة.
-            </p>
-          </div>
-        </div>
-        <div className="shrink-0 flex items-center gap-2">
-          <span className="px-3 py-1.5 rounded-xl bg-white border border-[var(--app-ok-line)] font-bold text-[11px] text-[var(--app-ok-text)]">
-            ✓ كود موحد
-          </span>
-          <span className="px-3 py-1.5 rounded-xl bg-white border border-[var(--app-ok-line)] font-bold text-[11px] text-[var(--app-ok-text)]">
-            ✓ تحديث لحظي للموظفين
-          </span>
-        </div>
+      {/* ملاحظة منع التكرار — سطر واحد مختصر */}
+      <div className="bg-[var(--app-ok-tint)] border border-[var(--app-ok-line)] rounded-2xl px-4 py-3 flex items-center gap-3 text-[var(--app-ok-text)] text-xs">
+        <ShieldCheck className="w-5 h-5 shrink-0" />
+        <p className="font-bold leading-relaxed">
+          كل شيت بيترفع بيحدّث نفس العميل والصنف في مكانه (بالكود الموحد ورقم الهاتف)، من غير ما يعمل صفوف مكررة.
+        </p>
       </div>
 
       {/* Sector Selector Tab: قطاع الأدوات المنزلية (Single Source) */}
@@ -1531,7 +1479,7 @@ function onEdit(e) {
             ? 'text-teal-800 bg-teal-50 border-teal-200 dark:text-teal-200 dark:bg-teal-500/20 dark:border-teal-400/35'
             : 'text-blue-700 bg-blue-50 border-blue-200 dark:text-blue-200 dark:bg-blue-500/20 dark:border-blue-400/35';
           return (
-            <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-sm space-y-5 hover:border-[var(--app-accent)] transition duration-200">
+            <div className="xl-card xl-card--1 bg-white rounded-[18px] border border-slate-200 border-t-[3px] border-t-blue-600 p-6 sm:p-7 shadow-[0_8px_24px_-18px_rgba(15,23,42,0.25)] space-y-5 transition duration-200">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="flex items-start sm:items-center gap-3.5">
                   <div className={`w-14 h-14 rounded-2xl border ${sectorColor} flex items-center justify-center font-black shrink-0`}>
@@ -1568,14 +1516,14 @@ function onEdit(e) {
                     const electricalDebt = electricalCustomers.reduce((sum, c) => sum + (Number(c.currentBalance ?? c.balance ?? 0) || 0), 0);
                     return (
                       <>
-                        <div className="bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-center min-w-[170px]">
+                        <div className="bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-center min-w-0 flex-1 basis-[140px]">
                           <div className="text-[11px] text-slate-600 dark:text-slate-300 font-bold">العملاء الحاليين (القطاعين)</div>
                           <div className="mt-1 space-y-0.5 text-[11px] font-black tabular-nums">
-                            <div className="flex items-center justify-between gap-3"><span className="text-slate-500">منزلي</span><span className="text-slate-900 tabular-nums">{homeCustomers.length.toLocaleString('en-US')}</span></div>
-                            <div className="flex items-center justify-between gap-3"><span className="text-slate-500">كهرباء</span><span className="text-slate-900 tabular-nums">{electricalCustomers.length.toLocaleString('en-US')}</span></div>
+                            <div className="flex items-center justify-between gap-3"><span className="text-slate-500">منزلي</span><span className="text-slate-900">{homeCustomers.length.toLocaleString('ar-EG')}</span></div>
+                            <div className="flex items-center justify-between gap-3"><span className="text-slate-500">كهرباء</span><span className="text-slate-900">{electricalCustomers.length.toLocaleString('ar-EG')}</span></div>
                           </div>
                         </div>
-                        <div className="bg-[var(--app-risk-tint)] border border-[var(--app-risk-line)] px-3.5 py-2 rounded-xl text-center min-w-[220px]">
+                        <div className="bg-[var(--app-risk-tint)] border border-[var(--app-risk-line)] px-3.5 py-2 rounded-xl text-center min-w-0 flex-1 basis-[180px]">
                           <div className="text-[11px] text-[var(--app-risk-text)] font-bold">إجمالي المديونيات (القطاعين)</div>
                           <div className="mt-1 space-y-0.5 text-[11px] font-black tabular-nums">
                             <div className="flex items-center justify-between gap-3"><span className="text-[var(--app-risk-text)]/80">منزلي</span><span className="text-[var(--app-risk-text)]">{formatCurrency(homeDebt)}</span></div>
@@ -1589,71 +1537,30 @@ function onEdit(e) {
               </div>
 
               {/* URL Input Form */}
-              <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-2.5">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <label htmlFor="customer-sheet-url" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                    <Globe className="w-3.5 h-3.5 text-[var(--app-ok-text)]" />
-                    <span>رابط Google Sheet الخاص بعملاء {sectorTitle} (Anyone with the link can view):</span>
+              <div className="xl-url bg-slate-50/80 rounded-[16px] p-4 border border-slate-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <label htmlFor="customer-sheet-url" className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-blue-600" />
+                    <span>رابط Google Sheet لعملاء {sectorTitle}</span>
                   </label>
                   {sourceUrls[custKey] && (
-                    <a
-                      href={sourceUrls[custKey]}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs text-[var(--app-ok-text)] hover:underline flex items-center gap-1 font-bold"
-                    >
-                      <span>فتح شيت {sectorTitle} في Google Sheets</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
+                    <a href={sourceUrls[custKey]} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 self-start sm:self-auto px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white text-[11px] font-bold text-blue-700 hover:bg-blue-50 transition">
+                      <ExternalLink className="w-3.5 h-3.5" /><span>فتح الشيت</span>
                     </a>
                   )}
                 </div>
-
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <div className="relative flex-1">
-                    <Link2 className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      id="customer-sheet-url"
-                      type="text"
-                      value={sourceUrls[custKey] || ''}
-                      onChange={(e) => setSourceUrls((prev) => ({ ...prev, [custKey]: e.target.value }))}
-                      placeholder={`رابط شيت Google Sheet لعملاء ${sectorTitle}...`}
-                      className="w-full h-11 pr-10 pl-3 bg-white dark:bg-[#0b1926] border border-slate-300 dark:border-slate-600 rounded-xl text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--app-accent)] font-medium"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSaveUrl(custKey)}
-                    className="bg-[var(--app-primary)] hover:bg-[var(--app-primary-hover)] text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition shrink-0 cursor-pointer shadow-sm active:scale-95 disabled:opacity-50"
-                  >
-                    {savedUrlNotice === custKey ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-white" />
-                        <span>تم حفظ الرابط ✓</span>
-                      </>
-                    ) : (
-                      <span>حفظ رابط {sectorTitle} دائماً</span>
-                    )}
+                <div className="relative w-full min-w-0">
+                  <Link2 className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input id="customer-sheet-url" type="text" dir="ltr" value={sourceUrls[custKey] || ''} onChange={(e) => setSourceUrls((prev) => ({ ...prev, [custKey]: e.target.value }))} placeholder="https://docs.google.com/spreadsheets/d/..." className="w-full h-11 pr-10 pl-3 bg-white dark:bg-[#0b1926] border border-slate-300 dark:border-slate-600 rounded-xl text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-400 font-medium text-left" />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => handleSaveUrl(custKey)} className="h-10 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition active:scale-[0.98] shadow-sm bg-slate-900 hover:bg-slate-800 text-white">
+                    {savedUrlNotice === custKey ? (<><Check className="w-3.5 h-3.5" /><span>تم حفظ الرابط ✓</span></>) : (<><Check className="w-3.5 h-3.5" /><span>حفظ الرابط</span></>)}
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSyncCustomers()}
-                    disabled={syncingKey === custKey || !(sourceUrls[custKey] || '').trim()}
-                    className="bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 dark:bg-blue-500/20 dark:hover:bg-blue-500/30 dark:text-blue-200 dark:border-blue-400/40 font-bold px-5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-sm active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {syncingKey === custKey ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>جاري المزامنة...</span>
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCw className="w-4 h-4" />
-                        <span>مزامنة سحابية فورية</span>
-                      </>
-                    )}
+                  <button type="button" onClick={() => handleSyncCustomers()} disabled={syncingKey === custKey || !(sourceUrls[custKey] || "").trim()} className="h-10 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition active:scale-[0.98] bg-blue-600 hover:bg-blue-700 text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                    {syncingKey === custKey ? (<><RefreshCw className="w-4 h-4 animate-spin" /><span>جاري المزامنة...</span></>) : (<><RefreshCw className="w-4 h-4" /><span>مزامنة سحابية</span></>)}
                   </button>
+                  {sourceUrls[custKey] && <span className="text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-1 rounded-lg">الرابط محفوظ ✓</span>}
                 </div>
 
                 {/* Notifications */}
@@ -1708,7 +1615,7 @@ function onEdit(e) {
         </div>
 
         {/* ---------------- CARD 2: Customer Sales by Item (شيت مبيعات العملاء بالصنف) ---------------- */}
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-sm space-y-5 hover:border-[var(--app-accent)] transition duration-200">
+        <div className="xl-card xl-card--2 bg-white rounded-[18px] border border-slate-200 border-t-[3px] border-t-emerald-600 p-6 sm:p-7 shadow-[0_8px_24px_-18px_rgba(15,23,42,0.25)] space-y-5 transition duration-200">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-start sm:items-center gap-3.5">
               <div className="w-14 h-14 rounded-2xl bg-gradient-to-r from-[var(--app-accent)] to-teal-700 text-white flex items-center justify-center font-black shrink-0">
@@ -1730,106 +1637,57 @@ function onEdit(e) {
                     مبيعات الأصناف وأوامر البيع 2026
                   </span>
                 </div>
-                <p
-                  className="text-xs sm:text-[13px] font-medium text-slate-600 dark:text-slate-300 mt-1 leading-relaxed"
-                  title="Customer account · Invoicing name · Sales order · Date · المندوب · الشهر · Warehouse · Item · Name · Quantity · Amount · Item group · Family Dimension"
-                >
-                  مبيعات الأصناف التفصيلية · 12 عمودًا (عميل، مندوب، صنف، كمية، قيمة، شهر)
+                <p className="text-xs sm:text-[13px] font-medium text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                  مبيعات الأصناف التفصيلية: Customer account, Invoicing name, Sales order, Date, المندوب, الشهر, Warehouse, Item, Name, Quantity, Amount, Item group, Family Dimension
                 </p>
               </div>
             </div>
 
             {/* Quick Metrics */}
-            <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:gap-2.5">
-              <div className="bg-[var(--app-ok-tint)] border border-[var(--app-ok-line)] px-3 py-2 rounded-xl text-center">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="bg-[var(--app-ok-tint)] border border-[var(--app-ok-line)] px-3.5 py-2 rounded-xl text-center">
                 <div className="text-[11px] text-[var(--app-ok-text)] font-bold">مبيعات 2026 المسجلة</div>
-                <MoneyLtr
-                  value={metrics.totalSales2026}
-                  className="text-sm font-black text-[var(--app-ok-text)] font-mono mt-0.5"
-                />
+                <div className="text-sm font-black text-[var(--app-ok-text)] font-mono tabular-nums mt-0.5">
+                  {formatCurrency(metrics.totalSales2026)}
+                </div>
               </div>
-              <div className="bg-[var(--app-navy-tint)] border border-[var(--app-navy-line)] px-3 py-2 rounded-xl text-center">
+              <div className="bg-[var(--app-navy-tint)] border border-[var(--app-navy-line)] px-3.5 py-2 rounded-xl text-center">
                 <div className="text-[11px] text-[var(--app-navy-text)] font-bold">تحصيلات 2026</div>
-                <MoneyLtr
-                  value={metrics.totalCollections2026}
-                  className="text-sm font-black text-[var(--app-navy-text)] font-mono mt-0.5"
-                />
+                <div className="text-sm font-black text-[var(--app-navy-text)] font-mono tabular-nums mt-0.5">
+                  {formatCurrency(metrics.totalCollections2026)}
+                </div>
               </div>
             </div>
           </div>
 
           {/* URL Input Form */}
-          <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <label htmlFor="customer-sales-sheet-url" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-[var(--app-navy-text)]" />
-                <span>رابط Google Sheet الخاص بمبيعات العملاء الشهرية والتحصيل (دمج مباشر بدون تكرار):</span>
-              </label>
-              {sourceUrls.customerSales && (
-                <a
-                  href={sourceUrls.customerSales}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-[var(--app-navy-text)] hover:underline flex items-center gap-1 font-bold"
-                >
-                  <span>فتح الشيت في Google Sheets</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              )}
-            </div>
+              <div className="xl-url bg-slate-50/80 rounded-[16px] p-4 border border-slate-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <label htmlFor="customer-sales-sheet-url" className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>رابط Google Sheet لمبيعات العملاء والتحصيل</span>
+                  </label>
+                  {sourceUrls.customerSales && (
+                    <a href={sourceUrls.customerSales} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 self-start sm:self-auto px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-white text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 transition">
+                      <ExternalLink className="w-3.5 h-3.5" /><span>فتح الشيت</span>
+                    </a>
+                  )}
+                </div>
+                <div className="relative w-full min-w-0">
+                  <Link2 className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input id="customer-sales-sheet-url" type="text" dir="ltr" value={sourceUrls.customerSales || ''} onChange={(e) => setSourceUrls((prev) => ({ ...prev, customerSales: e.target.value }))} placeholder="https://docs.google.com/spreadsheets/d/..." className="w-full h-11 pr-10 pl-3 bg-white dark:bg-[#0b1926] border border-slate-300 dark:border-slate-600 rounded-xl text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-emerald-400 font-medium text-left" />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => handleSaveUrl('customerSales')} className="h-10 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition active:scale-[0.98] shadow-sm bg-slate-900 hover:bg-slate-800 text-white">
+                    {savedUrlNotice === 'customerSales' ? (<><Check className="w-3.5 h-3.5" /><span>تم حفظ الرابط ✓</span></>) : (<><Check className="w-3.5 h-3.5" /><span>حفظ الرابط</span></>)}
+                  </button>
+                  <button type="button" onClick={() => handleSyncCustomerSales()} disabled={syncingKey === 'customerSales' || !sourceUrls.customerSales.trim()} className="h-10 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition active:scale-[0.98] bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                    {syncingKey === 'customerSales' ? (<><RefreshCw className="w-4 h-4 animate-spin" /><span>جاري دمج المبيعات...</span></>) : (<><RefreshCw className="w-4 h-4" /><span>مزامنة سحابية</span></>)}
+                  </button>
+                  {sourceUrls.customerSales && <span className="text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-1 rounded-lg">الرابط محفوظ ✓</span>}
+                </div>
 
-            <div className="space-y-2">
-              <div className="relative">
-                <Link2 className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="customer-sales-sheet-url"
-                  type="text"
-                  dir="ltr"
-                  value={sourceUrls.customerSales}
-                  onChange={(e) => setSourceUrls((prev) => ({ ...prev, customerSales: e.target.value }))}
-                  placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
-                  className="w-full h-11 pr-10 pl-3 bg-white dark:bg-[#0b1926] border border-slate-300 dark:border-slate-600 rounded-xl text-[12px] sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--app-accent)] font-medium text-left"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleSaveUrl('customerSales')}
-                className="h-10 w-full sm:w-auto px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition active:scale-[0.98] shadow-sm bg-[var(--app-primary)] hover:bg-[var(--app-primary-hover)] text-white disabled:opacity-50"
-              >
-                {savedUrlNotice === 'customerSales' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-white" />
-                    <span>تم حفظ الرابط ✓</span>
-                  </>
-                ) : (
-                  <span>حفظ الرابط دائماً</span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSyncCustomerSales()}
-                disabled={syncingKey === 'customerSales' || !sourceUrls.customerSales.trim()}
-                className="h-10 w-full sm:w-auto px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 shrink-0 cursor-pointer transition active:scale-[0.98] bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 dark:bg-blue-500/20 dark:hover:bg-blue-500/30 dark:text-blue-200 dark:border-blue-400/40 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {syncingKey === 'customerSales' ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>جاري دمج المبيعات...</span>
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>مزامنة سحابية وتحديث فوري</span>
-                  </>
-                )}
-              </button>
-              </div>
-            </div>
-
-            {/* Notifications */}
+                {/* Notifications */}
             {sheetSuccess.customerSales && (
               <div className="p-3 bg-[var(--app-ok-tint)] border border-[var(--app-ok-line)] text-[var(--app-ok-text)] rounded-xl text-xs flex items-center gap-2 font-bold">
                 <CheckCircle2 className="w-4 h-4 text-[var(--app-ok-text)] shrink-0" />
@@ -1846,11 +1704,11 @@ function onEdit(e) {
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 text-xs">
-            <div className="flex w-full sm:w-auto items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
                 onClick={() => fileInputSalesRef.current?.click()}
-                className="h-10 w-full sm:w-auto justify-center bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-600 font-bold px-3.5 rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-600 font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
                 <span>رفع ملف إكسل لمبيعات العملاء (.xlsx)</span>
@@ -1859,18 +1717,18 @@ function onEdit(e) {
               <button
                 type="button"
                 onClick={downloadCustomerAnalyticsTemplate}
-                className="h-10 w-full sm:w-auto justify-center text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white font-bold px-3.5 rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5 cursor-pointer"
+                className="text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white font-bold px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300" />
                 <span>تحميل قالب مبيعات العملاء والتحليل</span>
               </button>
             </div>
 
-            <div className="flex w-full sm:w-auto items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
                 onClick={() => exportCustomerAnalyticsToExcel(customers, 'تقرير_مبيعات_كافة_العملاء_2026')}
-                className="h-10 w-full sm:w-auto justify-center bg-[#0f2b38] hover:bg-[#153847] dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold px-4 rounded-xl transition flex items-center gap-1.5 shadow-xs cursor-pointer"
+                className="bg-[#0f2b38] hover:bg-[#153847] dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold px-4 py-2 rounded-xl transition flex items-center gap-1.5 shadow-xs cursor-pointer"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-sky-300" />
                 <span>تصدير إكسل (مبيعات العملاء)</span>
@@ -1880,7 +1738,7 @@ function onEdit(e) {
         </div>
 
         {/* ---------------- CARD 3: Products, Inventory & Prices (شيت الأصناف والمخزون والأسعار) ---------------- */}
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-sm space-y-5 hover:border-[var(--app-accent)] transition duration-200">
+        <div className="xl-card xl-card--3 bg-white rounded-[18px] border border-slate-200 border-t-[3px] border-t-violet-600 p-6 sm:p-7 shadow-[0_8px_24px_-18px_rgba(15,23,42,0.25)] space-y-5 transition duration-200">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-start sm:items-center gap-3.5">
               <div className="w-12 h-12 rounded-2xl bg-[var(--app-navy-tint)] text-[var(--app-navy-text)] border border-[var(--app-navy-line)] flex items-center justify-center font-black shrink-0">
@@ -1913,87 +1771,46 @@ function onEdit(e) {
               <div className="bg-[var(--app-navy-tint)] border border-[var(--app-navy-line)] px-3.5 py-2 rounded-xl text-center">
                 <div className="text-[11px] text-[var(--app-navy-text)] font-bold">الأصناف المسجلة</div>
                 <div className="text-sm font-black text-[var(--app-navy-text)] font-mono tabular-nums mt-0.5">
-                  {metrics.totalProducts.toLocaleString('en-US')} صنف
+                  {metrics.totalProducts.toLocaleString('ar-EG')} صنف
                 </div>
               </div>
               <div className="bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-center">
                 <div className="text-[11px] text-slate-600 dark:text-slate-300 font-bold">إجمالي الكراتين المتاحة</div>
                 <div className="text-sm font-black text-slate-900 font-mono tabular-nums mt-0.5">
-                  {metrics.totalCartons.toLocaleString('en-US')} كرتونة
+                  {metrics.totalCartons.toLocaleString('ar-EG')} كرتونة
                 </div>
               </div>
             </div>
           </div>
 
           {/* URL Input Form */}
-          <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <label htmlFor="products-sheet-url" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-[var(--app-navy-text)]" />
-                <span>رابط Google Sheet الخاص بالأصناف والمخزون والأسعار:</span>
-              </label>
-              {sourceUrls.products && (
-                <a
-                  href={sourceUrls.products}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-[var(--app-navy-text)] hover:underline flex items-center gap-1 font-bold"
-                >
-                  <span>فتح الشيت في Google Sheets</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              )}
-            </div>
+              <div className="xl-url bg-slate-50/80 rounded-[16px] p-4 border border-slate-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <label htmlFor="products-sheet-url" className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-violet-600" />
+                    <span>رابط Google Sheet للأصناف والمخزون والأسعار</span>
+                  </label>
+                  {sourceUrls.products && (
+                    <a href={sourceUrls.products} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 self-start sm:self-auto px-2.5 py-1.5 rounded-lg border border-violet-200 bg-white text-[11px] font-bold text-violet-700 hover:bg-violet-50 transition">
+                      <ExternalLink className="w-3.5 h-3.5" /><span>فتح الشيت</span>
+                    </a>
+                  )}
+                </div>
+                <div className="relative w-full min-w-0">
+                  <Link2 className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input id="products-sheet-url" type="text" dir="ltr" value={sourceUrls.products || ''} onChange={(e) => setSourceUrls((prev) => ({ ...prev, products: e.target.value }))} placeholder="https://docs.google.com/spreadsheets/d/..." className="w-full h-11 pr-10 pl-3 bg-white dark:bg-[#0b1926] border border-slate-300 dark:border-slate-600 rounded-xl text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-200 focus:border-violet-400 font-medium text-left" />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => handleSaveUrl('products')} className="h-10 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition active:scale-[0.98] shadow-sm bg-slate-900 hover:bg-slate-800 text-white">
+                    {savedUrlNotice === 'products' ? (<><Check className="w-3.5 h-3.5" /><span>تم حفظ الرابط ✓</span></>) : (<><Check className="w-3.5 h-3.5" /><span>حفظ الرابط</span></>)}
+                  </button>
+                  <button type="button" onClick={() => handleSyncProducts()} disabled={syncingKey === 'products' || !sourceUrls.products.trim()} className="h-10 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition active:scale-[0.98] bg-violet-600 hover:bg-violet-700 text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                    {syncingKey === 'products' ? (<><RefreshCw className="w-4 h-4 animate-spin" /><span>جاري التحديث...</span></>) : (<><RefreshCw className="w-4 h-4" /><span>مزامنة سحابية</span></>)}
+                  </button>
+                  {sourceUrls.products && <span className="text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-1 rounded-lg">الرابط محفوظ ✓</span>}
+                </div>
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <Link2 className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="products-sheet-url"
-                  type="text"
-                  value={sourceUrls.products}
-                  onChange={(e) => setSourceUrls((prev) => ({ ...prev, products: e.target.value }))}
-                  placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
-                  className="w-full h-11 pr-10 pl-3 bg-white dark:bg-[#0b1926] border border-slate-300 dark:border-slate-600 rounded-xl text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--app-accent)] font-medium"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleSaveUrl('products')}
-                className="bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition shrink-0 cursor-pointer"
-              >
-                {savedUrlNotice === 'products' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-sky-300" />
-                    <span>تم حفظ الرابط ✓</span>
-                  </>
-                ) : (
-                  <span>حفظ الرابط دائماً</span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSyncProducts()}
-                disabled={syncingKey === 'products' || !sourceUrls.products.trim()}
-                className="bg-[var(--app-primary)] hover:bg-[var(--app-primary-hover)] text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-sm shrink-0 cursor-pointer disabled:opacity-50"
-              >
-                {syncingKey === 'products' ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>جاري التحديث...</span>
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="w-4 h-4" />
-                    <span>مزامنة سحابية فورية</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {/* Notifications */}
+                {/* Notifications */}
             {sheetSuccess.products && (
               <div className="p-3 bg-[var(--app-ok-tint)] border border-[var(--app-ok-line)] text-[var(--app-ok-text)] rounded-xl text-xs flex items-center gap-2 font-bold">
                 <CheckCircle2 className="w-4 h-4 text-[var(--app-ok-text)] shrink-0" />
@@ -2042,7 +1859,7 @@ function onEdit(e) {
         </div>
 
         {/* ---------------- CARD 4: Sales Rep Targets & Collections (شيت أهداف ومبيعات المناديب) ---------------- */}
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-sm space-y-5 hover:border-[var(--app-accent)] transition duration-200">
+        <div className="xl-card xl-card--4 bg-white rounded-[18px] border border-slate-200 border-t-[3px] border-t-cyan-600 p-6 sm:p-7 shadow-[0_8px_24px_-18px_rgba(15,23,42,0.25)] space-y-5 transition duration-200">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-start sm:items-center gap-3.5">
               <div className="w-12 h-12 rounded-2xl bg-[var(--app-navy-tint)] text-[var(--app-navy-text)] border border-[var(--app-navy-line)] flex items-center justify-center font-black shrink-0">
@@ -2075,7 +1892,7 @@ function onEdit(e) {
               <div className="bg-[var(--app-navy-tint)] border border-[var(--app-navy-line)] px-3.5 py-2 rounded-xl text-center">
                 <div className="text-[11px] text-[var(--app-navy-text)] font-bold">سجلات الأهداف</div>
                 <div className="text-sm font-black text-[var(--app-navy-text)] font-mono tabular-nums mt-0.5">
-                  {metrics.totalTargets.toLocaleString('en-US')} سجل
+                  {metrics.totalTargets.toLocaleString('ar-EG')} سجل
                 </div>
               </div>
               <div className="bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-center">
@@ -2088,74 +1905,33 @@ function onEdit(e) {
           </div>
 
           {/* URL Input Form */}
-          <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <label htmlFor="targets-sheet-url" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-[var(--app-navy-text)]" />
-                <span>رابط Google Sheet الخاص بأهداف ومبيعات المناديب:</span>
-              </label>
-              {sourceUrls.targets && (
-                <a
-                  href={sourceUrls.targets}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-[var(--app-navy-text)] hover:underline flex items-center gap-1 font-bold"
-                >
-                  <span>فتح الشيت في Google Sheets</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              )}
-            </div>
+              <div className="xl-url bg-slate-50/80 rounded-[16px] p-4 border border-slate-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <label htmlFor="targets-sheet-url" className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-cyan-600" />
+                    <span>رابط Google Sheet لأهداف ومبيعات المناديب</span>
+                  </label>
+                  {sourceUrls.targets && (
+                    <a href={sourceUrls.targets} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 self-start sm:self-auto px-2.5 py-1.5 rounded-lg border border-cyan-200 bg-white text-[11px] font-bold text-cyan-700 hover:bg-cyan-50 transition">
+                      <ExternalLink className="w-3.5 h-3.5" /><span>فتح الشيت</span>
+                    </a>
+                  )}
+                </div>
+                <div className="relative w-full min-w-0">
+                  <Link2 className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input id="targets-sheet-url" type="text" dir="ltr" value={sourceUrls.targets || ''} onChange={(e) => setSourceUrls((prev) => ({ ...prev, targets: e.target.value }))} placeholder="https://docs.google.com/spreadsheets/d/..." className="w-full h-11 pr-10 pl-3 bg-white dark:bg-[#0b1926] border border-slate-300 dark:border-slate-600 rounded-xl text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-200 focus:border-cyan-400 font-medium text-left" />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => handleSaveUrl('targets')} className="h-10 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition active:scale-[0.98] shadow-sm bg-slate-900 hover:bg-slate-800 text-white">
+                    {savedUrlNotice === 'targets' ? (<><Check className="w-3.5 h-3.5" /><span>تم حفظ الرابط ✓</span></>) : (<><Check className="w-3.5 h-3.5" /><span>حفظ الرابط</span></>)}
+                  </button>
+                  <button type="button" onClick={() => handleSyncTargets()} disabled={syncingKey === 'targets' || !sourceUrls.targets.trim()} className="h-10 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition active:scale-[0.98] bg-cyan-600 hover:bg-cyan-700 text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                    {syncingKey === 'targets' ? (<><RefreshCw className="w-4 h-4 animate-spin" /><span>جاري التحديث...</span></>) : (<><RefreshCw className="w-4 h-4" /><span>مزامنة سحابية</span></>)}
+                  </button>
+                  {sourceUrls.targets && <span className="text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-1 rounded-lg">الرابط محفوظ ✓</span>}
+                </div>
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <Link2 className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="targets-sheet-url"
-                  type="text"
-                  value={sourceUrls.targets}
-                  onChange={(e) => setSourceUrls((prev) => ({ ...prev, targets: e.target.value }))}
-                  placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
-                  className="w-full h-11 pr-10 pl-3 bg-white dark:bg-[#0b1926] border border-slate-300 dark:border-slate-600 rounded-xl text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--app-accent)] font-medium"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleSaveUrl('targets')}
-                className="bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition shrink-0 cursor-pointer"
-              >
-                {savedUrlNotice === 'targets' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-sky-300" />
-                    <span>تم حفظ الرابط ✓</span>
-                  </>
-                ) : (
-                  <span>حفظ الرابط دائماً</span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSyncTargets()}
-                disabled={syncingKey === 'targets' || !sourceUrls.targets.trim()}
-                className="bg-[var(--app-primary)] hover:bg-[var(--app-primary-hover)] text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-sm shrink-0 cursor-pointer disabled:opacity-50"
-              >
-                {syncingKey === 'targets' ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>جاري التحديث...</span>
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="w-4 h-4" />
-                    <span>مزامنة سحابية فورية</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {/* Notifications */}
+                {/* Notifications */}
             {sheetSuccess.targets && (
               <div className="p-3 bg-[var(--app-ok-tint)] border border-[var(--app-ok-line)] text-[var(--app-ok-text)] rounded-xl text-xs flex items-center gap-2 font-bold">
                 <CheckCircle2 className="w-4 h-4 text-[var(--app-ok-text)] shrink-0" />
@@ -2204,7 +1980,7 @@ function onEdit(e) {
         </div>
 
         {/* ---------------- CARD 5: Promotional Offers & Discounts (شيت العروض الترويجية والخصومات) ---------------- */}
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-sm space-y-5 hover:border-[var(--app-accent)] transition duration-200">
+        <div className="xl-card xl-card--5 bg-white rounded-[18px] border border-slate-200 border-t-[3px] border-t-rose-600 p-6 sm:p-7 shadow-[0_8px_24px_-18px_rgba(15,23,42,0.25)] space-y-5 transition duration-200">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-start sm:items-center gap-3.5">
               <div className="w-12 h-12 rounded-2xl bg-[var(--app-risk-tint)] text-[var(--app-risk-text)] border border-[var(--app-risk-line)] flex items-center justify-center font-black shrink-0">
@@ -2244,74 +2020,33 @@ function onEdit(e) {
           </div>
 
           {/* URL Input Form */}
-          <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <label htmlFor="offers-sheet-url" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-[var(--app-risk-text)]" />
-                <span>رابط Google Sheet الخاص بجدول العروض والخصومات الترويجية:</span>
-              </label>
-              {sourceUrls.offers && (
-                <a
-                  href={sourceUrls.offers}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-[var(--app-risk-text)] hover:underline flex items-center gap-1 font-bold"
-                >
-                  <span>فتح الشيت في Google Sheets</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              )}
-            </div>
+              <div className="xl-url bg-slate-50/80 rounded-[16px] p-4 border border-slate-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <label htmlFor="offers-sheet-url" className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-rose-600" />
+                    <span>رابط Google Sheet للعروض والخصومات الترويجية</span>
+                  </label>
+                  {sourceUrls.offers && (
+                    <a href={sourceUrls.offers} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 self-start sm:self-auto px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white text-[11px] font-bold text-rose-700 hover:bg-rose-50 transition">
+                      <ExternalLink className="w-3.5 h-3.5" /><span>فتح الشيت</span>
+                    </a>
+                  )}
+                </div>
+                <div className="relative w-full min-w-0">
+                  <Link2 className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input id="offers-sheet-url" type="text" dir="ltr" value={sourceUrls.offers || ''} onChange={(e) => setSourceUrls((prev) => ({ ...prev, offers: e.target.value }))} placeholder="https://docs.google.com/spreadsheets/d/..." className="w-full h-11 pr-10 pl-3 bg-white dark:bg-[#0b1926] border border-slate-300 dark:border-slate-600 rounded-xl text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-200 focus:border-rose-400 font-medium text-left" />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => handleSaveUrl('offers')} className="h-10 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition active:scale-[0.98] shadow-sm bg-slate-900 hover:bg-slate-800 text-white">
+                    {savedUrlNotice === 'offers' ? (<><Check className="w-3.5 h-3.5" /><span>تم حفظ الرابط ✓</span></>) : (<><Check className="w-3.5 h-3.5" /><span>حفظ الرابط</span></>)}
+                  </button>
+                  <button type="button" onClick={() => handleSyncOffers()} disabled={syncingKey === 'offers' || !sourceUrls.offers.trim()} className="h-10 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition active:scale-[0.98] bg-rose-600 hover:bg-rose-700 text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                    {syncingKey === 'offers' ? (<><RefreshCw className="w-4 h-4 animate-spin" /><span>جاري التحديث...</span></>) : (<><RefreshCw className="w-4 h-4" /><span>مزامنة العروض</span></>)}
+                  </button>
+                  {sourceUrls.offers && <span className="text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-1 rounded-lg">الرابط محفوظ ✓</span>}
+                </div>
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <Link2 className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="offers-sheet-url"
-                  type="text"
-                  value={sourceUrls.offers}
-                  onChange={(e) => setSourceUrls((prev) => ({ ...prev, offers: e.target.value }))}
-                  placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
-                  className="w-full h-11 pr-10 pl-3 bg-white dark:bg-[#0b1926] border border-slate-300 dark:border-slate-600 rounded-xl text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--app-accent)] font-medium"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleSaveUrl('offers')}
-                className="bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition shrink-0 cursor-pointer"
-              >
-                {savedUrlNotice === 'offers' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-sky-300" />
-                    <span>تم حفظ الرابط ✓</span>
-                  </>
-                ) : (
-                  <span>حفظ الرابط دائماً</span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSyncOffers()}
-                disabled={syncingKey === 'offers' || !sourceUrls.offers.trim()}
-                className="bg-rose-600 hover:bg-rose-700 text-white font-black px-5 py-3 rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-md shrink-0 cursor-pointer disabled:bg-slate-300 disabled:text-slate-600 dark:disabled:bg-slate-800 dark:disabled:text-slate-400 disabled:cursor-not-allowed"
-              >
-                {syncingKey === 'offers' ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>جاري التحديث...</span>
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="w-4 h-4" />
-                    <span>تطبيق ومزامنة العروض</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {/* Notifications */}
+                {/* Notifications */}
             {sheetSuccess.offers && (
               <div className="p-3 bg-[var(--app-ok-tint)] border border-[var(--app-ok-line)] text-[var(--app-ok-text)] rounded-xl text-xs flex items-center gap-2 font-bold">
                 <CheckCircle2 className="w-4 h-4 text-[var(--app-ok-text)] shrink-0" />

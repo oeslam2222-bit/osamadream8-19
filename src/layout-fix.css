@@ -258,3 +258,66 @@ html, body { overflow-x: clip !important; }
 .modal-full-mobile { max-width: 100vw; }
 .modal-full-mobile > * { min-width: 0; }
 .modal-full-mobile table { max-width: none; }
+
+/* ---- تعيين كلمة المرور في إدارة الفريق: صف واضح بدون تداخل ---- */
+.um-pw-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; width: 100%; }
+.um-pw-field { position: relative; flex: 1 1 220px; min-width: 0; }
+.um-pw-field .um-pw-input {
+  width: 100%; height: 44px; box-sizing: border-box;
+  padding: 0 44px 0 12px; border-radius: 12px;
+  font-family: ui-monospace, Consolas, monospace; font-weight: 700; font-size: 13px;
+  text-align: left; direction: ltr;
+}
+.um-pw-field .um-pw-input::placeholder { direction: rtl; text-align: right; font-family: inherit; font-weight: 500; }
+.um-pw-field .um-pw-eye {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 32px; height: 32px; padding: 0; border: 0 !important; border-radius: 8px;
+  background: transparent !important; box-shadow: none !important; color: var(--app-text-muted, #64748b);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.um-pw-field .um-pw-eye:hover { background: rgba(148,163,184,.18) !important; color: var(--app-text, #0f172a); }
+.um-pw-btn {
+  flex: 0 0 auto; height: 44px; padding: 0 18px; border: 0; border-radius: 12px;
+  background: #2563eb; color: #fff; font-weight: 900; font-size: 12.5px; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+}
+.um-pw-btn:hover { background: #1d4ed8; }
+.um-pw-btn:disabled { opacity: .6; cursor: not-allowed; }
+@media (max-width: 520px) { .um-pw-btn { flex: 1 1 100%; } }
+
+/* ==========================================================================
+   أساسيات ناقصة لأن Tailwind متشغّل من غير preflight
+   --------------------------------------------------------------------------
+   1) box-sizing: كل كلاسات Tailwind (w-full + padding) معمولة على أساس
+      border-box. من غيرها أي حقل أو كارت عرضه 100% وفيه padding بيطلع بره
+      أبوه (زي خانات روابط الشيتات اللي كانت بتخرج بره الكارت).
+      أي عنصر محتاج content-box عنده قاعدة صريحة بتغلب ده.
+   2) .tg-dash كان عليه خلفية فاتحة (#F8FAFC) من app-shell.css حتى في الوضع
+      الداكن، فكان بيبان شريط أبيض بين الكروت.
+   ========================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+html.dark .tg-dash { background: transparent; }
+
+/* 3) الأزرار: من غير preflight المتصفح بيدّي أي زرار ملوش لون خلفية صريح
+      لون رمادي افتراضي (#6b6b6b في الوضع الداكن) وخط النظام بدل Cairo.
+      ده اللي كان مخلّي أزرار الإشعارات («قراءة الكل»، ✓، ✕، صفوف العملاء)
+      شكلها مربعات رمادي. أي زرار عليه كلاس لون (bg-… / border) بيغلب ده. */
+/*    مهم: القاعدة دي جوه @layer base و :where (أولوية صفر)، علشان أي كلاس
+      (Tailwind أو كلاسات التطبيق زي tg-offers-banner) يغلبها. قبل كده كانت
+      [type='button'] بتغلب كلاسات زي بانر العروض وزرار «رفع شيت العروض»
+      وتمسح خلفيتهم، فيطلع كلام أبيض على خلفية بيضا. */
+@layer base {
+  :where(button, [type='button'], [type='reset'], [type='submit']) {
+    background-color: transparent;
+    background-image: none;
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+    border-width: 0;
+    border-style: solid;
+  }
+}
+
+/* المشروع شغال من غير preflight بتاع Tailwind، فالعناوين والفقرات كان ليها مسافات المتصفح الافتراضية
+   (حوالي 16px فوق وتحت) وده كان بيطوّل الكروت. :where = أولوية صفر، فأي كلاس mt-/mb- بيكسبها. */
+:where(p,h1,h2,h3,h4,h5,h6){margin:0}

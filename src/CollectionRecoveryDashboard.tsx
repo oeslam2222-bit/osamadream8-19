@@ -42,6 +42,9 @@ import { getLegalCases, subscribeToLegalCases, referCustomerToLegal } from '../s
 import type { LegalCase } from '../services/legalAffairsService';
 import { LegalTransferModal } from './LegalTransferModal';
 import repAvatarUrl from '../assets/images/rep_avatar_1794555996338.jpg';
+import '../styles/collection-mobile.css';
+import '../styles/collection-osama.css';
+import CustomerWeekForecastCard from './CustomerWeekForecastCard';
 
 const todayKey = (): string => {
   const now = new Date();
@@ -424,19 +427,9 @@ export const CollectionRecoveryDashboard: React.FC = () => {
       ? Math.round(repSummaries.reduce((sum, rep) => sum + rep.rate, 0) / repSummaries.length)
       : 0;
 
+    // «تحصيل اليوم» و«إجمالي المتأخرات» ظاهرين أصلاً في الكروت اللي فوق،
+    // فهنا المؤشرات الإدارية الإضافية بس.
     return [
-      {
-        key: 'today-collections',
-        label: 'تحصيل اليوم',
-        value: formatCurrency(todayCollectionValue),
-        hint: 'المحصل من كل المناديب اليوم',
-      },
-      {
-        key: 'overdue-balance',
-        label: 'إجمالي المتأخرات',
-        value: formatCurrency(totalDebt),
-        hint: 'العملاء المتأخرين فقط',
-      },
       {
         key: 'rep-rate',
         label: 'متوسط نسبة التحصيل',
@@ -450,7 +443,7 @@ export const CollectionRecoveryDashboard: React.FC = () => {
         hint: 'لديهم مبيعات أو تحصيلات',
       },
     ];
-  }, [repSummaries, totalDebt, todayCollectionValue]);
+  }, [repSummaries]);
 
   const dailyCollectionRows = useMemo(() => {
     const today = todayKey();
@@ -663,39 +656,20 @@ export const CollectionRecoveryDashboard: React.FC = () => {
 
   return (
     <div className="tg-dash cr-page space-y-4" dir="rtl">
-      {/* الهيدر — مطابق لهوية التطبيق */}
-      <section className="ds-pagehead">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div>
-            <div className="text-[11px] font-bold text-[#a9c8e4] mb-1 tracking-wider uppercase">
-              رئيسية <span className="mx-1 text-[#7fc0ff]">›</span> التحصيل والمتابعة
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="w-10 h-10 rounded-xl bg-white/10 text-white flex items-center justify-center shrink-0 shadow-xs border border-white/20">
-                <Coins className="w-5 h-5" />
-              </div>
-              <div>
-                <h1 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">تحصيل العملاء المتأخرين</h1>
-                <p className="text-xs text-[#c3d9ec] mt-0.5">متابعة المتأخرات وتسجيل التحصيل كزيارة واحدة — مع رؤية أداء المناديب اليوم.</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-sm shrink-0">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400/20 text-amber-200">
-              <Flame className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-[10px] font-bold text-[#c3d9ec]">الأعلى تحصيلاً اليوم</div>
-              <div className="text-sm font-black text-white">{topRep ? topRep.repName : 'لا يوجد تحصيل بعد'}</div>
-              {topRep && <div className="text-[10px] text-emerald-100/90">محصّل {formatCurrency(topRep.collections)} — أحسنت</div>}
-            </div>
-          </div>
+      {/* العنوان الرئيسي موجود في «مركز التحصيل» فوق — هنا شريط صغير للأعلى تحصيلاً بس */}
+      <section className="cr-toprep flex items-center gap-3 rounded-2xl border border-amber-400/25 bg-gradient-to-l from-amber-500/10 to-transparent px-3 py-2.5">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/20 text-amber-500 shrink-0">
+          <Flame className="h-4 w-4" />
         </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[10.5px] font-bold text-[var(--tg-muted,#94a3b8)]">الأعلى تحصيلاً اليوم</div>
+          <div className="text-[13px] font-black text-[var(--app-text)] truncate">{topRep ? topRep.repName : 'لا يوجد تحصيل بعد'}</div>
+        </div>
+        {topRep && <div className="text-[12px] font-black text-emerald-500 tabular-nums shrink-0">{formatCurrency(topRep.collections)}</div>}
       </section>
 
       {/* مؤشرات رئيسية — هوية tg-kpi */}
-      <div className="grid gap-4 rounded-2xl p-4 md:p-6 grid-cols-2 keep-grid sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-4">
+      <div className="grid gap-3 rounded-2xl grid-cols-2 keep-grid sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-4">
         <div className="tg-kpi tg-kpi--red">
           <div className="tg-kpi__top">
             <span className="tg-kpi__icon"><Wallet size={20} /></span>
@@ -734,9 +708,9 @@ export const CollectionRecoveryDashboard: React.FC = () => {
       </div>
 
       {/* مؤشرات إدارية */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 grid-cols-2">
         {managerKpis.map((item) => (
-          <div key={item.key} className="tg-card !flex-row !items-center !justify-between !gap-3 !p-3.5">
+          <div key={item.key} className={`tg-card !flex-row !items-center !justify-between !gap-3 !p-3.5 mk mk--${item.key}`}>
             <div className="min-w-0">
               <div className="text-[11px] font-bold text-[var(--tg-muted)]">{item.label}</div>
               <div className="mt-0.5 text-lg font-black text-[var(--tg-ink)] tabular-nums">{item.value}</div>
@@ -747,7 +721,7 @@ export const CollectionRecoveryDashboard: React.FC = () => {
       </div>
 
       {topRep && (
-        <div className="tg-card !flex-row !items-center !justify-between gap-3 border border-emerald-200 bg-gradient-to-l from-emerald-50 to-white">
+        <div className="tg-card !flex-row !items-center !justify-between gap-3 top-rep-card">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src={repAvatarUrl}
@@ -838,7 +812,7 @@ export const CollectionRecoveryDashboard: React.FC = () => {
             {/* أعلى 10 عملاء عليهم مستحقات - بروفايل سريع */}
             {!search && overdueCustomers.length > 0 && (
               <div className="rounded-2xl border border-amber-200 bg-gradient-to-l from-amber-50/70 to-white p-3.5 sm:p-4">
-                <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="cr-tophead flex items-center justify-between gap-2 mb-3">
                   <div className="flex items-center gap-2">
                     <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 text-amber-700"><Star className="h-4 w-4" /></span>
                     <div>
@@ -848,7 +822,7 @@ export const CollectionRecoveryDashboard: React.FC = () => {
                   </div>
                   <span className="text-[10px] font-black text-amber-800 bg-amber-100 border border-amber-200 px-2 py-1 rounded-full">أولوية التحصيل</span>
                 </div>
-                <div className="coll-top grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <div className="cr-top">
                   {topOverdueCustomers.map((customer, idx) => {
                     const debt = getCustomerDebt(customer);
                     return (
@@ -856,7 +830,7 @@ export const CollectionRecoveryDashboard: React.FC = () => {
                         key={customer.id}
                         type="button"
                         onClick={() => setSearch(customer.name)}
-                        className="text-right rounded-xl border border-slate-200 bg-white p-3 transition group hover:border-amber-300 hover:shadow-sm"
+                        className="cr-top__item text-right rounded-xl border border-slate-200 bg-white p-3 transition group hover:border-amber-300 hover:shadow-sm"
                       >
                         <div className="flex items-center gap-2 mb-2">
                           <img
@@ -902,11 +876,12 @@ export const CollectionRecoveryDashboard: React.FC = () => {
                   returnsByCustomerKey.get(customer.id) ||
                   (customer.code ? returnsByCustomerKey.get(customer.code) : undefined) ||
                   { count: 0, value: 0, pending: 0 };
+                // التحصيل في الشيت بالسالب — من غير abs كان بيطلع «0 ج.م»
                 const totalCollectedCustomer = Math.max(
-                  Number(customer.collections2026 || 0),
-                  Number(customer.totalMonthlyCollections || 0),
-                  Number(customer.totalOverallCollections || 0),
-                  Number(customer.lastCollectionAmount || 0)
+                  Math.abs(Number(customer.collections2026 || 0)),
+                  Math.abs(Number(customer.totalMonthlyCollections || 0)),
+                  Math.abs(Number(customer.totalOverallCollections || 0)),
+                  Math.abs(Number(customer.lastCollectionAmount || 0))
                 );
 
                 const sectorTone = (customer.sector === 'electrical' || (!customer.sector && activeSector === 'electrical')) ? 'electrical' : 'home';
@@ -952,7 +927,6 @@ export const CollectionRecoveryDashboard: React.FC = () => {
                           className="kpi-card--compact"
                           label="المديونية المستحقة"
                           value={<span className="tg-num">{formatCurrency(debt)}</span>}
-                          unit="ج.م"
                           meta={`الحد: ${customer.creditLimit ? formatCurrency(customer.creditLimit) : 'غير محدد'}`}
                           icon={<CreditCard />}
                         />
@@ -961,7 +935,6 @@ export const CollectionRecoveryDashboard: React.FC = () => {
                           className="kpi-card--compact"
                           label="التحصيل المسجل"
                           value={<span className="tg-num">{formatCurrency(totalCollectedCustomer)}</span>}
-                          unit="ج.م"
                           meta={
                             customer.lastCollectionDate
                               ? `آخر تحصيل: ${customer.lastCollectionDate}`
@@ -978,7 +951,7 @@ export const CollectionRecoveryDashboard: React.FC = () => {
                               {returnStats.value > 0 ? formatCurrency(returnStats.value) : returnStats.count}
                             </span>
                           }
-                          unit={returnStats.value > 0 ? 'ج.م' : 'إذن'}
+                          unit={returnStats.value > 0 ? undefined : 'إذن'}
                           meta={
                             returnStats.count > 0
                               ? `${returnStats.count} إذن${returnStats.pending > 0 ? ` · ${returnStats.pending} معلق` : ''}`
@@ -1221,7 +1194,7 @@ export const CollectionRecoveryDashboard: React.FC = () => {
 
       {/* تأكيد التحصيل */}
       {confirmCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-sm p-4" onClick={() => setConfirmCustomer(null)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onClick={() => setConfirmCustomer(null)}>
           <div className="w-full max-w-md rounded-[24px] border border-slate-200 bg-white p-5 shadow-2xl space-y-3.5 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-lg font-black text-[#0b2337]">
@@ -1250,6 +1223,8 @@ export const CollectionRecoveryDashboard: React.FC = () => {
               <div className="mt-3 flex items-center justify-between text-slate-700 font-bold"><span>المبلغ المستحق</span><span className="font-black text-rose-700 tabular-nums">{formatCurrency(getCustomerDebt(confirmCustomer))}</span></div>
               <div className="mt-1.5 flex items-center justify-between text-slate-700 font-bold"><span>سيتم تسجيل</span><span className="font-black text-emerald-700 text-base tabular-nums">{formatCurrency(Number(amountByCustomer[confirmCustomer.id] ?? 0))}</span></div>
             </div>
+
+            <CustomerWeekForecastCard customer={confirmCustomer} />
 
             {/* التحقق الحي من موقع التحصيل */}
             {(() => {
