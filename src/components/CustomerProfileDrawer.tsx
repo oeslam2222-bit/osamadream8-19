@@ -208,6 +208,7 @@ export const CustomerProfileDrawer: React.FC<CustomerProfileDrawerProps> = ({
   const [isCapturingStorePhoto, setIsCapturingStorePhoto] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [tab, setTab] = useState<TabKey>('overview');
+  const [showAllVisits, setShowAllVisits] = useState(false);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
@@ -1120,7 +1121,7 @@ export const CustomerProfileDrawer: React.FC<CustomerProfileDrawerProps> = ({
             <div className="space-y-3">
               <div className="tg-cp__section-title">
                 <CalendarCheck size={15} className="text-emerald-600" />
-                سجل الزيارات الميدانية ({visits.length})
+                آخر الزيارات الميدانية ({Math.min(visits.length, 2)} من {visits.length})
               </div>
 
               {visits.length === 0 ? (
@@ -1132,7 +1133,7 @@ export const CustomerProfileDrawer: React.FC<CustomerProfileDrawerProps> = ({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {visits.map((v: any, idx: number) => (
+                  {(showAllVisits ? visits : visits.slice(0, 2)).map((v: any, idx: number) => (
                     <div key={v.id || idx} className="tg-card p-3 flex items-center justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 mb-0.5 flex-wrap">
@@ -1159,6 +1160,15 @@ export const CustomerProfileDrawer: React.FC<CustomerProfileDrawerProps> = ({
                       )}
                     </div>
                   ))}
+                  {visits.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllVisits((v) => !v)}
+                      className="cp-more-visits"
+                    >
+                      {showAllVisits ? 'عرض آخر زيارتين فقط' : `عرض كل الزيارات (${visits.length})`}
+                    </button>
+                  )}
                 </div>
               )}
             </div>

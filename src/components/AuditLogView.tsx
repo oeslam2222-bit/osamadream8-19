@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
@@ -41,6 +41,10 @@ export const AuditLogView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [badgeFilter, setBadgeFilter] = useState<string>('all');
   const [confirmClear, setConfirmClear] = useState(false);
+  // عرض 50 حركة في المرة بدل الـ 1200 مرة واحدة (أخف على الموبايل)
+  const LOGS_PAGE = 50;
+  const [visibleLogs, setVisibleLogs] = useState(LOGS_PAGE);
+  useEffect(() => { setVisibleLogs(LOGS_PAGE); }, [search, badgeFilter]);
 
   const canClear = currentUser?.role === 'admin' || currentUser?.role === 'developer';
 
@@ -138,23 +142,23 @@ export const AuditLogView: React.FC = () => {
       </section>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-2xl bg-[var(--app-card)] border border-[var(--app-border)] p-3.5 shadow-xs">
+        <div className="osk osk--sales rounded-2xl p-3.5">
           <div className="text-[11px] font-bold text-[var(--app-text-muted)]">إجمالي الحركات</div>
           <div className="text-xl font-black text-[var(--app-text)] mt-1 font-mono">{counts.total}</div>
         </div>
-        <div className="rounded-2xl bg-[var(--app-card)] border border-emerald-200 p-3.5 shadow-xs">
+        <div className="osk osk--collection rounded-2xl p-3.5">
           <div className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
             <CheckCircle2 className="w-3.5 h-3.5" /> عمليات ناجحة
           </div>
           <div className="text-xl font-black text-emerald-700 mt-1 font-mono">{counts.success}</div>
         </div>
-        <div className="rounded-2xl bg-[var(--app-card)] border border-amber-200 p-3.5 shadow-xs">
+        <div className="osk osk--warn rounded-2xl p-3.5">
           <div className="text-[11px] font-bold text-amber-700 flex items-center gap-1">
             <AlertTriangle className="w-3.5 h-3.5" /> تنبيهات
           </div>
           <div className="text-xl font-black text-amber-700 mt-1 font-mono">{counts.warning}</div>
         </div>
-        <div className="rounded-2xl bg-[var(--app-card)] border border-rose-200 p-3.5 shadow-xs">
+        <div className="osk osk--debt rounded-2xl p-3.5">
           <div className="text-[11px] font-bold text-rose-700 flex items-center gap-1">
             <ShieldAlert className="w-3.5 h-3.5" /> عمليات حرجة / رفض
           </div>
@@ -213,7 +217,7 @@ export const AuditLogView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--app-border)] text-xs">
-                {filteredLogs.map((log) => {
+                {filteredLogs.slice(0, visibleLogs).map((log) => {
                   const badge = BADGE_META[log.badgeType || 'neutral'] || BADGE_META.neutral;
                   return (
                     <tr key={log.id} className="hover:bg-[var(--app-card-hover)] transition-colors">
@@ -247,6 +251,20 @@ export const AuditLogView: React.FC = () => {
                 })}
               </tbody>
             </table>
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 border-t border-[var(--app-border)]">
+              <span className="text-xs font-bold text-[var(--app-text-muted)]">
+                عرض {Math.min(visibleLogs, filteredLogs.length).toLocaleString('ar-EG')} من {filteredLogs.length.toLocaleString('ar-EG')} حركة
+              </span>
+              {visibleLogs < filteredLogs.length && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleLogs((c) => c + LOGS_PAGE)}
+                  className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-black bg-blue-600 text-white cursor-pointer"
+                >
+                  عرض المزيد ({(filteredLogs.length - visibleLogs).toLocaleString('ar-EG')} متبقي)
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

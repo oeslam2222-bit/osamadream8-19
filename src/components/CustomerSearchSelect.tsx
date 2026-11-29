@@ -128,7 +128,7 @@ export const CustomerSearchSelect: React.FC<CustomerSearchSelectProps> = ({
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-black text-slate-700">{label}{required ? ' *' : ''}</span>
           {selected && onClear && !disabled && (
-            <button type="button" onClick={onClear} className="text-[11px] font-extrabold text-amber-700 hover:underline inline-flex items-center gap-1"><X size={12}/> تغيير</button>
+            <button type="button" onClick={onClear} className="csel-clear text-[11px] font-extrabold inline-flex items-center gap-1"><X size={12}/> تغيير</button>
           )}
         </div>
       )}

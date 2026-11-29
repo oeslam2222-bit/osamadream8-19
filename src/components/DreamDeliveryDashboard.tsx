@@ -14,6 +14,8 @@ import { applyCustomerSectorHeuristic, isElectricalLabel } from '../services/sec
 import { isBranchMatch, normalizeArabicText } from '../services/arabicMatchingService';
 import { KpiCard } from './ui/KpiCard';
 import type { Customer, CustomerVisit, Invoice } from '../types';
+import '../styles/sector-seg.css';
+import '../styles/home-hero-sectors.css';
 
 interface DreamDeliveryDashboardProps {
   onNavigate?: (tab: string) => void;
@@ -344,8 +346,9 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
       if (currentUser?.sector === 'electrical') return [electricalStats];
       if (currentUser?.sector === 'home') return [homeStats];
     }
-    return [homeStats, electricalStats];
-  }, [isAdminOrDev, currentUser?.sector, homeStats, electricalStats]);
+    // القطاع المحمّل الأول، والتاني تحته
+    return activeSectorFilter === 'electrical' ? [electricalStats, homeStats] : [homeStats, electricalStats];
+  }, [isAdminOrDev, currentUser?.sector, homeStats, electricalStats, activeSectorFilter]);
 
   const promoSummary = useMemo(() => {
     const scoped = filterPromotionsForUser(promotions, currentUser, products);
@@ -473,7 +476,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
           {visibleSectorCards.map((sec) => (
             <div
               key={`mob-day-${sec.sector}`}
-              className="flex items-center justify-between gap-2 rounded-xl bg-white/10 px-3 py-2 backdrop-blur-xs"
+              className="flex items-center justify-between gap-2 rounded-xl bg-white/10 px-3 py-2"
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold opacity-90">
@@ -485,7 +488,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                 </div>
               </div>
               <div className="text-left shrink-0">
-                <div className="text-[11px] font-black tg-num">تحقيق {sec.salesPercent}%</div>
+                <div className="text-[11px] font-black tg-num">تحقيق{' '}<bdi dir="ltr">{sec.salesPercent}%</bdi></div>
                 <div className="text-[10px] opacity-85 tg-num">تحصيل اليوم: {fmt(sec.totalCollectedToday)} ج.م</div>
               </div>
             </div>
@@ -513,7 +516,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/15 border border-white/25 px-2 py-0.5 font-black text-white ml-1.5">
                     📅 بيانات شهر {MONTHS_AR[latestPeriod.month - 1]} {latestPeriod.year} (الشهر الحالي)
                   </span>
-                  جميع الأرقام أدناه خاصة بهذا الشهر — عرض مستقل لكل قطاع (منزلي وكهرباء) بدون دمج.
+                  {visibleSectorCards.length > 1 ? 'جميع الأرقام أدناه خاصة بهذا الشهر — عرض مستقل لكل قطاع (منزلي وكهرباء) بدون دمج.' : `جميع الأرقام أدناه خاصة بهذا الشهر — بيانات ${visibleSectorCards[0]?.title || 'قطاعك'} فقط.`}
                 </p>
               </div>
             </div>
@@ -533,38 +536,32 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
             </div>
           </div>
 
-          <div className="tg-hero__stats">
-            {visibleSectorCards.map((sec) => (
-              <div key={`hero-${sec.sector}`} className="tg-mini min-w-0 overflow-hidden">
-                <div className="tg-mini__label flex items-center gap-1.5">
-                  {sec.sector === 'home' ? (
-                    <Home size={13} className="text-sky-300 shrink-0" />
-                  ) : (
-                    <Zap size={13} className="text-amber-300 shrink-0" />
-                  )}
-                  <span>{sec.title}</span>
+          <div className={`hs-wrap ${visibleSectorCards.length === 1 ? 'hs-wrap--one' : ''}`}>
+            {visibleSectorCards.map((sec) => {
+              const isHome = sec.sector === 'home';
+              return (
+                <div key={`hero-${sec.sector}`} className={`hs-card ${isHome ? 'hs-card--home' : 'hs-card--elec'}`}>
+                  <div className="hs-card__top">
+                    <span className="hs-card__ico">{isHome ? <Home size={16} /> : <Zap size={16} />}</span>
+                    <span className="hs-card__name">{sec.title}</span>
+                  </div>
+                  <div className="hs-row">
+                    <span className="hs-row__l">المبيعات</span>
+                    <span className="hs-row__v tg-num">{sec.salesPercent}%</span>
+                  </div>
+                  <div className="hs-bar"><div className="hs-bar__fill" style={{ width: `${Math.min(100, Math.max(0, sec.salesPercent))}%` }} /></div>
+                  <div className="hs-row">
+                    <span className="hs-row__l">التحصيل</span>
+                    <span className="hs-row__v tg-num">{sec.collectionPercent}%</span>
+                  </div>
+                  <div className="hs-bar"><div className="hs-bar__fill hs-bar__fill--b" style={{ width: `${Math.min(100, Math.max(0, sec.collectionPercent))}%` }} /></div>
+                  <div className="hs-rem">
+                    <span>متبقي مبيعات</span>
+                    <strong className="tg-num">{fmt(sec.salesRemaining)}</strong>
+                  </div>
                 </div>
-                <div className="tg-mini__value flex items-baseline justify-between gap-2">
-                  <span className="tg-num">{sec.salesPercent}%</span>
-                  <span className="tg-mini__unit">مبيعات</span>
-                </div>
-                <div className="tg-mini__bar">
-                  <div
-                    className={`tg-mini__fill ${sec.sector === 'electrical' ? 'tg-mini__fill--amber' : ''}`}
-                    style={{ width: `${Math.min(100, Math.max(0, sec.salesPercent))}%` }}
-                  />
-                </div>
-                <div className="tg-mini__meta flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                    تحصيل: <strong className="tg-num font-black text-white">{sec.collectionPercent}%</strong>
-                  </span>
-                  <span className="inline-flex items-center gap-1 min-w-0 max-w-full">
-                    <span className="shrink-0">متبقي:</span>
-                    <strong className="tg-num font-black text-white tabular-nums break-words [overflow-wrap:anywhere]">{fmt(sec.salesRemaining)}</strong>
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>
@@ -573,6 +570,12 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
       <section className={`kpi-sectors ${visibleSectorCards.length > 1 ? 'kpi-sectors--2' : ''}`}>
         {visibleSectorCards.map((sec) => {
           const isHome = sec.sector === 'home';
+          /**
+           * التطبيق بيحمّل قطاع واحد بس في المرة (العملاء والمديونيات والتارجت).
+           * كارت القطاع التاني كان بيعرض «0 عميل» ومديونية صفر، فيبان إن البيانات
+           * ضاعت. دلوقتي بيقول صراحةً إنه مش محمّل، وفيه زرار يحوّل عليه.
+           */
+          const isLoaded = !canManageSectorGate || sec.sector === activeSectorFilter;
           const accentBorder = isHome
             ? 'border-blue-200/80 dark:border-blue-800/60'
             : 'border-amber-200/80 dark:border-amber-800/60';
@@ -601,7 +604,13 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                       {sec.title}
                     </h3>
                     <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tg-num">
-                      {fmt(sec.customersCount)} عميل • {fmt(sec.periodInvoicesCount)} أمر بيع في {MONTHS_AR[latestPeriod.month - 1]}
+                      {isLoaded ? (
+                        <>
+                          <bdi>{fmt(sec.customersCount)}</bdi> عميل • <bdi>{fmt(sec.periodInvoicesCount)}</bdi> أمر بيع في {MONTHS_AR[latestPeriod.month - 1]}
+                        </>
+                      ) : (
+                        'البيانات مش محمّلة دلوقتي'
+                      )}
                     </span>
                   </div>
                 </div>
@@ -610,7 +619,24 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                 </span>
               </div>
 
+              {!isLoaded && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-dashed border-slate-300 dark:border-[#1E314E] bg-slate-50 dark:bg-white/5 p-3.5">
+                  <p className="text-xs font-bold text-slate-600 dark:text-slate-300 leading-relaxed">
+                    التطبيق بيحمّل قطاع واحد بس في المرة عشان السرعة. أرقام {sec.title} هتظهر لما تحوّل عليه.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSectorFilter(sec.sector)}
+                    className="shrink-0 inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl text-xs font-black text-white bg-[var(--app-primary,#2563eb)] hover:opacity-90 transition cursor-pointer"
+                  >
+                    {isHome ? <Home size={14} /> : <Zap size={14} />}
+                    <span>اعرض {sec.title}</span>
+                  </button>
+                </div>
+              )}
+
               {/* 4 KPI cards per sector — الشكل الموحّد .kpi-card */}
+              {isLoaded && (
               <div className="kpi-cards">
                 <KpiCard
                   tone="sales"
@@ -662,6 +688,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                   badge="مستحق التحصيل"
                 />
               </div>
+              )}
             </div>
           );
         })}
@@ -853,26 +880,20 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="tg-card__title">أحدث الأنشطة</span>
                 {canManageSectorGate && (
-                  <div className="inline-flex items-center rounded-lg bg-slate-100 dark:bg-[#132542] p-0.5 gap-0.5 text-[11px] font-black">
+                  <div className="tg-seg" role="group" aria-label="القطاع">
                     <button
                       type="button"
                       onClick={() => setActiveSectorFilter('home')}
-                      className={`px-2 py-0.5 rounded-md cursor-pointer transition ${
-                        activeSectorFilter === 'home'
-                          ? 'bg-[#102b4e] text-white'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
+                      aria-pressed={activeSectorFilter === 'home'}
+                      className={`tg-seg__btn tg-seg__btn--home${activeSectorFilter === 'home' ? ' is-on' : ''}`}
                     >
                       🏠 منزلي
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveSectorFilter('electrical')}
-                      className={`px-2 py-0.5 rounded-md cursor-pointer transition ${
-                        activeSectorFilter === 'electrical'
-                          ? 'bg-amber-600 text-white'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
+                      aria-pressed={activeSectorFilter === 'electrical'}
+                      className={`tg-seg__btn tg-seg__btn--elec${activeSectorFilter === 'electrical' ? ' is-on' : ''}`}
                     >
                       ⚡ كهرباء
                     </button>

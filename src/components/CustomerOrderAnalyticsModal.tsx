@@ -298,7 +298,7 @@ export const CustomerOrderAnalyticsModal: React.FC<CustomerOrderAnalyticsModalPr
                   <tbody className="divide-y divide-slate-100">
                     {sortedItemAnalytics.map((analysis, idx) => (
                       <tr key={analysis.code || idx} className="hover:bg-slate-50/80 transition">
-                        <td className="p-3 text-center font-bold text-slate-400">{idx + 1}</td>
+                        <td className="p-3 text-center"><span className={`rk ${idx === 0 ? 'rk--1' : idx < 3 ? 'rk--top' : ''}`}>{idx + 1}</span></td>
                         <td className="p-3">
                           <strong className="text-slate-900 block font-black text-xs">{analysis.name}</strong>
                           <span className="text-[10px] font-mono text-slate-500">كود: {analysis.code}</span>

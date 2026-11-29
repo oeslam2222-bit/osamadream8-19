@@ -13,14 +13,13 @@ import { formatCompactCurrency, formatCurrency } from '../services/invoiceServic
 import { isArabicNameMatch, isBranchMatch, normalizeArabicText } from '../services/arabicMatchingService';
 import { Customer, CustomerVisit, Invoice, TargetRecord } from '../types';
 import { IconBadge } from './ui/IconBadge';
-const DEFAULT_EXECUTIVE_AVATAR = repAvatarUrl;
+const DEFAULT_EXECUTIVE_AVATAR = '/assets/rep-avatar-v2.jpg';
 import { LiveClock } from './LiveClock';
 import { KPICard } from './KPICard';
 import { MiniGauge } from './ui/PerformanceGauge';
 import { TargetGaugeSummary } from './home/TargetGaugeSummary';
 import { useSnapshotCache } from '../hooks/useSnapshotCache';
 import { formatSnapshotTime } from '../services/dashboardSnapshot';
-import repAvatarUrl from '../assets/images/rep_avatar_1794555996338.jpg';
 
 interface DashboardHomeProps {
   onNavigateToTab: (tab: string) => void;
@@ -68,6 +67,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
   const isRep = currentUser?.role === 'sales_rep';
   const isSupervisor = currentUser?.role === 'supervisor';
   const isAdminOrDev = currentUser?.role === 'admin' || currentUser?.role === 'developer';
+  const canOpenExcel = currentUser?.role === 'developer' || currentUser?.role === 'technical_support';
 
   // Avatar upload disabled: official avatar is fixed for all users.
   const [selectedTargetMonth, setSelectedTargetMonth] = useState<number>(11); // 11: نوفمبر, 10: أكتوبر
@@ -126,7 +126,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
   // All Collections Calculation
   const allCollectionsTotal = useMemo(() => {
     const fromVisits = visits.reduce((sum, v) => sum + (Number(v.collectedAmount) || 0), 0);
-    const fromCust = visibleCustomers.reduce((sum, c) => sum + (Number(c.collections2026) || 0), 0);
+    const fromCust = Math.abs(visibleCustomers.reduce((sum, c) => sum + (Number(c.collections2026) || 0), 0));
     return Math.max(fromVisits, fromCust);
   }, [visits, visibleCustomers]);
 
@@ -471,7 +471,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
           </div>
 
           <div className="text-[11px] text-slate-500 dark:text-slate-400 font-bold flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
             <span>مزامنة مباشرة مع Google Sheets & Excel التارجت</span>
           </div>
         </div>
@@ -489,8 +489,8 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
       className={`group relative w-full overflow-hidden rounded-3xl text-start bg-gradient-to-l from-amber-50 via-orange-50 to-rose-50 dark:from-[#2A1806] dark:via-[#3D2408] dark:to-[#2B1408] border border-amber-200 dark:border-amber-500/30 shadow-[0_4px_16px_rgba(245,158,11,0.12)] dark:shadow-[0_4px_20px_rgba(245,158,11,0.15)] hover:border-amber-400 dark:hover:border-amber-400/60 active:scale-[0.98] transition-all cursor-pointer ${isMobileView ? 'p-3.5' : 'p-4 sm:p-5'}`}
     >
       {/* زخارف ضبابية دافئة */}
-      <div className="absolute top-0 left-0 w-24 h-24 bg-amber-400/20 dark:bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
-      <div className="absolute bottom-0 right-0 w-24 h-24 bg-rose-400/20 dark:bg-rose-500/10 rounded-full blur-2xl pointer-events-none" />
+      <div className="absolute top-0 left-0 w-24 h-24 bg-amber-400/20 dark:bg-amber-500/10 rounded-full hidden pointer-events-none" />
+      <div className="absolute bottom-0 right-0 w-24 h-24 bg-rose-400/20 dark:bg-rose-500/10 rounded-full hidden pointer-events-none" />
 
       <div className={`relative z-10 flex items-center gap-3 ${isMobileView ? '' : 'sm:gap-4'}`}>
         {/* أيقونة نار ترويجية */}
@@ -505,7 +505,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
               عروض وتخفيضات دريم
             </h3>
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-red-500 text-white shadow-sm">
-              <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+              <span className="w-1.5 h-1.5 rounded-full bg-white" />
               <span>جديد</span>
             </span>
           </div>
@@ -539,12 +539,12 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
     { id: 'collection', label: 'التحصيلات', hint: 'متابعة سداد المديونيات والشيكات', icon: Wallet, variant: 'success', target: 'invoices' },
     { id: 'returns', label: 'المرتجعات', hint: 'تسجيل بضاعة ومتابعتها بصور الأصناف', icon: RotateCcw, variant: 'danger', target: 'returns' },
     {
-      id: isAdminOrDev ? 'excel' : 'targets',
-      label: isAdminOrDev ? 'الإكسل والمزامنة' : 'التارجت والمستهدف',
-      hint: isAdminOrDev ? 'تحديث الشيتات السحابية' : 'متابعة نسبة التحقيق الشهرية',
-      icon: isAdminOrDev ? FileSpreadsheet : Sparkles,
+      id: canOpenExcel ? 'excel' : 'targets',
+      label: canOpenExcel ? 'الإكسل والمزامنة' : 'التارجت والمستهدف',
+      hint: canOpenExcel ? 'تحديث الشيتات السحابية' : 'متابعة نسبة التحقيق الشهرية',
+      icon: canOpenExcel ? FileSpreadsheet : Sparkles,
       variant: 'warning',
-      target: isAdminOrDev ? 'excel' : 'targets',
+      target: canOpenExcel ? 'excel' : 'targets',
     },
     { id: 'offers', label: 'العروض والخصومات', hint: 'أحدث البوانص والأسعار الترويجية 🔥', icon: Flame, variant: 'warning', target: 'offers' },
   ];
@@ -586,8 +586,8 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
 
       {/* ============================== Greeting ============================== */}
       <div className="relative overflow-hidden rounded-3xl p-4 sm:p-5 bg-white dark:bg-[#111C2E] border border-slate-200 dark:border-[#26364D] shadow-xs">
-        <div className="pointer-events-none absolute -top-12 -left-10 w-40 h-40 rounded-full bg-[#2563EB]/8 dark:bg-[#2563EB]/15 blur-2xl" />
-        <div className="pointer-events-none absolute -bottom-14 -right-8 w-40 h-40 rounded-full bg-[#F59E0B]/8 dark:bg-[#F59E0B]/10 blur-2xl" />
+        <div className="pointer-events-none absolute -top-12 -left-10 w-40 h-40 rounded-full bg-[#2563EB]/8 dark:bg-[#2563EB]/15 hidden" />
+        <div className="pointer-events-none absolute -bottom-14 -right-8 w-40 h-40 rounded-full bg-[#F59E0B]/8 dark:bg-[#F59E0B]/10 hidden" />
 
         <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3 min-w-0">
@@ -854,7 +854,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
             <div className="flex items-center justify-between mb-4">
               <span className="text-xs font-black text-[var(--app-warning-text)] tracking-wider">مندوب دريم • TANTAWY</span>
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black bg-[var(--app-success-tint)] text-[var(--app-success-text)] border border-[var(--app-success-border)] shadow-xs">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
+                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                 <span>الحالة : نشط الآن</span>
               </span>
             </div>

@@ -100,6 +100,19 @@ import {
 import { formatCurrency } from '../services/invoiceService';
 import { isArabicNameMatch } from '../services/arabicMatchingService';
 import { DebouncedSearchInput } from './DebouncedSearchInput';
+import {
+  STATUS_DEFS,
+  FAMILY_ORDER,
+  FAMILY_LABEL,
+  familyColor,
+  statusDefOf,
+  canPickStatus,
+  asCommentKind,
+  statusGradient,
+  type StatusFamily,
+} from '../services/customerStatus';
+import '../styles/forecast-board.css';
+import '../styles/collection-forecast-mobile.css';
 
 const STATUS_STYLE: Record<string, string> = {
   draft: 'bg-slate-100 text-slate-600 border-slate-300',
@@ -160,6 +173,22 @@ function forecastSlotLabel(weekIndex: number, weeks: ForecastWeek[]): string {
   return found ? weekLabel(found) : `الأسبوع ${weekIndex}`;
 }
 
+/** علامة تحقق المتوقع: صح لما المحصّل يوصل للمتوقع، ونسبة لو جزئي. */
+function AchievedMark({ expected, collected }: { expected: number; collected: number }) {
+  if (!(expected > 0)) return null;
+  if (collected >= expected) {
+    return (
+      <span className="fb-done" title={`المحصّل ${formatCurrency(collected)}`}>
+        <CheckCircle2 className="w-3 h-3" /> تم التحصيل
+      </span>
+    );
+  }
+  if (collected > 0) {
+    return <span className="fb-part" title={`المحصّل ${formatCurrency(collected)}`}>محصّل {Math.round((collected / expected) * 100)}%</span>;
+  }
+  return null;
+}
+
 export default function CollectionForecastView() {
   const {
     currentUser,
@@ -201,6 +230,9 @@ export default function CollectionForecastView() {
   const [approvalSlot, setApprovalSlot] = useState<string>('ALL');
   const [isApprovingScope, setIsApprovingScope] = useState(false);
   const [weekFilter, setWeekFilter] = useState<string>('ALL');
+  /* شاشة بسيطة: شهري هو الأساس، والأسبوعي اختياري بتابات. */
+  const [viewMode, setViewMode] = useState<'monthly' | 'weekly'>('monthly');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | StatusFamily>('ALL');
   const [showPasteMonthly, setShowPasteMonthly] = useState(false);
   const [pasteMonthlyText, setPasteMonthlyText] = useState('');
   const [pasteMonthlyPreview, setPasteMonthlyPreview] = useState<Array<{
@@ -242,6 +274,8 @@ export default function CollectionForecastView() {
   const [commentTarget, setCommentTarget] = useState<Customer | null>(null);
   const [commentKind, setCommentKind] = useState<CustomerCommentKind>('defaulted');
   const [commentBody, setCommentBody] = useState('');
+  /** موبايل: العملاء اللي فاتحين «باقي الأسابيع» */
+  const [fcOpenIds, setFcOpenIds] = useState<Record<string, boolean>>({});
 
   const isAdmin = canManageForecasts(currentUser);
   const canApprove = canApproveForecasts(currentUser);
@@ -292,6 +326,13 @@ export default function CollectionForecastView() {
     [weeks, weekFilter]
   );
   const currentWeek = weekIndexForDate(plan, new Date().toISOString().slice(0, 10));
+  const tableWeeks = useMemo(() => (viewMode === 'monthly' ? [] : shownWeeks), [viewMode, shownWeeks]);
+  const switchToWeekly = () => {
+    setViewMode('weekly');
+    if (weekFilter === 'ALL' && weeks.length > 0) {
+      setWeekFilter(String(currentWeek && currentWeek > 0 ? currentWeek : weeks[0].index));
+    }
+  };
   const suggestedPasteWeek = weekFilter !== 'ALL'
     ? Number(weekFilter)
     : currentWeek > 0
@@ -418,6 +459,45 @@ export default function CollectionForecastView() {
     return map;
   }, [invoices]);
 
+  /* حالة أمر المرتجع لكل عميل (من إذن المرتجع نفسه):
+     pending = فيه مرتجع لسه ما اتنفذش، executed = المرتجع اتنفذ (استلام بالمخزن أو إغلاق). */
+  const returnFlagByCustomer = useMemo(() => {
+    const EXECUTED = new Set(['تم الاستلام بالمخزن', 'جاري تصفية المرتجع', 'مغلق']);
+    const DEAD = new Set(['مرفوض']);
+    const map = new Map<string, 'pending' | 'executed'>();
+    (visits || []).forEach((v) => {
+      const st = String((v as any).returnStatus || '');
+      if (!(v as any).isReturn && !st) return;
+      if (DEAD.has(st) || (v as any).isArchived) return;
+      const key = v.customerId || v.customerCode || '';
+      if (!key) return;
+      const kind = EXECUTED.has(st) ? 'executed' : 'pending';
+      if (kind === 'pending' || !map.has(key)) map.set(key, kind);
+    });
+    return map;
+  }, [visits]);
+
+  /* المحصّل الفعلي لكل عميل في الشهر وفي كل أسبوع (من سجل الزيارات). */
+  const collectedByCustomer = useMemo(() => {
+    const map = new Map<string, { month: number; weeks: Map<number, number> }>();
+    (visits || []).forEach((v) => {
+      const amount = Number(v.collectedAmount) || 0;
+      if (!amount || (v as any).isArchived || (v as any).isReturn) return;
+      const d = String(v.date || '').slice(0, 10);
+      if (d < plan.monthStart || d > plan.monthEnd) return;
+      const keys = [v.customerId, v.customerCode].filter(Boolean) as string[];
+      if (!keys.length) return;
+      const wk = weekIndexForDate(plan, d);
+      keys.forEach((key) => {
+        const row = map.get(key) || { month: 0, weeks: new Map<number, number>() };
+        row.month += amount;
+        if (wk) row.weeks.set(wk, (row.weeks.get(wk) || 0) + amount);
+        map.set(key, row);
+      });
+    });
+    return map;
+  }, [visits, plan]);
+
   /* ---------- العملاء: عميل واحد لكل (مندوب، عميل) مرتبط بالصلاحية والقطاع ---------- */
   const scopedCustomers = useMemo(() => {
     if (activeSector === 'none') return [];
@@ -485,7 +565,7 @@ export default function CollectionForecastView() {
   }, [scopedCustomers, branchFilter, supervisorForCustomer]);
 
   /* ---------- الفلترة السريعة والخف��فة للعملاء (Instant Filtering) ---------- */
-  const filteredCustomers = useMemo(() => {
+  const baseFilteredCustomers = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
 
     return scopedCustomers.filter((c) => {
@@ -514,6 +594,12 @@ export default function CollectionForecastView() {
     });
   }, [scopedCustomers, deferredSearch, branchFilter, repFilter, supervisorFilter, debtOnly, hasPositiveDebt, supervisorForCustomer]);
 
+  /* فلتر الحالة (مؤكد / محتمل / متعثر ...) فوق باقي الفلاتر. */
+  const filteredCustomers = useMemo(() => {
+    if (statusFilter === 'ALL') return baseFilteredCustomers;
+    return baseFilteredCustomers.filter((c) => statusDefOf(commentByCode.get(c.code || ''))?.family === statusFilter);
+  }, [baseFilteredCustomers, statusFilter, commentByCode]);
+
   // أظهر أصحاب المستحقات الأعلى أولاً، ثم استخدم المديونية لكسر التعادل.
   const sortedCustomers = useMemo(() => {
     return [...filteredCustomers].sort((a, b) => {
@@ -538,7 +624,7 @@ export default function CollectionForecastView() {
   // وإلا المستخدم يبقى واقف على صفحة 5 وفلتره سايبه صفحة فاضية.
   useEffect(() => {
     setPage(1);
-  }, [deferredSearch, branchFilter, repFilter, supervisorFilter, weekFilter, monthKey, pageSize, debtOnly]);
+  }, [deferredSearch, branchFilter, repFilter, supervisorFilter, weekFilter, monthKey, pageSize, debtOnly, statusFilter]);
 
   /* ---------- إجماليات سريعة للبطاقات القيادية ---------- */
   const dashboardScope = useMemo(() => {
@@ -585,6 +671,11 @@ export default function CollectionForecastView() {
     let weeklyFallbackTotal = 0;
     let customersAboveDues = 0;
     let plannedAboveDues = 0;
+    let excludedTotal = 0;
+    let confirmedTotal = 0;
+    let probableTotal = 0;
+    let unclassifiedTotal = 0;
+    let selectedWeekTotal = 0;
 
     dashboardScope.scopedForecasts.forEach((f) => {
       if (isWeekForecast(f)) weeklyTotal += Number(f.collectionForecast) || 0;
@@ -604,6 +695,18 @@ export default function CollectionForecastView() {
         ? Number(monthRec.collectionForecast) || 0
         : forecastTotalsByCustomer.get(c.id) || 0;
       if (!monthRec) weeklyFallbackTotal += planned;
+      /* المتوقع = مؤكد + محتمل + غير المصنّف. باقي الحالات بتتعد بس. */
+      const statusDef = statusDefOf(commentByCode.get(c.code || ''));
+      if (statusDef && !statusDef.includedInForecast) {
+        excludedTotal += planned;
+        return sum;
+      }
+      if (statusDef?.family === 'confirmed') confirmedTotal += planned;
+      else if (statusDef?.family === 'probable') probableTotal += planned;
+      else unclassifiedTotal += planned;
+      if (weekFilter !== 'ALL') {
+        selectedWeekTotal += Number(forecastByCustomerAndWeek.get(`${c.id}::${weekFilter}`)?.collectionForecast) || 0;
+      }
       const dues = resolveCustomerDuesValue(c);
       if (dues > 0 && planned > dues) {
         customersAboveDues += 1;
@@ -624,6 +727,11 @@ export default function CollectionForecastView() {
       customersAboveDues,
       plannedAboveDues,
       plannedTotal,
+      excludedTotal,
+      confirmedTotal,
+      probableTotal,
+      unclassifiedTotal,
+      selectedWeekTotal,
       targetCollection,
       actualCollection,
       coverage,
@@ -632,7 +740,25 @@ export default function CollectionForecastView() {
       repCount: dashboardScope.repCount,
       supervisorCount: dashboardScope.supervisorCount,
     };
-  }, [dashboardScope, filteredCustomers, monthForecastByCustomer, forecastTotalsByCustomer]);
+  }, [dashboardScope, filteredCustomers, monthForecastByCustomer, forecastTotalsByCustomer, commentByCode, weekFilter, forecastByCustomerAndWeek]);
+
+  /* عدد العملاء والمبلغ لكل حالة (من غير فلتر الحالة نفسه، عشان الأرقام تفضل ثابتة). */
+  const statusSummary = useMemo(() => {
+    const acc = new Map<StatusFamily, { count: number; month: number; week: number }>();
+    FAMILY_ORDER.forEach((fam) => acc.set(fam, { count: 0, month: 0, week: 0 }));
+    baseFilteredCustomers.forEach((c) => {
+      const fam = statusDefOf(commentByCode.get(c.code || ''))?.family;
+      if (!fam) return;
+      const row = acc.get(fam)!;
+      row.count += 1;
+      const monthRec = monthForecastByCustomer.get(c.id);
+      row.month += monthRec ? Number(monthRec.collectionForecast) || 0 : forecastTotalsByCustomer.get(c.id) || 0;
+      if (weekFilter !== 'ALL') {
+        row.week += Number(forecastByCustomerAndWeek.get(`${c.id}::${weekFilter}`)?.collectionForecast) || 0;
+      }
+    });
+    return acc;
+  }, [baseFilteredCustomers, commentByCode, monthForecastByCustomer, forecastTotalsByCustomer, forecastByCustomerAndWeek, weekFilter]);
 
   /* ---------- التقدم المالي والتجميع للمشرفين ---------- */
   const progress: ForecastProgressRow[] = useMemo(() => {
@@ -1063,6 +1189,35 @@ export default function CollectionForecastView() {
     setTimeout(() => setSavedFlash(''), 3000);
   };
 
+  /** موبايل: إرسال كل مسودات المندوب (الشهري + كل الأسابيع) للمشرف بضغطة واحدة */
+  const myPendingSendCount = (() => {
+    if (!currentUser || canApprove) return 0;
+    let n = 0;
+    [MONTH_FORECAST_INDEX, ...weeks.map((w) => w.index)].forEach((slot) => {
+      const list = statusesByRepAndPeriod.get(`${currentUser.id}::${slot}`) || [];
+      n += list.filter((st) => st === 'draft' || st === 'change_requested').length;
+    });
+    return n;
+  })();
+  const [isSendingAll, setIsSendingAll] = useState(false);
+  const handleSubmitAllMine = async () => {
+    if (!currentUser || isSendingAll || myPendingSendCount === 0) return;
+    setIsSendingAll(true);
+    let changed = 0;
+    try {
+      for (const slot of [MONTH_FORECAST_INDEX, ...weeks.map((w) => w.index)]) {
+        const list = statusesByRepAndPeriod.get(`${currentUser.id}::${slot}`) || [];
+        if (list.some((st) => st === 'draft' || st === 'change_requested')) {
+          changed += await submitForecastWeek(monthKey, slot, currentUser.id);
+        }
+      }
+      setSavedFlash(changed > 0 ? `تم إرسال ${changed} توقع للمشرف ✅` : 'مفيش توقعات جاهزة للإرسال');
+    } finally {
+      setIsSendingAll(false);
+      setTimeout(() => setSavedFlash(''), 3000);
+    }
+  };
+
   const handleApproveWeek = async (repId: string, weekIndex: number) => {
     const key = `${repId}::${weekIndex}`;
     if (approvingSlot) return;
@@ -1199,7 +1354,7 @@ export default function CollectionForecastView() {
   const openCommentModal = (c: Customer) => {
     setCommentTarget(c);
     const existing = commentByCode.get(c.code || '');
-    setCommentKind(existing?.kind || 'defaulted');
+    setCommentKind(existing?.kind || asCommentKind('confirmed'));
     setCommentBody(existing?.body || '');
   };
 
@@ -1356,7 +1511,10 @@ export default function CollectionForecastView() {
   };
 
   const handleSaveComment = async () => {
-    if (!commentTarget || !commentBody.trim()) return;
+    if (!commentTarget) return;
+    const pickedDef = statusDefOf({ kind: commentKind });
+    const bodyText = commentBody.trim() || (pickedDef ? `${pickedDef.label}${pickedDef.sub ? ' — ' + pickedDef.sub : ''}` : '');
+    if (!bodyText) return;
     await saveCustomerComment({
       id: commentId(commentTarget.code || commentTarget.id),
       customerId: commentTarget.id,
@@ -1365,13 +1523,13 @@ export default function CollectionForecastView() {
       branchName: commentTarget.branchName || '',
       repName: commentTarget.salesRepName || commentTarget.repName || '',
       kind: commentKind,
-      body: commentBody.trim(),
+      body: bodyText,
       authorName: currentUser?.name || '',
       createdAt: new Date().toISOString(),
     });
     setCommentTarget(null);
     setCommentBody('');
-    setSavedFlash('تم حفظ الملاحظة على كود العميل ✅');
+    setSavedFlash('تم حفظ حالة العميل ✅');
     setTimeout(() => setSavedFlash(''), 3000);
   };
 
@@ -1402,7 +1560,7 @@ export default function CollectionForecastView() {
                   <span>جدول التوقع الأسبوعي والشهري</span>
                   <span className="text-[#a9c8e4] font-mono text-sm sm:text-base">({formatMonthLabel(monthKey)})</span>
                 </h1>
-                <p className="text-xs text-[#c3d9ec] mt-0.5 max-w-2xl leading-relaxed">
+                <p className="hidden sm:block text-xs text-[#c3d9ec] mt-0.5 max-w-2xl leading-relaxed">
                   من جدول العملاء: الاسم والكود والمديونية وإجمالي المستحقات، مع التوقع الأسبوعي والتقسيم الشهري المستقل للأدمن.
                 </p>
               </div>
@@ -1458,15 +1616,6 @@ export default function CollectionForecastView() {
               </button>
             )}
 
-            <button
-              type="button"
-              disabled
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-500 text-white text-xs font-black shadow-sm transition cursor-not-allowed"
-              title="تصدير Excel معطل — متاح للفواتير فقط"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              <span>تصدير Excel (مغلق)</span>
-            </button>
 
             {/* One-Click Approve All Button for Supervisor / Admin */}
             {canApprove && (
@@ -1517,92 +1666,6 @@ export default function CollectionForecastView() {
           })}
         </div>
         )}
-      </section>
-
-      {/* Role Approval Matrix & Status Guide Banner */}
-      <section className="bg-slate-900 border border-slate-800 rounded-3xl p-4 shadow-md text-xs space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-xl bg-[var(--app-warn)] text-[#d97706] flex items-center justify-center font-black">
-              <Info className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="font-black text-white text-xs sm:text-sm flex items-center gap-2">
-                <span>دليل دورة اعتماد التوقعات ومصفوفة الأدوار</span>
-                <span className="text-[10px] bg-[var(--app-ok)] text-[#0d9488] px-2 py-0.5 rounded-full border border-[var(--app-ok)]">
-                  دورك الحالي: {currentUser.role === 'admin' ? 'مدير عام 👑' : currentUser.role === 'developer' ? 'مطور 💻' : currentUser.role === 'branch_manager' ? 'مدير فرع 🏢' : currentUser.role === 'supervisor' ? 'مشرف 📋' : 'مندوب مبيعات 💼'} ({currentUser.name})
-                </span>
-              </h3>
-              <p className="text-[11px] text-slate-400">
-                يوضح هذا الدليل صلاحيات المندوب والمشرف ومدير الفرع والإدارة، ومعنى كل حالة اعتماد للأرقام.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* 4 Roles Columns */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          {/* Rep */}
-          <div className="p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800 text-[11px] space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="font-black text-[#0d9488]">💼 المندوب (Sales Rep):</span>
-              <span className="text-[9px] bg-[var(--app-ok)] text-[#0d9488] px-1.5 py-0.5 rounded border border-[var(--app-ok)]">بياناته فقط</span>
-            </div>
-            <p className="text-slate-300 leading-relaxed text-[10.5px]">
-              يرى ويعدل عملاء خط سيره فقط. يسجل المبالغ المتوقعة (حالة: مسودة 📝). بعد الانتهاء يضغط "إرسال للمشرف 📤".
-            </p>
-          </div>
-
-          {/* Supervisor */}
-          <div className="p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800 text-[11px] space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="font-black text-[#60a5fa]">📋 المشرف (Supervisor):</span>
-              <span className="text-[9px] bg-[var(--app-navy)] text-[#60a5fa] px-1.5 py-0.5 rounded border border-[var(--app-navy)]">فريق الفرع</span>
-            </div>
-            <p className="text-slate-300 leading-relaxed text-[10.5px]">
-              يراجع توقعات مناديب فريقه بالفرع. يضغط "اعتماد التوقع 🔒" لقفل الأرقام نهائياً، أو "طلب تعديل ↩️" لكتابة ملاحظة تصحيح.
-            </p>
-          </div>
-
-          {/* Branch Manager */}
-          <div className="p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800 text-[11px] space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="font-black text-[#60a5fa]">🏢 مدير الفرع (Manager):</span>
-              <span className="text-[9px] bg-[var(--app-navy)] text-[#60a5fa] px-1.5 py-0.5 rounded border border-[var(--app-navy)]">الفرع كاملاً</span>
-            </div>
-            <p className="text-slate-300 leading-relaxed text-[10.5px]">
-              يشرف على إجمالي تحصيلات ومستهدفات الفرع ككل، ونسبة التغطية مقابل التارجت، ومتابعة اعتماد المشرفين.
-            </p>
-          </div>
-
-          {/* Admin & Dev */}
-          <div className="p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800 text-[11px] space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="font-black text-[#d97706]">👑 الإدارة والمطور:</span>
-              <span className="text-[9px] bg-[var(--app-warn)] text-[#d97706] px-1.5 py-0.5 rounded border border-[var(--app-warn)]">كل الفروع الـ 7</span>
-            </div>
-            <p className="text-slate-300 leading-relaxed text-[10.5px]">
-              رؤية مركزية شاملة لكافة الفروع الـ 7، قفل الشهر بالكامل، تقسيم الفترات، واعتماد جماعي وتصدير شيتات الإكسل.
-            </p>
-          </div>
-        </div>
-
-        {/* Status Legend Pills */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-800/80 text-[10.5px]">
-          <span className="font-bold text-slate-400">معاني الحالات:</span>
-          <span className="px-2 py-0.5 rounded-full bg-[var(--app-ok)] text-[#0d9488] border border-[var(--app-ok)] font-bold">
-            🟢 معتمد: تم تدقيقه واعتماده رسمياً وقفل أرقامه من التعديل العشوائي
-          </span>
-          <span className="px-2 py-0.5 rounded-full bg-[var(--app-navy)] text-[#60a5fa] border border-[var(--app-navy)] font-bold">
-            🔵 مُرسل للمشرف: أرسله المندوب وبانتظار اعتماد المشرف
-          </span>
-          <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-bold">
-            ⚪ مسودة: قيد الكتابة بواسطة المندوب ولم تُرسل بعد
-          </span>
-          <span className="px-2 py-0.5 rounded-full bg-[var(--app-warn)] text-[#d97706] border border-[var(--app-warn)] font-bold">
-            🟠 مطلوب تعديل: أرجعه المشرف لوجود ملاحظة يلزم تصحيحها
-          </span>
-        </div>
       </section>
 
       {/* Notification Toast (توحيد مع tg-toast) */}
@@ -1660,7 +1723,10 @@ export default function CollectionForecastView() {
           </div>
           <span className="tg-kpi-big__value">{formatCurrency(kpiTotals.plannedTotal)}</span>
           <span className="tg-kpi-big__label">إجمالي المتوقع للتحصيل</span>
-          <span className="tg-kpi-big__hint">شهري مستقل · {filteredCustomers.length} عميل</span>
+          <span className="tg-kpi-big__hint">
+            {viewMode === 'weekly' && weekFilter !== 'ALL' ? `الأسبوع ${formatCurrency(kpiTotals.selectedWeekTotal)} · ` : ''}
+            مؤكد {formatCurrency(kpiTotals.confirmedTotal)} · محتمل {formatCurrency(kpiTotals.probableTotal)}
+          </span>
         </button>
 
         {/* المستحقات — برتقالي (فواتير) */}
@@ -1717,7 +1783,65 @@ export default function CollectionForecastView() {
       {/* ========================================================================= */}
       {/* 3. Fast Instant Filter Bar (توحيد مع tg-input / tg-select)                  */}
       {/* ========================================================================= */}
-      <section className="tg-card p-4 sm:p-5 space-y-3">
+      <section className="fb-board">
+        <div className="fb-modebar">
+          <div className="fb-seg" role="tablist" aria-label="طريقة العرض">
+            <button type="button" className={viewMode === 'monthly' ? 'is-on' : ''} onClick={() => setViewMode('monthly')}>شهري</button>
+            <button type="button" className={viewMode === 'weekly' ? 'is-on' : ''} onClick={switchToWeekly}>أسبوعي</button>
+          </div>
+          {viewMode === 'weekly' && weeksCount > 0 && (
+            <div className="fb-weeks">
+              <button type="button" className={weekFilter === 'ALL' ? 'is-on' : ''} onClick={() => setWeekFilter('ALL')}>كل الأسابيع</button>
+              {weeks.map((w) => (
+                <button
+                  key={w.index}
+                  type="button"
+                  className={weekFilter === String(w.index) ? 'is-on' : ''}
+                  onClick={() => setWeekFilter(String(w.index))}
+                  title={formatWeekRange(w)}
+                >
+                  {weekLabel(w)}
+                  <small>{w.start.slice(5)}</small>
+                </button>
+              ))}
+            </div>
+          )}
+          {viewMode === 'weekly' && weeksCount === 0 && (
+            <span className="fb-note">الشهر ده من غير تقسيم أسابيع، فالتوقع شهري بس.</span>
+          )}
+        </div>
+
+        <div className="fb-chips">
+          <button type="button" className={`fb-chip fb-chip--all${statusFilter === 'ALL' ? ' is-on' : ''}`} onClick={() => setStatusFilter('ALL')}>
+            <span>كل العملاء</span>
+            <b>{baseFilteredCustomers.length.toLocaleString('en-US')}</b>
+          </button>
+          {FAMILY_ORDER.map((fam) => {
+            const row = statusSummary.get(fam)!;
+            const col = familyColor(fam);
+            const amount = viewMode === 'weekly' && weekFilter !== 'ALL' ? row.week : row.month;
+            return (
+              <button
+                key={fam}
+                type="button"
+                className={`fb-chip${statusFilter === fam ? ' is-on' : ''}`}
+                style={{ background: `linear-gradient(135deg, ${col.colorDark}, ${col.color})` }}
+                onClick={() => setStatusFilter(statusFilter === fam ? 'ALL' : fam)}
+              >
+                <span>{FAMILY_LABEL[fam]}</span>
+                <b>{row.count.toLocaleString('en-US')}</b>
+                <small>{formatCurrency(amount)}</small>
+              </button>
+            );
+          })}
+        </div>
+        <p className="fb-rule">
+          المتوقع بيشمل المؤكد والمحتمل وغير المصنّف. باقي الحالات بتتتابع بس ومش بتتحسب في الهدف.
+          {kpiTotals.excludedTotal > 0 ? ` (مستبعد حالياً: ${formatCurrency(kpiTotals.excludedTotal)})` : ''}
+        </p>
+      </section>
+
+      <section className="tg-card fb-filters p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <div className="relative flex-1 min-w-[220px]">
@@ -1872,7 +1996,7 @@ export default function CollectionForecastView() {
       {/* ========================================================================= */}
       {/* 4. Streamlined Customer Forecast Table (جدول العملاء والتوقع السريع)      */}
       {/* ========================================================================= */}
-      <section className="bg-white rounded-[22px] border border-[var(--tg-line)] shadow-[var(--tg-shadow)] overflow-hidden">
+      <section className="fb-table bg-white rounded-[22px] border border-[var(--tg-line)] shadow-[var(--tg-shadow)] overflow-hidden">
         <div className="px-4 py-3 bg-[var(--tg-card-2)] border-b border-[var(--tg-line)] flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-emerald-700" />
@@ -1888,7 +2012,7 @@ export default function CollectionForecastView() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="fc-tablewrap hidden sm:block overflow-x-auto">
           <table className="tg-table w-full text-right text-xs border-collapse">
             <thead className="bg-[var(--tg-card-2)] text-[var(--app-text)] font-black sticky top-0 z-10">
               <tr>
@@ -1904,7 +2028,7 @@ export default function CollectionForecastView() {
                   <span className="text-[9.5px] font-normal text-slate-400 block">منفّذة / الإجمالي</span>
                 </th>
                 <th className="p-3 text-center whitespace-nowrap">آخر زيارة</th>
-                {shownWeeks.map((w) => (
+                {tableWeeks.map((w) => (
                   <th
                     key={w.index}
                     className="p-3 text-center whitespace-nowrap min-w-[105px] max-w-[160px]"
@@ -1925,7 +2049,8 @@ export default function CollectionForecastView() {
                     رقم لوحده — مش مجموع الأسابيع
                   </span>
                 </th>
-                <th className="p-3 text-[#0d9488] text-center">مجموع الأسابيع</th>
+                {viewMode === 'weekly' && <th className="p-3 text-[#0d9488] text-center">مجموع الأسابيع</th>}
+                <th className="p-3 text-center">الحالة</th>
                 <th className="p-3 text-center">الإجراءات</th>
               </tr>
             </thead>
@@ -1963,7 +2088,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
                         <button
                           type="button"
                           onClick={() => setSelectedCustomerDetail(c)}
-                          className="hover:text-[var(--app-ok-text)] hover:underline cursor-pointer text-right flex items-center gap-1"
+                          className="fb-name cursor-pointer text-right flex items-center gap-1"
                           title="عرض الملف الشامل والزيارات والنوتي"
                         >
                           <span>{c.name}</span>
@@ -2026,7 +2151,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
                     </td>
 
                     {/* Week Input Cells */}
-                    {shownWeeks.map((w) => {
+                    {tableWeeks.map((w) => {
                       const recKey = `${c.id}::${w.index}`;
                       const rec = forecastByCustomerAndWeek.get(recKey);
                       const baseRec = recordFor(c, w.index);
@@ -2069,6 +2194,10 @@ const visitStats = visitStatsByCustomer.get(c.id);
                                 {formatCurrency(Number(currentVal))}
                               </span>
                             )}
+                            <AchievedMark
+                              expected={Number(currentVal) || 0}
+                              collected={(collectedByCustomer.get(c.id) || collectedByCustomer.get(c.code || ''))?.weeks.get(w.index) || 0}
+                            />
                           </div>
                         </td>
                       );
@@ -2126,14 +2255,50 @@ const visitStats = visitStatsByCustomer.get(c.id);
                                 محسوب: {formatCurrency(weekSum)}
                               </span>
                             ) : null}
+                            <AchievedMark
+                              expected={Number(currentVal) || 0}
+                              collected={(collectedByCustomer.get(c.id) || collectedByCustomer.get(c.code || ''))?.month || 0}
+                            />
                           </div>
                         </td>
                       );
                     })()}
 
                     {/* مجموع الأسابيع — مقارنة صريحة بالرقم الشهري المكتوب */}
-                    <td className="p-3 text-center font-mono font-black text-[var(--app-ok-text)] whitespace-nowrap bg-[var(--app-ok-tint)]">
-                      {weekSum > 0 ? formatCurrency(weekSum) : '—'}
+                    {viewMode === 'weekly' && (
+                      <td className="p-3 text-center font-mono font-black text-[var(--app-ok-text)] whitespace-nowrap bg-[var(--app-ok-tint)]">
+                        {weekSum > 0 ? formatCurrency(weekSum) : '—'}
+                      </td>
+                    )}
+
+                    {/* حالة العميل (مؤكد / محتمل / متعثر / ...) */}
+                    <td className="p-3 text-center whitespace-nowrap">
+                      {(() => {
+                        const sd = statusDefOf(commentRecord);
+                        const retFlag = returnFlagByCustomer.get(c.id) || returnFlagByCustomer.get(c.code || '');
+                        return (
+                          <>
+                          <button
+                            type="button"
+                            onClick={() => openCommentModal(c)}
+                            className={`fb-tag${sd ? '' : ' fb-tag--empty'}`}
+                            style={sd ? { background: statusGradient(sd) } : undefined}
+                            title={commentRecord?.body || 'تحديد حالة العميل'}
+                          >
+                            <span>{sd ? sd.label : '+ حالة'}</span>
+                            {sd?.sub && <small>{sd.sub}</small>}
+                          </button>
+                          {retFlag === 'pending' && (
+                            <span className="fb-ret fb-ret--pending">لديه مرتجع، يرجى رفع أمر المرتجع للمتابعة حتى يتم الانتهاء</span>
+                          )}
+                          {retFlag === 'executed' && (
+                            <span className="fb-ret fb-ret--done">
+                              تم تنفيذ مرتجع للعميل{dues > 0 ? '، والمبلغ قابل للتحصيل' : ''}
+                            </span>
+                          )}
+                          </>
+                        );
+                      })()}
                     </td>
 
                     {/* Actions */}
@@ -2142,7 +2307,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
                         <button
                           type="button"
                           onClick={() => setSelectedCustomerDetail(c)}
-                          className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-[11px] transition flex items-center gap-1 cursor-pointer"
+                          className="fb-act flex items-center gap-1 cursor-pointer"
                           title="عرض كافة تفاصيل العميل"
                         >
                           <Eye className="w-3.5 h-3.5 text-slate-600" />
@@ -2154,7 +2319,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
                           onClick={() => openCommentModal(c)}
                           className={`p-1.5 rounded-lg border transition cursor-pointer ${
                             commentRecord
-                              ? `${COMMENT_KIND_COLORS[commentRecord.kind]} font-bold`
+                              ? `${COMMENT_KIND_COLORS[commentRecord.kind] || 'bg-slate-100 text-slate-700 border-slate-300'} font-bold`
                               : 'bg-white hover:bg-slate-100 text-slate-500 border-slate-300'
                           }`}
                           title={commentRecord?.body || 'تسجيل ملاحظة على العميل'}
@@ -2169,7 +2334,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
 
               {pageCustomers.length === 0 && (
                 <tr>
-                  <td colSpan={10 + shownWeeks.length} className="p-8 text-center">
+                  <td colSpan={11 + tableWeeks.length} className="p-8 text-center">
                     <div className="space-y-2">
                       <p className="text-slate-400 font-bold text-xs">لا يوجد عملاء مطابقين للبحث والفلاتر المحددة حالياً.</p>
                       {/* الرسالة بتقول السبب الحقيقي للمشكلة بدل ما تسيب الم��تخدم يفكر
@@ -2202,6 +2367,132 @@ const visitStats = visitStatsByCustomer.get(c.id);
             </tbody>
           </table>
         </div>
+
+        {/* ===== موبايل: كارت لكل عميل — كل الخانات ظاهرة من غير سحب يمين/شمال ===== */}
+        <div className="fc-list sm:hidden">
+          {pageCustomers.map((c) => {
+            const balance = resolveCustomerBalanceValue(c);
+            const dues = resolveCustomerDuesValue(c);
+            const weekSum = forecastTotalsByCustomer.get(c.id) || 0;
+            const repName = c.salesRepName || c.repName || 'المندوب';
+            const branchName = c.branchName || 'الفرع';
+            const returnInfo = returnsByCode.get(c.code || '');
+            const commentRecord = commentByCode.get(c.code || '');
+            const visitStats = visitStatsByCustomer.get(c.id);
+            const last = lastVisitFor(c);
+            const mRecKey = `${c.id}::${MONTH_FORECAST_INDEX}`;
+            const mRec = monthForecastByCustomer.get(c.id);
+            const mBase = monthRecordFor(c);
+            const mEditable = canWriteOwnForecast(currentUser, mBase, users) && !planLocked;
+            const mLocked = isLockedForEditing(mBase, currentUser);
+            const mVal = draft[mRecKey] !== undefined ? draft[mRecKey] : (mRec ? String(mRec.collectionForecast ?? '') : '');
+            return (
+              <article key={c.id} className="fc-card">
+                <header className="fc-card__top">
+                  <button type="button" className="fc-card__name" onClick={() => setSelectedCustomerDetail(c)}>
+                    <span>{c.name}</span>
+                    <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openCommentModal(c)}
+                    className={`fc-card__note ${commentRecord ? 'is-on' : ''}`}
+                    aria-label="ملاحظة على العميل"
+                    title={commentRecord?.body || 'تسجيل ملاحظة على العميل'}
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                  </button>
+                </header>
+                <div className="fc-card__meta">
+                  <span className="fc-card__code">{c.code || '—'}</span>
+                  <span>{repName} · {branchName}</span>
+                  {returnInfo && <span className="fc-tag fc-tag--ret">مرتجع</span>}
+                </div>
+                <div className="fc-card__nums">
+                  <div className="fc-num fc-num--debt"><span>المديونية</span><b>{formatCurrency(balance || 0)}</b></div>
+                  <div className="fc-num fc-num--dues"><span>المستحقات</span><b>{formatCurrency(dues || 0)}</b></div>
+                </div>
+                <div className="fc-card__visit">
+                  <span>الزيارات: {visitStats && visitStats.count > 0 ? `${visitStats.completed} / ${visitStats.count}` : '—'}</span>
+                  <span>آخر زيارة: {last || '—'}</span>
+                </div>
+                <div className="fc-card__inputs">
+                  {(() => {
+                    const focusIdx = currentWeek > 0 && shownWeeks.some((w) => w.index === currentWeek) ? currentWeek : shownWeeks[0]?.index;
+                    const weekField = (w: (typeof shownWeeks)[number], primary: boolean) => {
+                      const recKey = `${c.id}::${w.index}`;
+                      const rec = forecastByCustomerAndWeek.get(recKey);
+                      const baseRec = recordFor(c, w.index);
+                      const editable = canWriteOwnForecast(currentUser, baseRec, users) && !planLocked;
+                      const locked = isLockedForEditing(baseRec, currentUser);
+                      const currentVal = draft[recKey] !== undefined ? draft[recKey] : (rec ? String(rec.collectionForecast ?? '') : '');
+                      return (
+                        <label key={w.index} className={`fc-field ${primary ? 'fc-field--primary' : ''} ${locked ? 'is-locked' : ''} ${Number(currentVal) > 0 ? 'is-filled' : ''}`}>
+                          <span className="fc-field__l">{primary ? `توقع ${weekLabel(w)} (ج.م)` : weekLabel(w)} <small>{w.start.slice(5)} ← {w.end.slice(5)}</small></span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            inputMode="decimal"
+                            disabled={!editable || locked}
+                            value={currentVal}
+                            placeholder={primary ? 'اكتب الرقم' : '0'}
+                            onChange={(e) => { const val = e.target.value; setDraft((prev) => ({ ...prev, [recKey]: val })); }}
+                            onBlur={(e) => { commitCell(c, w.index, e.target.value); }}
+                            title={locked ? 'معتمد ومثبت من المشرف' : `متوقع ${weekLabel(w)}`}
+                          />
+                        </label>
+                      );
+                    };
+                    const primaryWeek = shownWeeks.find((w) => w.index === focusIdx);
+                    const otherWeeks = shownWeeks.filter((w) => w.index !== focusIdx);
+                    return (
+                      <>
+                        {primaryWeek && weekField(primaryWeek, true)}
+                        <label className={`fc-field fc-field--month ${mLocked ? 'is-locked' : ''} ${Number(mVal) > 0 ? 'is-filled' : ''}`}>
+                          <span className="fc-field__l">التوقع الشهري <small>{weekSum > 0 ? `مجموع الأسابيع ${formatCurrency(weekSum)}` : 'رقم مستقل'}</small></span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            inputMode="decimal"
+                            disabled={!mEditable || mLocked}
+                            value={mVal}
+                            placeholder={weekSum > 0 ? String(weekSum) : '0'}
+                            onChange={(e) => { const val = e.target.value; setDraft((prev) => ({ ...prev, [mRecKey]: val })); }}
+                            onBlur={(e) => { commitMonthCell(c, e.target.value); }}
+                            title={mLocked ? 'معتمد ومثبت من المشرف' : 'التوقع الشهري'}
+                          />
+                        </label>
+                        {otherWeeks.length > 0 && (
+                          <button
+                            type="button"
+                            className="fc-more"
+                            aria-expanded={!!fcOpenIds[c.id]}
+                            onClick={() => setFcOpenIds((prev) => ({ ...prev, [c.id]: !prev[c.id] }))}
+                          >
+                            {fcOpenIds[c.id] ? 'إخفاء باقي الأسابيع ▴' : `باقي الأسابيع (${otherWeeks.length}) ▾`}
+                          </button>
+                        )}
+                        {fcOpenIds[c.id] && otherWeeks.map((w) => weekField(w, false))}
+                      </>
+                    );
+                  })()}
+                </div>
+              </article>
+            );
+          })}
+          {pageCustomers.length === 0 && (
+            <p className="fc-empty">لا يوجد عملاء مطابقين للبحث والفلاتر الحالية.</p>
+          )}
+        </div>
+        {!canApprove && !!currentUser && (
+          <div className="fc-sendbar sm:hidden">
+            <button type="button" onClick={handleSubmitAllMine} disabled={isSendingAll || planLocked || myPendingSendCount === 0}>
+              {isSendingAll ? 'جاري الإرسال…' : `إرسال للمشرف (${myPendingSendCount} توقع)`}
+            </button>
+          </div>
+        )}
 
         {/* ================= Pagination Controls ================= */}
         {sortedCustomers.length > 0 && (
@@ -2242,36 +2533,40 @@ const visitStats = visitStatsByCustomer.get(c.id);
       {/* ========================================================================= */}
       {/* 2b. شريط الاعتماد حسب الدور: المندوب بيبعت، والمشرف بيPIOتمد أو يرجّع      */}
       {/* ========================================================================= */}
-      <section className="bg-white rounded-3xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="px-4 py-3 bg-slate-900 text-slate-100 flex items-center justify-between flex-wrap gap-2">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#0d9488]" />
-            <span className="text-xs font-black">اعتماد التوقعات حسب الفرع والمشرف والمندوب</span>
-            <span className="text-[11px] font-bold text-slate-400 font-mono">({progress.length} مندوب لديه توقعات)</span>
+      <section className="ap-card">
+        <div className="ap-head">
+          <div className="ap-head__t">
+            <ShieldCheck className="w-5 h-5" />
+            <span>اعتماد التوقعات</span>
+            <small>({progress.length} مندوب)</small>
           </div>
-          <span className="text-[10.5px] text-slate-400 font-bold">
+          <span className="ap-head__h">
             {canApprove
-              ? 'الاعتماد متاح للتوقعات المُرسلة فقط؛ والمسودة أو التعديل المطلوب لم يُعتمدا بعد'
-              : 'المندوب يرسل التوقع للمشرف؛ لا يمكن اعتماد المسودة مباشرة'}
+              ? 'اعتمد التوقعات اللي المناديب بعتوها. المسودة ما بتتعتمدش.'
+              : 'اكتب توقعاتك وابعتها للمشرف عشان تتعتمد.'}
           </span>
         </div>
 
+        <div className="ap-tiles">
+          <div className="ap-tile ap-tile--ok"><b>{progress.reduce((n, r) => n + r.approvedPeriods, 0)}</b><span>فترات معتمدة</span></div>
+          <div className="ap-tile ap-tile--wait"><b>{progress.reduce((n, r) => n + r.submittedPeriods, 0)}</b><span>في انتظار الاعتماد</span></div>
+          <div className="ap-tile ap-tile--draft"><b>{progress.reduce((n, r) => n + r.draftPeriods + r.changeRequestedPeriods, 0)}</b><span>مسودة أو مطلوب تعديل</span></div>
+        </div>
+
         {canApprove && (
-          <div className="flex flex-col gap-3 border-b border-slate-200 bg-gradient-to-l from-[var(--app-ok)] via-white to-[var(--app-navy)] p-4 sm:flex-row sm:items-center sm:justify-between">
+
+          <div className="ap-bulk">
             <div className="min-w-0">
-              <p className="text-xs font-black text-slate-900">اعتماد جماعي للنطاق المحدد</p>
-              <p className="mt-1 text-[10.5px] font-bold leading-relaxed text-slate-500">
+              <p className="ap-bulk__t">اعتماد جماعي</p>
+              <p className="ap-bulk__s">
                 {branchFilter === 'ALL' ? 'كل الفروع' : branchFilter}
                 {' · '}
                 {supervisorFilter === 'ALL' ? 'كل المشرفين' : supervisorFilter}
                 {' · '}
                 {repFilter === 'ALL' ? 'كل المناديب' : repOptions.find(([id]) => id === repFilter)?.[1] || repFilter}
-                {' — '}
-                {progress.length} مندوب لديهم توقعات لعملاء النطاق المعروض
+                {' (بيشمل المُرسل بس)'}
               </p>
-              <p className="mt-1 text-[10px] font-bold text-slate-500">
-                الاعتماد الجماعي يشمل التوقعات المُرسلة فقط وللعملاء المطابقين للفلاتر الحالية. أرقام الحالة عدد الفترات، والشرائح داخل الفترة عدد العملاء.
-              </p>
+
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-wrap">
               {/* زر اعتماد الكل المباشر بضغطة واحدة */}
@@ -2279,20 +2574,20 @@ const visitStats = visitStatsByCustomer.get(c.id);
                 type="button"
                 onClick={handleApproveAllPending}
                 disabled={isApprovingScope || !!approvingSlot || planLocked || totalPendingApprovalCount === 0}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[var(--app-ok)] to-[var(--app-ok)] hover:from-[var(--app-ok)] hover:to-[var(--app-ok)] px-5 py-2.5 text-xs font-black text-white shadow-md transition cursor-pointer active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                className="ap-btn ap-btn--go"
                 title="اعتماد كافة التوقعات المُرسلة للمشرف بنقرة واحدة مباشرة"
               >
                 {isApprovingScope ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" />}
-                <span>{isApprovingScope ? 'جاري الاعتماد...' : `⚡ زر اعتماد الكل (${totalPendingApprovalCount})`}</span>
+                <span>{isApprovingScope ? 'جاري الاعتماد...' : `اعتماد كل المُرسل (${totalPendingApprovalCount})`}</span>
               </button>
 
-              <div className="flex items-center gap-1.5 border-r border-slate-200 pr-2 mr-1">
+              <div className="ap-slotpick">
                 <select
                   value={approvalSlot}
                   onChange={(e) => setApprovalSlot(e.target.value)}
                   disabled={isApprovingScope || !!approvingSlot}
                   aria-label="الفترة المطلوب اعتمادها"
-                  className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 disabled:opacity-60"
+                  className="ap-select"
                 >
                   <option value="ALL">فترة محددة: الكل</option>
                   <option value={MONTH_FORECAST_INDEX}>التوقع الشهري فقط</option>
@@ -2304,7 +2599,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
                   type="button"
                   onClick={handleApproveFilteredScope}
                   disabled={isApprovingScope || !!approvingSlot || planLocked || !submittedForecastCount}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 px-3 py-2 text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                  className="ap-btn ap-btn--ghost"
                   title="اعتماد الفترة المحددة في القائمة المنسدلة فقط"
                 >
                   <span>اعتماد الفترة ({submittedForecastCount})</span>
@@ -2319,9 +2614,65 @@ const visitStats = visitStatsByCustomer.get(c.id);
             مفيش توقعات مكتوبة لشهر {formatMonthLabel(monthKey)} بعد.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-xs border-collapse">
-              <thead className="bg-slate-50 text-slate-600 font-black text-[11px]">
+          <>
+          <div className="fc-approve-list sm:hidden">
+            {progress.map((p) => {
+              const slots = [MONTH_FORECAST_INDEX, ...weeks.map((w) => w.index)];
+              const weekByIndex = new Map(weeks.map((wk) => [wk.index, wk]));
+              return (
+                <article key={p.repId || p.repName} className="fc-ap">
+                  <header className="fc-ap__top">
+                    <div>
+                      <b>{p.repName}</b>
+                      <span>{p.branchName || '—'}</span>
+                    </div>
+                    <span className={`fc-ap__cov fc-ap__cov--${p.status}`}>{p.status === 'no_target' ? 'بدون هدف' : `تغطية ${p.collectionCoverage}%`}</span>
+                  </header>
+                  <div className="fc-ap__nums">
+                    <div><span>الشهري</span><b>{weakestStatusForPeriod(p.repId, MONTH_FORECAST_INDEX) ? formatCurrency(p.monthCollection) : 'لم يُكتب'}</b></div>
+                    <div><span>الأسابيع</span><b>{weeks.some((week) => statusesByRepAndPeriod.has(`${p.repId}::${week.index}`)) ? formatCurrency(p.weeklyCollection) : '—'}</b></div>
+                    <div><span>الهدف</span><b>{p.targetCollection > 0 ? formatCurrency(p.targetCollection) : 'غير محدد'}</b></div>
+                  </div>
+                  <div className="fc-ap__bar"><i style={{ width: `${Math.min(100, Math.max(0, Number(p.collectionCoverage) || 0))}%` }} /></div>
+                  <div className="fc-ap__slots">
+                    {slots.map((w) => {
+                      const week = weekByIndex.get(w);
+                      const label = w === MONTH_FORECAST_INDEX ? 'الشهري' : week ? weekLabel(week) : `أسبوع ${w}`;
+                      const weekValue = w === MONTH_FORECAST_INDEX ? p.monthCollection : Number(p.weekCollection?.[w] || 0);
+                      const status = weakestStatusForPeriod(p.repId, w);
+                      const slotStatuses = statusesByRepAndPeriod.get(`${p.repId}::${w}`) || [];
+                      if (!status) return null;
+                      return (
+                        <div key={w} className="fc-ap__slot">
+                          <div className="fc-ap__slotinfo">
+                            <b>{label}</b>
+                            <span>{Math.round(weekValue).toLocaleString('ar-EG')} ج.م</span>
+                            <em className={`fc-st fc-st--${status}`}>{STATUS_LABEL[status] || status}</em>
+                          </div>
+                          <div className="fc-ap__acts">
+                            {!canApprove && !planLocked && slotStatuses.some((item) => item === 'draft' || item === 'change_requested') && (
+                              <button type="button" className="fc-btn fc-btn--send" onClick={() => handleSubmitWeek(p.repId, w)}>إرسال</button>
+                            )}
+                            {canApprove && !planLocked && !isApprovingScope && slotStatuses.includes('submitted') && (
+                              <button type="button" className="fc-btn fc-btn--ok" disabled={!!approvingSlot} onClick={() => handleApproveWeek(p.repId, w)}>
+                                {approvingSlot === `${p.repId}::${w}` ? '…' : 'اعتماد'}
+                              </button>
+                            )}
+                            {canApprove && !planLocked && !isApprovingScope && slotStatuses.some((item) => item === 'submitted' || item === 'approved') && (
+                              <button type="button" className="fc-btn fc-btn--back" onClick={() => { setChangeNoteTarget({ repId: p.repId, weekIndex: w }); setChangeNote(''); }}>إرجاع</button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="ap-table w-full text-right text-xs border-collapse">
+              <thead className="ap-thead">
                 <tr>
                   <th className="p-2.5">الفرع</th>
                   <th className="p-2.5">المشرف</th>
@@ -2420,7 +2771,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
                             const status = weakestStatusForPeriod(p.repId, w);
                             const slotStatuses = statusesByRepAndPeriod.get(`${p.repId}::${w}`) || [];
                             return (
-                              <div key={w} className="flex items-center gap-1 border border-slate-200 rounded-xl px-1.5 py-1 bg-white">
+                              <div key={w} className="ap-slot">
                                 <span className="text-[10px] font-black text-slate-600">{label}</span>
                                 <span className="text-[10px] font-mono font-bold text-slate-500">
                                   {status ? `${Math.round(weekValue).toLocaleString('ar-EG')} ج.م` : 'لم يُكتب'}
@@ -2489,12 +2840,13 @@ const visitStats = visitStatsByCustomer.get(c.id);
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
 
         {showPasteMonthly && isAdmin && (
         <>
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3" dir="rtl">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-3" dir="rtl">
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl border border-slate-200 overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
               <div>
@@ -2573,7 +2925,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
           </div>
         </div>
         {isSavingPastedMonthly && pasteSaveProgress && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm" role="status" aria-live="polite" aria-busy="true" dir="rtl">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/55 p-4" role="status" aria-live="polite" aria-busy="true" dir="rtl">
             <div className="w-full max-w-md rounded-3xl border border-white/70 bg-white p-6 shadow-2xl">
               <div className="flex items-center gap-4">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--app-ok-tint)] text-[var(--app-ok-text)]">
@@ -2594,7 +2946,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
                 aria-label="جاري حفظ التوقعات"
               >
                 <div
-                  className="h-full w-1/3 animate-pulse rounded-full bg-gradient-to-l from-[var(--app-ok)] via-[var(--app-ok)] to-[var(--app-ok)]"
+                  className="h-full w-1/3 rounded-full bg-gradient-to-l from-[var(--app-ok)] via-[var(--app-ok)] to-[var(--app-ok)]"
                 />
               </div>
               <p className="mt-3 text-center text-[11px] font-semibold text-slate-400">يرجى الانتظار — لا تغلق الصفحة أثناء الحفظ</p>
@@ -2634,7 +2986,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
         );
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+          <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-3 sm:p-4">
             <div className="bg-white rounded-3xl shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto border border-slate-200 space-y-4">
               {/* Modal Header */}
               <div className="sticky top-0 bg-slate-900 text-white px-5 py-4 flex items-center justify-between rounded-t-3xl z-10 border-b border-slate-800">
@@ -2704,7 +3056,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
 
                   <div className="p-3 rounded-2xl bg-[var(--app-ok-tint)] border border-[var(--app-ok-line)]">
                     <span className="text-[11px] font-bold text-[var(--app-ok-text)] block">تحصيلات 2026</span>
-                    <span className="font-mono text-base font-black text-[var(--app-ok-text)]">{formatCurrency(fin.collections2026)}</span>
+                    <span className="font-mono text-base font-black text-[var(--app-ok-text)]">{formatCurrency(Math.abs(fin.collections2026))}</span>
                   </div>
                 </div>
 
@@ -2816,7 +3168,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
       {/* 6b. Week-plan editor — الأدمن والمطوّر فقط (يقسم الشهر على أي عدد فترات) */}
       {/* ========================================================================= */}
       {showPlanEditor && planDraft && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto border border-slate-200 space-y-4">
             <div className="sticky top-0 bg-slate-900 text-white px-5 py-4 flex items-center justify-between rounded-t-3xl z-10 border-b border-slate-800">
               <div className="flex items-center gap-2.5">
@@ -3117,7 +3469,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
       {/* 6c. طلب تعديل — المشرف يرجّع التوقع للمندوب (تسجيل سبب) */}
       {/* ========================================================================= */}
       {changeNoteTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-5 space-y-4 border border-slate-200 text-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <span className="font-black text-sm text-slate-900">
@@ -3168,11 +3520,11 @@ const visitStats = visitStatsByCustomer.get(c.id);
       {/* 6. Comments Modal (تسجيل ملاحظات الحساب)                                   */}
       {/* ========================================================================= */}
       {commentTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-5 space-y-4 border border-slate-200 text-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <span className="font-black text-sm text-slate-900">
-                تسجيل ملاحظة على حساب: {commentTarget.name}
+                حالة وملاحظة العميل: {commentTarget.name}
               </span>
               <button
                 type="button"
@@ -3184,20 +3536,37 @@ const visitStats = visitStatsByCustomer.get(c.id);
             </div>
 
             <div className="space-y-2">
-              <label className="font-bold text-slate-600 block">تصنيف الملاحظة:</label>
-              <select
-                value={commentKind}
-                onChange={(e) => setCommentKind(e.target.value as CustomerCommentKind)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold cursor-pointer"
-              >
-                <option value="defaulted">⚠️ عميل متعثر في السداد</option>
-                <option value="return">↩️ بضاعة مرتجعة</option>
-                <option value="note">📝 ملاحظة ائتمانية عامة</option>
-              </select>
+              <label className="font-bold text-slate-600 block">حالة العميل:</label>
+              <div className="fb-pick">
+                {STATUS_DEFS.map((d) => {
+                  const ok = canPickStatus(d, isAdmin, canApprove);
+                  return (
+                    <button
+                      key={d.kind}
+                      type="button"
+                      disabled={!ok}
+                      onClick={() => setCommentKind(asCommentKind(d.kind))}
+                      className={`fb-pick__b${commentKind === d.kind ? ' is-on' : ''}`}
+                      style={{ background: statusGradient(d) }}
+                      title={ok ? (d.includedInForecast ? 'بيدخل في المتوقع' : 'بيتتابع ومش بيدخل في المتوقع') : 'الاختيار ده للمشرف أو مدير الفرع أو الإدارة'}
+                    >
+                      <span>{d.label}</span>
+                      {d.sub && <small>{d.sub}</small>}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setCommentKind(asCommentKind('note'))}
+                  className={`fb-pick__b fb-pick__b--note${commentKind === 'note' ? ' is-on' : ''}`}
+                >
+                  <span>ملاحظة بدون حالة</span>
+                </button>
+              </div>
             </div>
 
             <div className="space-y-2">
-              <label className="font-bold text-slate-600 block">نص الملاحظة:</label>
+              <label className="font-bold text-slate-600 block">ملاحظة (اختياري):</label>
               <textarea
                 rows={3}
                 value={commentBody}
@@ -3220,7 +3589,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
                 onClick={handleSaveComment}
                 className="px-4 py-1.5 rounded-xl bg-[var(--app-ok)] hover:bg-[var(--app-ok)] text-white font-black cursor-pointer shadow-sm"
               >
-                حفظ الملاحظة ✅
+                حفظ الحالة ✅
               </button>
             </div>
           </div>

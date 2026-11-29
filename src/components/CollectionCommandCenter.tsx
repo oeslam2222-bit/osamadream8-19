@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { CalendarCheck, Loader2, Wallet } from 'lucide-react';
 
 const CollectionRecoveryDashboard = lazy(() =>
@@ -7,7 +7,25 @@ const CollectionRecoveryDashboard = lazy(() =>
 const CollectionForecastView = lazy(() => import('./CollectionForecastView'));
 
 export const CollectionCommandCenter: React.FC = () => {
-  const [activeSubTab, setActiveSubTab] = useState<'recovery' | 'forecast'>('recovery');
+  // ممكن نيجي هنا من إشعار «توقع التحصيل» → نفتح تبويب التوقع على طول
+  const [activeSubTab, setActiveSubTab] = useState<'recovery' | 'forecast'>(() => {
+    try {
+      const pending = sessionStorage.getItem('dream:sub:collection');
+      if (pending) { sessionStorage.removeItem('dream:sub:collection'); if (pending === 'forecast') return 'forecast'; }
+    } catch { /* ignore */ }
+    return 'recovery';
+  });
+  useEffect(() => {
+    const onNav = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      if (d.tab === 'collection' && (d.sub === 'forecast' || d.sub === 'recovery')) {
+        setActiveSubTab(d.sub);
+        try { sessionStorage.removeItem('dream:sub:collection'); } catch { /* ignore */ }
+      }
+    };
+    window.addEventListener('dream:navigate', onNav);
+    return () => window.removeEventListener('dream:navigate', onNav);
+  }, []);
 
   return (
     <div className="space-y-4" dir="rtl">
@@ -19,36 +37,36 @@ export const CollectionCommandCenter: React.FC = () => {
             </div>
             <div>
               <h1 className="text-base sm:text-lg font-black text-white">مركز التحصيل وتوقعات السداد</h1>
-              <p className="text-[11px] text-slate-300">
+              <p className="hidden sm:block text-[11px] text-slate-300">
                 متابعة المديونيات المتأخرة، توثيق التحصيل الميداني، وإدارة خطط وتوقعات التحصيل
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 p-1 bg-slate-950/70 rounded-2xl border border-slate-800 shrink-0">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 p-1 bg-slate-950/70 rounded-2xl border border-slate-800 shrink-0">
             <button
               type="button"
               onClick={() => setActiveSubTab('recovery')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+              className={`flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
                 activeSubTab === 'recovery'
                   ? 'bg-emerald-500 text-slate-950 shadow-md'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
               }`}
             >
               <Wallet className="w-3.5 h-3.5" />
-              <span>التحصيل الميداني والمتأخرات</span>
+              <span className="whitespace-nowrap">التحصيل والمتأخرات</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveSubTab('forecast')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+              className={`flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
                 activeSubTab === 'forecast'
                   ? 'bg-emerald-500 text-slate-950 shadow-md'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
               }`}
             >
               <CalendarCheck className="w-3.5 h-3.5" />
-              <span>توقعات التحصيل الأسبوعية</span>
+              <span className="whitespace-nowrap">توقعات التحصيل</span>
             </button>
           </div>
         </div>

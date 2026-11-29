@@ -25,7 +25,8 @@ import {
   Users,
   X
 } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useStableList } from '../hooks/useStableList';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { formatCurrency } from '../services/invoiceService';
 import {
@@ -123,18 +124,21 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
 }) => {
   const {
     currentUser,
-    users,
-    customers,
-    products,
+    users: usersRaw,
+    customers: customersRaw,
+    products: productsRaw,
     activeSectorFilter,
     setActiveSectorFilter,
     canManageSectorGate,
     effectiveSectorFilter,
   } = useApp();
+  // نسخ ثابتة: ما بتتغيرش إلا لو المحتوى اتغير (بتمنع إعادة معالجة آلاف الصفوف مع كل مزامنة)
+  const users = useStableList(usersRaw as any[]) as typeof usersRaw;
+  const customers = useStableList(customersRaw as any[]) as typeof customersRaw;
+  const products = useStableList(productsRaw as any[]) as typeof productsRaw;
   const isAdminOrDev = currentUser?.role === 'admin' || currentUser?.role === 'developer';
-  /** تشخيص أعداد السجلات للمطور والدعم الفني فقط. */
-  const canSeeDiagnostics =
-    currentUser?.role === 'developer' || currentUser?.role === 'technical_support';
+  /** رفع/جلب/ربط البيانات: مطوّر أو دعم فني فقط. الإدارة بتشوف وبتعتمد بس. */
+  const canManageData = currentUser?.role === 'developer' || currentUser?.role === 'technical_support';
 
   /**
    * القطاع مش عمود في جدول مبيعات الأصناف — بنستنتجه من كتالوج المنتجات
@@ -235,6 +239,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   /** العرض التفصيلي القديم (حركات البيع الخام) — بيتفتح بطلب صريح بس */
   const [showDetailed, setShowDetailed] = useState(false);
   const detailedRequestedRef = React.useRef(false);
+  const pendingDetailedReloadRef = React.useRef(false);
   const [aggFromCache, setAggFromCache] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isBackgroundSyncing, setIsBackgroundSyncing] = useState(false);
@@ -279,6 +284,25 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   const [selectedItem, setSelectedItem] = useState<string>('all');
   const [customerDisplayLimit, setCustomerDisplayLimit] = useState<number>(5);
 
+  // تأجيل الفلاتر الثقيلة: الـUI يستجيب فورًا والحساب التقيل (103k صف) يتعمل في خلفية React
+  const dSearchTerm = useDeferredValue(debouncedSearchTerm);
+  const dSearchMode = useDeferredValue(searchMode);
+  const dMonth = useDeferredValue(selectedMonth);
+  const dGroup = useDeferredValue(selectedGroup);
+  const dRep = useDeferredValue(selectedRep);
+  const dWarehouse = useDeferredValue(selectedWarehouse);
+  const dFamily = useDeferredValue(selectedFamily);
+  const dItem = useDeferredValue(selectedItem);
+  const isFilterPending =
+    dSearchTerm !== debouncedSearchTerm ||
+    dSearchMode !== searchMode ||
+    dMonth !== selectedMonth ||
+    dGroup !== selectedGroup ||
+    dRep !== selectedRep ||
+    dWarehouse !== selectedWarehouse ||
+    dFamily !== selectedFamily ||
+    dItem !== selectedItem;
+
   const [activeView, setActiveView] = useState<SalesViewMode>('overview');
   const [selectedCustomerAccount, setSelectedCustomerAccount] = useState<string | null>(null);
   const [expandedCustomerAccounts, setExpandedCustomerAccounts] = useState<Set<string>>(new Set());
@@ -292,11 +316,18 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     isAdminOrDev || currentUser?.role === 'technical_support';
 
   const loadSalesData = async (options?: {
+    /** إعادة التحميل بعد ما التحميل الحالي يخلص — لزرار «التحليل التفصيلي» بس */
+    queueIfBusy?: boolean;
     forceRemote?: boolean;
     mergeCache?: boolean;
     includeCustomerSummary?: boolean;
   }) => {
-    if (loadSalesInProgress.current) return;
+    if (loadSalesInProgress.current) {
+      // مهم: النداءات اللي جاية من حدث «البيانات اتحدثت» (اللي التحميل نفسه بيطلقه بعد الحفظ)
+      // لازم تتجاهل — لو اتسجلت كإعادة تحميل بتعمل لفة لا نهائية وتهنّج الجهاز.
+      if (options?.queueIfBusy) pendingDetailedReloadRef.current = true;
+      return;
+    }
     if (isSectorBlocked) {
       setSalesRecords([]);
       setAggDocs([]);
@@ -380,7 +411,8 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
         forceRemote ||
         includeCustomerSummary ||
         (!hasRenderedLocal) ||
-        (!compactCacheFresh && !localBackup.length && !(cachedAgg.length > 0));
+        (!compactCacheFresh && !localBackup.length && !(cachedAgg.length > 0)) ||
+        (detailedRequestedRef.current && !(compactCached?.records.length) && localBackup.length === 0);
 
       if (!shouldFetchRemote) {
         return;
@@ -392,7 +424,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
 
       // 2. مسار الإدارة والمطور والدعم الفني: جلب ملخص الأرقام النهائية الخفيف فقط (20-80KB)
       //    بدلاً من تنزيل 100 ألف+ صف خام!
-      if (isSummaryRole && !includeCustomerSummary && (localBackup.length === 0 || !detailedRequestedRef.current)) {
+      if (isSummaryRole && !includeCustomerSummary && !detailedRequestedRef.current) {
         const targetSector: ItemSalesSector =
           itemSalesSector === 'electrical' ? 'electrical' : 'home';
         const aggRes = await fetchItemSalesAggregates({ sector: targetSector });
@@ -406,9 +438,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               ? 'الشبكة ضعيفة — تم عرض الأرقام النهائية من الكاش المحلي دون انتظار.'
               : `تم تحميل الأرقام النهائية المجمّعة (${totalRowsAgg.toLocaleString('ar-EG')} حركة مجمّعة في ملخص خفيف).`
           );
-          if (!compactCached?.records.length || !detailedRequestedRef.current) {
-            return;
-          }
+          return;
         }
       }
 
@@ -482,6 +512,11 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
       setIsLoading(false);
       setIsBackgroundSyncing(false);
       loadSalesInProgress.current = false;
+      if (pendingDetailedReloadRef.current) {
+        // مرة واحدة بس، ومن غير queueIfBusy — فمستحيل تتكرر
+        pendingDetailedReloadRef.current = false;
+        setTimeout(() => { void loadSalesData({ forceRemote: false }); }, 0);
+      }
     }
   };
 
@@ -694,20 +729,20 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   /** كل الفلاتر ما عدا الشهر — أساس حساب المقارنة الشهرية. */
   const baseSales = useMemo(() => {
     return rbacSales.filter((record) => {
-      if (selectedGroup !== 'all' && resolveItemGroup(record) !== selectedGroup) return false;
-      if (selectedRep !== 'all' && record.repName !== selectedRep) return false;
-      if (selectedWarehouse !== 'all' && resolveItemSaleBranch(record) !== selectedWarehouse) return false;
-      if (selectedFamily !== 'all' && resolveItemGroup(record) !== selectedFamily) return false;
+      if (dGroup !== 'all' && resolveItemGroup(record) !== dGroup) return false;
+      if (dRep !== 'all' && record.repName !== dRep) return false;
+      if (dWarehouse !== 'all' && resolveItemSaleBranch(record) !== dWarehouse) return false;
+      if (dFamily !== 'all' && resolveItemGroup(record) !== dFamily) return false;
       if (
-        selectedItem !== 'all' &&
-        (record.unifiedCode || record.itemCode || '').trim() !== selectedItem
+        dItem !== 'all' &&
+        (record.unifiedCode || record.itemCode || '').trim() !== dItem
       ) {
         return false;
       }
-      if (debouncedSearchTerm.trim()) {
-        const query = debouncedSearchTerm.toLowerCase().trim();
+      if (dSearchTerm.trim()) {
+        const query = dSearchTerm.toLowerCase().trim();
         const matches =
-          searchMode === 'customer'
+          dSearchMode === 'customer'
             ? Boolean(
                 record.invoicingName?.toLowerCase().includes(query) ||
                   record.customerAccount?.toLowerCase().includes(query)
@@ -728,23 +763,22 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     });
   }, [
     rbacSales,
-    selectedGroup,
-    selectedRep,
-    selectedWarehouse,
-    selectedFamily,
-    selectedItem,
+    dGroup,
+    dRep,
+    dWarehouse,
+    dFamily,
+    dItem,
     resolveItemSaleBranch,
-    resolveItemSaleSector,
-    debouncedSearchTerm,
-    searchMode
+    dSearchTerm,
+    dSearchMode
   ]);
 
   const filteredSales = useMemo(
     () =>
-      selectedMonth === 'all'
+      dMonth === 'all'
         ? baseSales
-        : baseSales.filter((record) => Number(record.month) === selectedMonth),
-    [baseSales, selectedMonth]
+        : baseSales.filter((record) => Number(record.month) === dMonth),
+    [baseSales, dMonth]
   );
 
   /** وصف مختصر للنطاق الحالي بيظهر فوق جداول تحليل الإجماليات. */
@@ -762,17 +796,17 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   // عشان لما تختار شهر تشوف المناديب/الفروع المتاحة فعليًا وتقدر تكمل تضييق.
   const monthScopedSales = useMemo(
     () =>
-      selectedMonth === 'all'
+      dMonth === 'all'
         ? rbacSales
-        : rbacSales.filter((record) => Number(record.month) === selectedMonth),
-    [rbacSales, selectedMonth]
+        : rbacSales.filter((record) => Number(record.month) === dMonth),
+    [rbacSales, dMonth]
   );
 
   const matchesSearchFilter = React.useCallback(
     (record: CustomerItemSaleRecord): boolean => {
-      if (!debouncedSearchTerm.trim()) return true;
-      const query = debouncedSearchTerm.toLowerCase().trim();
-      return searchMode === 'customer'
+      if (!dSearchTerm.trim()) return true;
+      const query = dSearchTerm.toLowerCase().trim();
+      return dSearchMode === 'customer'
         ? Boolean(
             record.invoicingName?.toLowerCase().includes(query) ||
               record.customerAccount?.toLowerCase().includes(query)
@@ -788,7 +822,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               record.repName?.toLowerCase().includes(query)
           );
     },
-    [debouncedSearchTerm, searchMode]
+    [dSearchTerm, dSearchMode]
   );
 
   /**
@@ -810,11 +844,11 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
       const branch = resolveItemSaleBranch(record);
       const code = (record.unifiedCode || record.itemCode || '').trim();
 
-      const groupOk = selectedGroup === 'all' || group === selectedGroup;
-      const repOk = selectedRep === 'all' || record.repName === selectedRep;
-      const branchOk = selectedWarehouse === 'all' || branch === selectedWarehouse;
-      const familyOk = selectedFamily === 'all' || group === selectedFamily;
-      const itemOk = selectedItem === 'all' || code === selectedItem;
+      const groupOk = dGroup === 'all' || group === dGroup;
+      const repOk = dRep === 'all' || record.repName === dRep;
+      const branchOk = dWarehouse === 'all' || branch === dWarehouse;
+      const familyOk = dFamily === 'all' || group === dFamily;
+      const itemOk = dItem === 'all' || code === dItem;
 
       if (repOk && branchOk && familyOk && itemOk && group && group !== 'عام') groups.add(group);
       if (groupOk && branchOk && familyOk && itemOk && record.repName) reps.add(record.repName);
@@ -833,11 +867,11 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     matchesSearchFilter,
     resolveItemGroup,
     resolveItemSaleBranch,
-    selectedGroup,
-    selectedRep,
-    selectedWarehouse,
-    selectedFamily,
-    selectedItem
+    dGroup,
+    dRep,
+    dWarehouse,
+    dFamily,
+    dItem
   ]);
 
   const distinctGroups = useMemo(() => {
@@ -890,28 +924,6 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     return Array.from(map.values()).sort((a, b) => a.month - b.month);
   }, [baseSales]);
 
-  const computedDiagnostics = useMemo(() => {
-    // التشخيص للمطور/الدعم فقط — من غير كده كنا بنمر على 126 ألف صف لكل مستخدم.
-    if (!canSeeDiagnostics) {
-      return {
-        supabaseCount: 0,
-        loadedCount: 0,
-        numericValuesCount: 0,
-        afterRbacCount: 0,
-        afterFiltersCount: 0
-      };
-    }
-    const numericValuesCount = salesRecords.filter(
-      (r) => Number(r.quantity || 0) > 0 || Number(r.amount || 0) > 0
-    ).length;
-    return {
-      supabaseCount: supabaseCount ?? 0,
-      loadedCount: salesRecords.length,
-      numericValuesCount,
-      afterRbacCount: rbacSales.length,
-      afterFiltersCount: filteredSales.length
-    };
-  }, [canSeeDiagnostics, salesRecords, rbacSales, filteredSales, supabaseCount]);
 
   const customerSummaries = useMemo(
     () => aggregateCustomerItemSales(filteredSales, customers),
@@ -954,23 +966,34 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     [previousMonthSales]
   );
 
-  const groupMix = useMemo(() => buildGroupInsights(filteredSales), [filteredSales]);
+  const groupMix = useMemo(
+    () =>
+      activeView === 'overview'
+        ? buildGroupInsights(filteredSales)
+        : { groups: [], totalAmount: 0, totalItems: 0, totalQuantity: 0 },
+    [activeView, filteredSales]
+  );
 
   const itemRankingsBundle = useMemo(
     () =>
-      buildItemRankingsBundle(filteredSales, previousMonthSales, {
-        topAmountLimit: 10,
-        topQtyLimit: 10,
-        slowLimit: 6,
-      }),
-    [filteredSales, previousMonthSales]
+      activeView !== 'overview'
+        ? { topByAmount: [], topByQuantity: [], slowMovers: [] }
+        : buildItemRankingsBundle(filteredSales, previousMonthSales, {
+            topAmountLimit: 10,
+            topQtyLimit: 10,
+            slowLimit: 6,
+          }),
+    [activeView, filteredSales, previousMonthSales]
   );
 
   const topItemsByValue = itemRankingsBundle.topByAmount;
   const topItemsByQuantity = itemRankingsBundle.topByQuantity;
   const slowMovers = itemRankingsBundle.slowMovers;
 
-  const monthlyPerformance = useMemo(() => buildMonthlyPerformance(baseSales, 6), [baseSales]);
+  const monthlyPerformance = useMemo(
+    () => (activeView === 'overview' ? buildMonthlyPerformance(baseSales, 6) : []),
+    [activeView, baseSales]
+  );
 
   const monthlyPerformanceGrowth = useMemo(() => {
     if (monthlyPerformance.length < 2) return null;
@@ -979,7 +1002,10 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     return growthPct(last.amount, before.amount);
   }, [monthlyPerformance]);
 
-  const monthlyCustomerRows = useMemo(() => buildMonthlyCustomerAnalysis(baseSales), [baseSales]);
+  const monthlyCustomerRows = useMemo(
+    () => (activeView === 'overview' ? buildMonthlyCustomerAnalysis(baseSales) : []),
+    [activeView, baseSales]
+  );
 
   /**
    * الجداول الشهرية التفصيلية الـ4 في لفة واحدة فقط، ولا تُحسب إطلاقاً في وضع
@@ -1088,7 +1114,10 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     };
   }, [filteredSales, selectedRep]);
 
-  const repPerformance = useMemo(() => buildRepPerformance(filteredSales, 6), [filteredSales]);
+  const repPerformance = useMemo(
+    () => (activeView === 'overview' ? buildRepPerformance(filteredSales, 6) : []),
+    [activeView, filteredSales]
+  );
 
   // حساب الأصناف الراكدة ثقيل (نصف ثانية+ على 126 ألف صف) — بنأجّله لما بعد
   // أول رسم عشان الصفحة تفتح فورًا، والكارت بيعرض «...» لحد ما يخلص.
@@ -1281,7 +1310,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
       />
 
       {showClearConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4" dir="rtl">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4" dir="rtl">
           <div className="bg-white rounded-2xl w-full max-w-full sm:max-w-md p-5 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
@@ -1357,7 +1386,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               </button>
             )}
 
-            {(salesRecords.length > 0 || isAdminOrDev) && (
+            {canManageData && (
               <button
                 type="button"
                 onClick={() => setToolsOpen((v) => !v)}
@@ -1372,7 +1401,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
           </div>
         </div>
 
-        {toolsOpen && (
+        {canManageData && toolsOpen && (
           <div className="mt-2 flex flex-col sm:flex-row sm:w-fit flex-wrap gap-1.5 rounded-xl border border-white/15 bg-white/5 p-1.5">
             {customers.length > 0 && salesRecords.length > 0 && (
               <button
@@ -1385,7 +1414,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                 ربط الفروع والمناديب
               </button>
             )}
-            {isAdminOrDev && (
+            {canManageData && (
               <button
                 type="button"
                 onClick={() => { setToolsOpen(false); void handleFetchFromSupabase(); }}
@@ -1397,15 +1426,6 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                 {isSupabaseFetching ? 'جاري السحب...' : 'جلب الحركات الخام (اختياري)'}
               </button>
             )}
-            <button
-              type="button"
-              disabled
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg border border-white/15 bg-white/10 text-white font-bold text-[11px] transition cursor-not-allowed opacity-50"
-              title="تصدير Excel معطل — متاح للفواتير فقط"
-            >
-              <Download className="w-3.5 h-3.5" />
-              تصدير Excel (مغلق)
-            </button>
           </div>
         )}
 
@@ -1423,7 +1443,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                 </span>
               )}
               {supabaseCount === 0 && salesRecords.length > 0 && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[var(--app-risk-tint)] rounded-lg text-[var(--app-risk-text)] font-bold border border-[var(--app-risk-line)] animate-pulse">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[var(--app-risk-tint)] rounded-lg text-[var(--app-risk-text)] font-bold border border-[var(--app-risk-line)]">
                   <AlertTriangle className="w-3.5 h-3.5 text-[var(--app-risk-text)]" />
                   قاعدة Supabase فارغة (0) — يلزم المزامنة السحابية
                 </span>
@@ -1480,67 +1500,11 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
           </div>
         )}
 
-      {/* تشخيص عدد السجلات في كل مرحلة (لتعقب مصدر المشكلة) */}
-      {salesRecords.length > 0 && canSeeDiagnostics && (
-        <section className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 text-[10px]">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="font-black text-slate-700 flex items-center gap-1.5">
-              <AlertTriangle className="w-3 h-3 text-[var(--app-warn-text)]" />
-              تشخيص أعداد السجلات حسب المرحلة
-            </h3>
-            <span className="text-slate-400 font-bold">يساعد في تحديد ما إذا كانت المشكلة في التحميل أو التحويل أو الصلاحيات أو الفلاتر</span>
-          </div>
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-            <div className="bg-white border border-slate-200 rounded-xl p-2.5">
-              <div className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">Supabase (السحابة)</div>
-              <div className="text-lg font-black text-[var(--app-navy-text)]">{computedDiagnostics.supabaseCount.toLocaleString('ar-EG')}</div>
-              <div className="text-[9px] text-slate-400 mt-0.5">سجلات موجودة على السحابة</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-2.5">
-              <div className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">بعد التحميل (الصفحة)</div>
-              <div className="text-lg font-black text-[var(--app-warn-text)]">{computedDiagnostics.loadedCount.toLocaleString('ar-EG')}</div>
-              <div className="text-[9px] text-slate-400 mt-0.5">سجلات وصلت للعرض</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-2.5">
-              <div className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">قيم رقمية أكبر من صفر</div>
-              <div className="text-lg font-black text-[var(--app-ok-text)]">{computedDiagnostics.numericValuesCount.toLocaleString('ar-EG')}</div>
-              <div className="text-[9px] text-slate-400 mt-0.5">سجلات فيها كمية أو مبلغ &gt; 0</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-2.5">
-              <div className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">بعد الصلاحيات (RBAC)</div>
-              <div className="text-lg font-black text-[var(--app-ok-text)]">{computedDiagnostics.afterRbacCount.toLocaleString('ar-EG')}</div>
-              <div className="text-[9px] text-slate-400 mt-0.5">سجلات مسموح للمستخدم رؤيتها</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-2.5">
-              <div className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">بعد الفلاتر</div>
-              <div className="text-lg font-black text-[var(--app-risk-text)]">{computedDiagnostics.afterFiltersCount.toLocaleString('ar-EG')}</div>
-              <div className="text-[9px] text-slate-400 mt-0.5">سجلات داخل الشهر والفئة المحددين</div>
-            </div>
-          </div>
-          {computedDiagnostics.loadedCount > 0 && computedDiagnostics.afterFiltersCount === 0 && (
-            <div className="mt-2.5 bg-[var(--app-warn-tint)] border border-[var(--app-warn-line)] rounded-lg p-2 text-[var(--app-warn-text)] text-[10px]">
-              <AlertTriangle className="w-3.5 h-3.5 inline mr-1.5" />
-              كل السجلات المحملة ({computedDiagnostics.loadedCount.toLocaleString('ar-EG')}) تُستبعد بواسطة الفلاتر الحالية — راجع الشهر والفئة والمندوب والفرع المختارين.
-            </div>
-          )}
-          {computedDiagnostics.loadedCount > 0 && computedDiagnostics.numericValuesCount === 0 && (
-            <div className="mt-2.5 bg-[var(--app-risk-tint)] border border-[var(--app-risk-line)] rounded-lg p-2 text-[var(--app-risk-text)] text-[10px]">
-              <AlertCircle className="w-3.5 h-3.5 inline mr-1.5" />
-              لا توجد سجلات فيها كمية أو مبلغ أكبر من صفر — قد تكون المشكلة في تحويل الأرقام من الملف المرفوع.
-            </div>
-          )}
-          {computedDiagnostics.supabaseCount > 0 && computedDiagnostics.loadedCount === 0 && (
-            <div className="mt-2.5 bg-[var(--app-navy-tint)] border border-[var(--app-navy-line)] rounded-lg p-2 text-[var(--app-navy-text)] text-[10px]">
-              <CloudDownload className="w-3.5 h-3.5 inline mr-1.5" />
-              يوجد سجلات في Supabase ({computedDiagnostics.supabaseCount.toLocaleString('ar-EG')}) لكن لم تصل لأي سجل للصفحة — تأكد من الاتصال بالسحابة أو اضغط «تحديث».
-            </div>
-          )}
-        </section>
-      )}
+
 
       {/* RBAC Filter Warning Banner when sales exist but user role filters them out */}
       {salesRecords.length > 0 && rbacSales.length === 0 && (
-        <div className="bg-[var(--app-warn-tint)] border-2 border-[var(--app-warn-line)] rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-[var(--app-warn-text)] shadow-sm animate-in fade-in">
+        <div className="bg-[var(--app-warn-tint)] border-2 border-[var(--app-warn-line)] rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-[var(--app-warn-text)] shadow-sm">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-6 h-6 text-[var(--app-warn-text)] shrink-0 mt-0.5" />
             <div>
@@ -1581,10 +1545,10 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
 
       {/* Prominent Cloud Sync Banner when local records exist but Supabase is empty */}
       {salesRecords.length > 0 && supabaseCount !== null && supabaseCount === 0 && (
-        <div className="bg-gradient-to-r from-[var(--app-warn)] via-[var(--app-warn)] to-[var(--app-warn)] rounded-3xl p-5 sm:p-6 text-white shadow-xl shadow-amber-500/20 animate-in fade-in">
+        <div className="bg-gradient-to-r from-[var(--app-warn)] via-[var(--app-warn)] to-[var(--app-warn)] rounded-3xl p-5 sm:p-6 text-white shadow-xl shadow-amber-500/20">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center shrink-0 border border-white/30 shadow-inner">
+              <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center shrink-0 border border-white/30 shadow-inner">
                 <CloudUpload className="w-6 h-6 text-white" />
               </div>
               <div className="space-y-1">
@@ -1653,7 +1617,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
             onOpenDetailed={() => {
               detailedRequestedRef.current = true;
               setShowDetailed(true);
-              void loadSalesData({ forceRemote: false });
+              void loadSalesData({ forceRemote: false, queueIfBusy: true });
             }}
           />
         </React.Suspense>
@@ -1849,6 +1813,9 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               >
                 بالعميل فقط
               </button>
+              {isFilterPending && (
+                <span className="text-[10px] font-bold text-amber-600 animate-pulse mr-auto">جارٍ تحديث النتائج...</span>
+              )}
             </div>
           </div>
 
@@ -2069,14 +2036,6 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
             </div>
           )}
 
-          {isAdminOrDev && (
-            <MonthlyAggregateCard
-              sector={activeSectorFilter}
-              records={salesRecords}
-              resolveSector={resolveItemSaleSector}
-            />
-          )}
-
           <ItemSalesKpiCards
             comparison={comparison}
             totalQuantity={periodTotals.quantity}
@@ -2096,9 +2055,17 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
             resolveBranch={resolveItemSaleBranch}
           />
 
+          {canManageData && (
+            <MonthlyAggregateCard
+              sector={activeSectorFilter}
+              records={salesRecords}
+              resolveSector={resolveItemSaleSector}
+            />
+          )}
+
           {/* بطاقة تفاصيل العميل المختار من بحث العملاء */}
           {selectedSearchCustomer && (
-            <section className="bg-white rounded-2xl border border-slate-200 shadow-[0_2px_10px_rgba(15,43,56,0.04)] p-4 sm:p-5">
+            <section className="cis-osama bg-white rounded-2xl border border-slate-200 shadow-[0_2px_10px_rgba(15,43,56,0.04)] p-4 sm:p-5">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-[var(--app-navy-tint)] text-[var(--app-navy-text)] flex items-center justify-center font-black text-sm shrink-0">
@@ -2356,7 +2323,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
 
           {/* تحليل الصنف والعائلة بالشهور + مبيعات الفروع — مقفول افتراضياً في وضع الأرقام النهائية لمنع التهنيج */}
           {summaryOnlyMode || !showDetailedPivots ? (
-            <section className="bg-[var(--app-card)] rounded-2xl border border-[var(--app-border)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <section className="cis-osama bg-[var(--app-card)] rounded-2xl border border-[var(--app-border)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-xs sm:text-sm font-black text-[var(--app-text)]">
                   الجداول الشهرية التفصيلية مخفية لسرعة الأداء

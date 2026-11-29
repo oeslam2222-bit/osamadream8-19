@@ -19,7 +19,9 @@ import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
 import { MONTH_NAMES_MAP } from '../../services/customerItemSalesService';
 import { formatCurrency } from '../../services/invoiceService';
 import {
+  buildItemSalesCrossDocs,
   fetchItemSalesCrossDocs,
+  fetchItemSalesForRepExact,
   ItemSalesAggDoc,
   ItemSalesCrossDoc,
   ItemSalesSector,
@@ -27,6 +29,7 @@ import {
 import '../../styles/sales-summary.css';
 import '../../styles/item-sales-polish.css';
 import '../../styles/item-sales-table-polish.css';
+import '../../styles/item-sales-mobile.css';
 
 /* ---------------------------------------------------------------- helpers */
 const nf = (n: number) => Math.round(n || 0).toLocaleString('en-US');
@@ -146,15 +149,6 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
   useEffect(() => { setExpanded(null); setLimit(50); }, [tab, sector, branch, rep, monthFrom, monthTo, query, sortBy]);
   useEffect(() => { setBranch(''); setRep(''); }, [sector]);
 
-  // أول فتح: آخر شهر متاح بس (بدل كل الشهور) — أسرع بكتير. المستخدم يوسّع المدى من «من/إلى».
-  const [rangeInit, setRangeInit] = useState(false);
-  useEffect(() => {
-    if (rangeInit || availableMonths.length === 0) return;
-    const last = availableMonths[availableMonths.length - 1];
-    setMonthFrom(last);
-    setMonthTo(last);
-    setRangeInit(true);
-  }, [rangeInit, availableMonths]);
   const from = monthFrom || availableMonths[0] || 1;
   const to = monthTo || availableMonths[availableMonths.length - 1] || 12;
   const months = useMemo(() => availableMonths.filter((m) => m >= Math.min(from, to) && m <= Math.max(from, to)), [availableMonths, from, to]);
@@ -192,10 +186,20 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
     let alive = true;
     setCrossLoading(true);
     fetchItemSalesCrossDocs(crossKind, crossName, sector, months)
-      .then((res) => {
+      .then(async (res) => {
+        let docs = res.docs;
+        // بديل: لو الملفات المجمّعة للمندوب لسه ماتعملتش، نحسبها من جدول مبيعات الأصناف نفسه (مندوب واحد بس = طلب صغير)
+        if (docs.length === 0 && crossKind === 'r') {
+          try {
+            const rows = await fetchItemSalesForRepExact(crossName);
+            docs = buildItemSalesCrossDocs(rows, {
+              resolveSector: (r) => ((r as any).sector === 'electrical' ? 'electrical' : (r as any).sector === 'home' ? 'home' : sector),
+            }).filter((d) => d.kind === 'r' && d.name === crossName && d.sector === sector);
+          } catch {}
+        }
         if (!alive) return;
-        setRemoteCross(res.docs);
-        setCrossMissing(res.docs.length === 0);
+        setRemoteCross(docs);
+        setCrossMissing(docs.length === 0);
       })
       .finally(() => alive && setCrossLoading(false));
     return () => { alive = false; };
@@ -483,7 +487,7 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
             )}
           </div>
 
-          {(branch || rep || search || monthFrom || monthTo) && (
+          {Boolean(branch || rep || search || monthFrom || monthTo) && (
             <button type="button" className="si-reset" onClick={() => { setBranch(''); setRep(''); setSearch(''); setMonthFrom(0); setMonthTo(0); }}>
               مسح الفلاتر
             </button>
@@ -554,6 +558,7 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
         <section className="ss-card">
           <div className="ss-cardhead"><h3 className="ss-h3"><BarChart3 className="w-4 h-4" />الإجمالي بالشهور</h3><div className="si-legend-inline" aria-hidden="true"><span><i className="is-max" />الأعلى</span><span><i className="is-min" />الأقل</span><span><i />عادي</span></div></div>
           <div className="ss-chart">
+            {data.totalA === 0 ? <div className="ss-empty">لا توجد بيانات</div> : (
             <ResponsiveContainer width="100%" height={240}>
               <BarChart data={data.monthTotals} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
                 <CartesianGrid vertical={false} className="ss-grid" />
@@ -572,6 +577,7 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
+            )}
           </div>
         </section>
       </div>
@@ -587,7 +593,7 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
                 <div key={x.name} className="si-rkc__r">
                   <div className="si-rkc__l">
                     <span className="si-rkc__n">{i + 1}</span>
-                    <span className="si-rkc__name" title={x.name}>{x.name}</span>
+                    <span className="si-rkc__name" title={x.name}>{/^n\/?a$/i.test(x.name.trim()) ? 'بدون مندوب' : x.name}</span>
                     <b className="ss-num">{compact(x.a)}</b>
                   </div>
                   <div className="ss-track"><div className="ss-fill" style={{ width: `${(x.a / max) * 100}%` }} /></div>
