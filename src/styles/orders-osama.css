@@ -1,0 +1,108 @@
+/* أوامر البيع والاعتمادات — كروت أسامة: لون الكرت حسب المرحلة (نفس ألوان كروت الحالات اللي فوق) + تصميم مضغوط */
+.ord-card[data-stage='supervisor'] { --st: var(--kpi-warn, #d97706);      --sa: var(--kpi-warn-a, #b45309); }
+.ord-card[data-stage='admin']      { --st: var(--kpi-sales, #2563eb);     --sa: var(--kpi-sales-a, #1d4ed8); }
+.ord-card[data-stage='prep']       { --st: var(--kpi-promo, #7c3aed);     --sa: var(--kpi-promo-a, #6d28d9); }
+.ord-card[data-stage='delivery']   { --st: var(--kpi-due, #0891b2);       --sa: var(--kpi-due-a, #0e7490); }
+.ord-card[data-stage='closed']     { --st: var(--kpi-collection, #059669); --sa: var(--kpi-collection-a, #047857); }
+.ord-card[data-stage='cancelled']  { --st: var(--kpi-debt, #e11d48);      --sa: var(--kpi-debt-a, #be123c); }
+.ord-n[data-k='supervisor'] { --c: var(--kpi-warn, #d97706); }
+.ord-n[data-k='admin']      { --c: var(--kpi-sales, #2563eb); }
+.ord-n[data-k='prep']       { --c: var(--kpi-promo, #7c3aed); }
+.ord-n[data-k='delivery']   { --c: var(--kpi-due, #0891b2); }
+.ord-n[data-k='closed']     { --c: var(--kpi-collection, #059669); }
+
+/* الكرت مضغوط */
+.ord-card { border-top-width: 0 !important; border-radius: 16px; box-shadow: 0 8px 20px -14px var(--st); }
+.ord-hd { padding: 9px 12px; gap: 6px; }
+.ord-av { width: 32px; height: 32px; flex-basis: 32px; border-radius: 10px; font-size: 14px; }
+.ord-hd__name { font-size: 14px; }
+.ord-chips > span { padding: 2px 8px; font-size: 10.5px; }
+.ord-bd { padding: 10px 12px; gap: 8px; }
+.ord-am b { font-size: 18px; color: var(--st); }
+html.dark .ord-am b { color: color-mix(in srgb, var(--st) 55%, #fff); }
+
+/* شريط المراحل: كل المراحل بأسمائها حتى على الموبايل */
+.ord-trk { padding-bottom: 2px; }
+.ord-dot { width: 20px; height: 20px; font-size: 10px; }
+.ord-n:not(:last-child)::after { top: 9px; }
+.ord-nl { font-size: 10px; }
+@media (max-width: 420px) {
+  .ord-nl { display: block !important; position: static !important; font-size: 9px; white-space: normal; }
+  .ord-n.is-now .ord-nl { position: static !important; }
+  .ord-trk { padding-bottom: 0; }
+}
+
+/* الأزرار */
+.ord-btn { min-height: 34px; padding: 6px 12px; border-radius: 11px; font-weight: 900; }
+.ord-btn--primary {
+  border: 0; color: #fff; background: linear-gradient(135deg, var(--sa), var(--st));
+  box-shadow: 0 6px 14px -6px var(--st);
+}
+.ord-btn--primary:hover { background: linear-gradient(135deg, var(--sa), var(--st)); }
+.ord-btn--ghost { background: var(--app-card); border: 1.5px solid var(--app-border); }
+.ord-btn--ghost:hover { border-color: var(--st); background: color-mix(in srgb, var(--st) 8%, var(--app-card)); }
+.ord-btn--danger {
+  border: 1.5px solid color-mix(in srgb, var(--kpi-debt, #e11d48) 40%, var(--app-border));
+  color: var(--kpi-debt, #be123c); background: color-mix(in srgb, var(--kpi-debt, #e11d48) 8%, var(--app-card));
+}
+.ord-btn--danger:hover { background: var(--kpi-debt, #e11d48); color: #fff; }
+
+/* زرار عرض البنود: أخف */
+.ord-items-btn {
+  padding: 7px 10px; border-radius: 10px; border: 1.5px dashed color-mix(in srgb, var(--st) 45%, var(--app-border));
+  color: var(--st); background: color-mix(in srgb, var(--st) 6%, var(--app-card)); font-weight: 900;
+}
+.ord-items-btn:hover { background: color-mix(in srgb, var(--st) 12%, var(--app-card)); color: var(--st); }
+
+/* كروت ملخص أعلى الصفحة (أوامر مفتوحة / قيمة / بانتظار اعتمادي) */
+.ord-hk { border: 0 !important; color: #fff;
+  background: linear-gradient(135deg, var(--ka), var(--kc)) !important;
+  box-shadow: 0 6px 14px -8px var(--kc); }
+.ord-hk--sales      { --ka: var(--kpi-sales-a, #1d4ed8);      --kc: var(--kpi-sales, #2563eb); }
+.ord-hk--collection { --ka: var(--kpi-collection-a, #047857); --kc: var(--kpi-collection, #059669); }
+.ord-hk--warn       { --ka: var(--kpi-warn-a, #b45309);       --kc: var(--kpi-warn, #d97706); }
+.ord-hk > div { color: #fff !important; }
+.ord-hk > div:first-child { opacity: .92; }
+
+/* ===== شريط الفلاتر والأزرار (نهاري + ليلي) ===== */
+.ord-filters { border: 1px solid var(--app-border); border-radius: 16px; padding: 10px; background: var(--app-card);
+  box-shadow: 0 6px 16px -12px rgba(15, 23, 42, .35); }
+.ord-filters .orders-search input, .ord-filters input[type="text"], .ord-filters input[type="search"] {
+  height: 44px; border-radius: 12px !important; background: color-mix(in srgb, var(--kpi-sales, #2563eb) 5%, var(--app-card)) !important;
+  border: 1.5px solid var(--app-border) !important; color: var(--app-text) !important; font-weight: 700;
+}
+.ord-filters input:focus { border-color: var(--kpi-sales, #2563eb) !important; outline: 0;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--kpi-sales, #2563eb) 20%, transparent); }
+.ord-filters .tg-select, .ord-filters select {
+  height: 44px; border-radius: 12px !important; font-weight: 900; color: var(--app-text) !important;
+  background-color: color-mix(in srgb, var(--kpi-sales, #2563eb) 7%, var(--app-card)) !important;
+  border: 1.5px solid color-mix(in srgb, var(--kpi-sales, #2563eb) 35%, var(--app-border)) !important;
+}
+.ord-filters select option { color: #0f172a; background: #fff; }
+
+button.ord-tb { height: 44px; border-radius: 12px !important; font-weight: 900; transition: transform .12s, filter .15s, border-color .15s; }
+button.ord-tb:active { transform: scale(.97); }
+button.ord-tb--new {
+  border: 0 !important; color: #fff !important;
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important;
+  box-shadow: 0 8px 18px -8px var(--kpi-sales, #2563eb);
+}
+button.ord-tb--new:hover { filter: brightness(1.08); }
+button.ord-tb--refresh {
+  background: var(--app-card) !important; color: var(--app-text) !important;
+  border: 1.5px solid var(--app-border) !important;
+}
+button.ord-tb--refresh:hover { border-color: var(--kpi-sales, #2563eb) !important; }
+button.ord-tb--short {
+  color: #fff !important; border: 0 !important;
+  background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706)) !important;
+  box-shadow: 0 8px 18px -8px var(--kpi-warn, #d97706);
+}
+button.ord-tb--short:hover:not(:disabled) { filter: brightness(1.08); }
+button.ord-tb--short svg, button.ord-tb--new svg { color: #fff; }
+
+/* فصل القطاع */
+.tg-seg { border: 1.5px solid var(--app-border); border-radius: 14px; padding: 3px; background: color-mix(in srgb, var(--kpi-sales, #2563eb) 6%, var(--app-card)); }
+button.tg-seg__btn { border-radius: 11px; font-weight: 900; color: var(--app-text-muted); }
+button.tg-seg__btn.is-on { color: #fff !important; background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important; box-shadow: 0 6px 14px -6px var(--kpi-sales, #2563eb); }
+button.tg-seg__btn--elec.is-on { background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706)) !important; box-shadow: 0 6px 14px -6px var(--kpi-warn, #d97706); }

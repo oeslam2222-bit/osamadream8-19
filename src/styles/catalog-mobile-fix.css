@@ -1,0 +1,25 @@
+/* الكتالوج — تنسيق الموبايل: منع الخروج برّه الشاشة (البحث/الفلاتر/السعر) وترتيب الفلاتر */
+@media (max-width: 767px) {
+  .catalog-page { width: 100%; max-width: 100%; overflow-x: clip; }
+  .catalog-page > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .catalog-hero { overflow: hidden; width: 100%; }
+  .catalog-hero > div { min-width: 0; max-width: 100%; }
+  .catalog-hero input { width: 100%; max-width: 100%; box-sizing: border-box; font-size: 13px; }
+
+  /* لوحة الفلاتر: عمودين متساويين، كل حاجة جوه الكارت */
+  .cat-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; box-sizing: border-box; }
+  .cat-filters > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .cat-filters > button, .cat-filters > .cat-price-filter, .cat-filters > .catalog-sectors { grid-column: 1 / -1; }
+  .cat-filters > button { justify-content: center; width: 100%; }
+  .cat-filters .relative { width: 100%; }
+  .cat-filters select { width: 100%; max-width: 100%; min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; padding-inline: 12px 30px; font-size: 12px; }
+  .cat-filters select + svg { inset-inline-start: auto; left: 10px; }
+
+  /* فلتر السعر: صف واحد منظّم داخل الكارت */
+  .cat-price-filter { display: grid !important; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px 8px; width: 100%; box-sizing: border-box; padding: 10px; }
+  .cat-price-filter > span:first-child { grid-column: 1 / -1; }
+  .cat-price-filter input { width: 100% !important; min-width: 0; box-sizing: border-box; }
+
+  /* كروت المخزون الأفقية */
+  .cat-kpis { max-width: 100%; }
+}

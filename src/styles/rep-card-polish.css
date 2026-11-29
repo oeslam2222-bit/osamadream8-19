@@ -62,3 +62,23 @@ html.dark .rep-grid .rp-card.rp-card { background-color: color-mix(in srgb, var(
 .rp-ft__c strong { color: var(--app-text); }
 .rp-ft__open { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; color: color-mix(in srgb, var(--rs) 75%, var(--app-text)); }
 .rp-card:hover .rp-ft__open { color: var(--rs); }
+
+/* ---- زر "عرض المزيد": من غير خلفية رمادية، وأزرق بدل البرتقالي ---- */
+.rp-more { display: flex; justify-content: center; padding: 14px 4px 6px; }
+button.rp-morebtn { min-height: 46px; padding: 0 24px; border-radius: 14px; border: 0; box-shadow: 0 8px 18px -10px var(--kpi-sales, #2563eb); background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); color: #fff; font-size: 13px; font-weight: 800; cursor: pointer; }
+button.rp-morebtn:hover { filter: brightness(1.07); }
+
+/* ---- موبايل: الكارت بعرضه كامل (الهيدر لازق في الأطراف) ومضغوط ---- */
+@media (max-width: 639px) {
+  .rp-hd { padding: 12px; gap: 10px; }
+  .rp-hd__av { width: 46px; height: 46px; border-radius: 13px; }
+  .rp-hd__name { font-size: 15px; }
+  .rp-hd__chips { margin-top: 5px; }
+  .rp-chip { font-size: 10.5px; padding: 0 8px; }
+  .rp-bd { padding: 10px 12px 12px; gap: 7px; }
+  .rp-tiles { gap: 7px; }
+  .rp-tile { padding: 8px 10px; border-radius: 12px; }
+  .rp-tile__l { font-size: 11px; }
+  .rp-tile__v { font-size: 15.5px; }
+  .rp-ft { padding-top: 8px; }
+}

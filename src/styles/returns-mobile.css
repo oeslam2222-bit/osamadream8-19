@@ -1,0 +1,35 @@
+/* returns-mobile.css — المرتجعات: لون أزرق بدل الأصفر + تنسيق الموبايل. بدون !important، توكنز فقط. */
+.rt-card[data-st='pending'] { --st: #0891b2; --sa: #0e7490; }
+
+/* أزرار مراحل المرتجع */
+button.rt-act { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); border: 0; box-shadow: none; color: #fff; }
+button.rt-act:hover { filter: brightness(1.08); }
+button.rt-ok { background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #059669)); border: 0; box-shadow: none; color: #fff; }
+button.rt-ok:hover { filter: brightness(1.08); }
+button.rt-reject { background: transparent; box-shadow: none; border: 1px solid color-mix(in srgb, #e11d48 55%, var(--app-border)); color: var(--kpi-debt, #e11d48); }
+button.rt-reject:hover { background: color-mix(in srgb, #e11d48 10%, transparent); }
+.rt-ft button { min-height: 40px; }
+
+/* مودال تسجيل مرتجع جديد */
+.rm-modal .rm-hd { background-image: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); }
+button.rm-add { padding: 6px 12px; min-height: 36px; border-radius: 10px; border: 1px solid var(--app-primary-border); background: var(--app-primary-tint); color: var(--app-primary-text); box-shadow: none; white-space: nowrap; }
+button.rm-submit { min-height: 48px; border: 0; box-shadow: none; background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); color: #fff; }
+button.rm-submit:disabled { opacity: .55; cursor: not-allowed; }
+.rm-modal input, .rm-modal select { min-width: 0; max-width: 100%; }
+.rm-modal input[type='text'], .rm-modal input[type='number'] { font-size: 16px; }
+
+@media (max-width: 639px) {
+  /* المودال شاشة كاملة: هيدر ثابت، المحتوى يتمرّر، وزر التأكيد ثابت تحت */
+  .rm-wrap { padding: 0; align-items: stretch; }
+  .rm-modal { margin: 0; border-radius: 0; min-height: 100dvh; display: flex; flex-direction: column; border: 0; }
+  .rm-modal .rm-body { max-height: none; flex: 1 1 auto; padding: 14px; }
+  .rm-modal .rm-hd { position: sticky; top: 0; z-index: 5; }
+  .rm-modal .rm-ft { position: sticky; bottom: 0; z-index: 5; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .rm-modal .rm-ft button.rm-submit { flex: 1 1 auto; }
+  .rm-modal .ret-grid.grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  /* أزرار مراحل المرتجع بعرض الكارت */
+  .rt-ft > div:last-child { width: 100%; }
+  .rt-ft > div:last-child button { flex: 1 1 100%; justify-content: center; }
+  .rt-ft > div:last-child button.rt-print, .rt-ft > div:last-child button.rt-reject { flex: 1 1 calc(50% - 4px); }
+}
+.rt-tab-on { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); }

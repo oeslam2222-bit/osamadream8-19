@@ -768,66 +768,7 @@ html.tg-compact .ds-bottom {
    تكثيف شاشات التشغيل على الموبايل: الكتالوج + المرتجعات + التحصيل + الزيارات
    ========================================================================== */
 @media (max-width: 640px) {
-  /* --- كتالوج المنتجات: عمودين + صورة مش مربعة عملاقة --- */
-  .cat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 8px !important;
-  }
-  .cat-card {
-    padding: 8px !important;
-    border-radius: 14px !important;
-    gap: 7px !important;
-  }
-  .cat-card .aspect-square {
-    aspect-ratio: auto !important;
-    height: 104px !important;
-    border-radius: 11px !important;
-  }
-  .cat-card h3 {
-    min-height: 0 !important;
-    font-size: 11.5px !important;
-    line-height: 1.35 !important;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .cat-card .text-sm.font-black {
-    font-size: 12px !important;
-  }
-  .cat-card .ml-1 {
-    font-size: 9px !important;
-  }
-  .cat-card .grid.grid-cols-2 {
-    gap: 4px !important;
-  }
-  .cat-card .grid.grid-cols-2 > div {
-    padding: 4px 3px !important;
-    border-radius: 8px !important;
-  }
-  .cat-card .grid.grid-cols-2 .text-xs {
-    font-size: 9.5px !important;
-  }
-  .cat-card .grid.grid-cols-2 .text-\[10px\] {
-    font-size: 8px !important;
-  }
-  .cat-card button.h-9.w-9 {
-    height: 28px !important;
-    width: 28px !important;
-    border-radius: 9px !important;
-  }
-  .cat-card .px-2\.5.py-1 {
-    padding: 2px 6px !important;
-    font-size: 9px !important;
-    gap: 3px !important;
-  }
-  .cat-card .px-2\.5.py-1 svg {
-    height: 11px !important;
-    width: 11px !important;
-  }
-  .cat-card .hidden.sm\:inline-flex {
-    display: none !important;
-  }
+  /* (قواعد كارت الكتالوج القديمة اتشالت — بقت في catalog-pro.css) */
 
   /* --- المرتجعات: كارت أسرع قراءة (عمود واحد لكن مكثف) --- */
   .ret-list {
@@ -1470,21 +1411,7 @@ html:not(.dark) .app-main .text-slate-300:not(.ds-pagehead *):not(.tg-hero *):no
     font-variant-numeric: tabular-nums !important;
   }
 
-  /* --- كارت الصنف --- */
-  .cat-card h3,
-  .cat-card .text-sm.font-black {
-    font-size: 13px !important;
-  }
-  .cat-card .ml-1,
-  .cat-card .grid.grid-cols-2 .text-xs,
-  .cat-card .grid.grid-cols-2 .text-\[10px\],
-  .cat-card .px-2\.5.py-1 {
-    font-size: 11px !important;
-  }
-  .cat-card button.h-9.w-9 {
-    height: 40px !important;
-    width: 40px !important;
-  }
+  /* (قواعد كارت الكتالوج القديمة اتشالت — بقت في catalog-pro.css) */
 
   /* --- المرتجعات --- */
   .ret-card .text-sm.sm\:text-base {

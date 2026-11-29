@@ -1,0 +1,57 @@
+/* العملاء — كروت وأزرار أسامة: فلاتر + أزرار الكرت + أرقام مبيعات الأصناف (نهاري/ليلي) */
+
+/* ===== شريط الفلاتر: بحث بعرض الصف كله + فلاتر في شبكة منظمة ===== */
+.cust-filters { display: grid !important; grid-template-columns: 1fr !important; gap: 10px !important; align-items: stretch !important; }
+.cust-filters .cf-search { width: 100% !important; min-width: 0 !important; flex: none !important; }
+.cust-filters .cf-search input {
+  height: 46px; border-radius: 14px !important; background: var(--app-card) !important; color: var(--app-text) !important;
+  border: 1.5px solid var(--app-border) !important; font-weight: 700;
+}
+.cust-filters .cf-search input:focus { border-color: var(--kpi-sales, #2563eb) !important; outline: 0 !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--kpi-sales, #2563eb) 20%, transparent) !important; }
+.cust-filters .cf-grid { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) !important; gap: 10px !important; width: 100%; }
+.cust-filters .cf-grid > div {
+  min-width: 0 !important; background: color-mix(in srgb, var(--kpi-sales, #2563eb) 6%, var(--app-card)) !important;
+  border: 1.5px solid var(--app-border) !important; border-radius: 14px !important; padding: 8px 12px !important;
+}
+.cust-filters .cf-grid > div:focus-within { border-color: var(--kpi-sales, #2563eb) !important; }
+.cust-filters .cf-grid > div > span { color: var(--app-text-muted) !important; font-weight: 800 !important; margin-bottom: 4px !important; display: block; }
+.cust-filters .cf-grid select { color: var(--app-text) !important; font-weight: 900 !important; background: transparent !important; }
+.cust-filters .cf-grid select option { color: #0f172a; background: #fff; }
+
+/* ===== أزرار كرت العميل ===== */
+button.cr-btn, .cr-btn { border-radius: 12px !important; font-weight: 900 !important; min-height: 40px; }
+button.cr-btn--legal {
+  border: 0 !important; color: #fff !important;
+  background: linear-gradient(135deg, var(--kpi-promo-a, #6d28d9), var(--kpi-promo, #7c3aed)) !important;
+  box-shadow: 0 8px 18px -8px var(--kpi-promo, #7c3aed) !important;
+}
+button.cr-btn--legal svg { color: #fff !important; }
+button.cr-btn--legal.is-risk { background: linear-gradient(135deg, var(--kpi-debt-a, #be123c), var(--kpi-debt, #e11d48)) !important; box-shadow: 0 8px 18px -8px var(--kpi-debt, #e11d48) !important; }
+button.cr-btn--legal:hover { filter: brightness(1.08); }
+.cr-btn--profile {
+  color: #fff !important; border: 0 !important;
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important;
+  box-shadow: 0 8px 18px -8px var(--kpi-sales, #2563eb) !important;
+}
+.cr-btn--profile svg { color: #fff !important; }
+
+/* ===== مبيعات الأصناف: كروت الأرقام بكروت أسامة وأرقام كبيرة وواضحة ===== */
+.isp-k {
+  border: 0 !important; border-radius: 14px !important; padding: 10px 12px !important; color: #fff !important;
+  background: linear-gradient(135deg, var(--ka), var(--kc)) !important; box-shadow: 0 8px 18px -10px var(--kc);
+}
+.isp-k--sales { --ka: var(--kpi-sales-a, #1d4ed8);      --kc: var(--kpi-sales, #2563eb); }
+.isp-k--qty   { --ka: var(--kpi-collection-a, #047857); --kc: var(--kpi-collection, #059669); }
+.isp-k--items { --ka: var(--kpi-promo-a, #6d28d9);      --kc: var(--kpi-promo, #7c3aed); }
+.isp-k--cust  { --ka: var(--kpi-warn-a, #b45309);       --kc: var(--kpi-warn, #d97706); }
+.isp-k > div:first-child, .isp-k > div:first-child * { color: #fff !important; opacity: .95; font-size: 11px !important; font-weight: 800 !important; }
+.isp-k > div:last-child { color: #fff !important; font-size: 20px !important; font-weight: 900 !important; line-height: 1.2; margin-top: 4px !important; }
+
+/* زرار عرض كل الزيارات */
+button.cp-more-visits {
+  width: 100%; height: 40px; border-radius: 12px !important; font-weight: 900; font-size: 12px; cursor: pointer;
+  color: var(--kpi-sales, #1d4ed8) !important; background: color-mix(in srgb, var(--kpi-sales, #2563eb) 8%, var(--app-card)) !important;
+  border: 1.5px dashed color-mix(in srgb, var(--kpi-sales, #2563eb) 45%, var(--app-border)) !important; box-shadow: none !important;
+}
+button.cp-more-visits:hover { background: color-mix(in srgb, var(--kpi-sales, #2563eb) 14%, var(--app-card)) !important; }

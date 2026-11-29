@@ -27,6 +27,39 @@
 .vp-page .vp-unv [class*='text-slate-900'] { color: var(--app-text); }
 .vp-page .vp-unv [class*='text-slate-600'], .vp-page .vp-unv [class*='text-slate-500'] { color: var(--app-text-muted); }
 
+/* أولوية زيارات اليوم — صف ذكي بدل قائمة طويلة */
+.vp-page .vp-prio { background: color-mix(in srgb, var(--vp-warn) 12%, var(--app-card)); border: 1px solid color-mix(in srgb, var(--vp-warn) 40%, var(--app-border)); }
+.vp-page .vp-prio__row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border-radius: 14px;
+  background: var(--app-card);
+  border: 1px solid var(--app-border);
+  border-inline-start: 4px solid var(--vp-warn);
+  transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+}
+.vp-page .vp-prio__row:hover { transform: translateY(-1px); box-shadow: 0 10px 22px -18px var(--vp-warn); }
+.vp-page .vp-prio__row[data-level='high'] { border-inline-start-color: var(--vp-risk); background: color-mix(in srgb, var(--vp-risk) 6%, var(--app-card)); }
+.vp-page .vp-prio__row[data-level='mid']  { border-inline-start-color: var(--vp-warn); }
+.vp-page .vp-prio__row[data-level='low']  { border-inline-start-color: var(--vp-info); }
+.vp-page .vp-prio__rank { display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 auto; border-radius: 10px; background: var(--app-card-secondary, var(--app-card)); font-size: 14px; }
+.vp-page .vp-prio__lvl { font-size: 10px; font-weight: 900; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.vp-page .vp-prio__lvl--high { background: color-mix(in srgb, var(--vp-risk) 16%, transparent); color: var(--vp-risk); }
+.vp-page .vp-prio__lvl--mid  { background: color-mix(in srgb, var(--vp-warn) 18%, transparent); color: color-mix(in srgb, var(--vp-warn) 82%, var(--app-text)); }
+.vp-page .vp-prio__lvl--low  { background: color-mix(in srgb, var(--vp-info) 14%, transparent); color: var(--vp-info); }
+.vp-page .vp-prio__go {
+  flex: 0 0 auto; min-height: 36px; padding: 7px 14px; border-radius: 12px; cursor: pointer;
+  font-size: 12px; font-weight: 900; color: #fff; border: 1px solid transparent;
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--vp-info));
+  box-shadow: 0 8px 18px -14px var(--vp-info);
+  transition: transform .12s ease, filter .15s ease;
+}
+.vp-page .vp-prio__go:hover { filter: brightness(1.06); transform: translateY(-1px); }
+.vp-page .vp-prio__go:active { transform: scale(.97); }
+@media (max-width: 640px) {
+  .vp-page .vp-prio__row { flex-wrap: wrap; }
+  .vp-page .vp-prio__go { width: 100%; justify-content: center; }
+}
+
 /* الجدول */
 .vp-page .vp-table-wrap { background: var(--app-card); border: 1px solid var(--app-border); border-radius: 18px; box-shadow: var(--app-shadow-card, 0 1px 2px rgba(15,23,42,.05)); }
 .vp-page .vp-table-wrap .tg-table thead { background: color-mix(in srgb, var(--vp-info) 10%, var(--app-card-secondary, var(--app-card))); color: var(--app-text); }
@@ -94,3 +127,25 @@
 .vp-page .vp-cov__p { color: color-mix(in srgb, var(--tone) 78%, var(--app-text)); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .vp-page .vp-cov__bar { margin-top: 7px; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--tone) 16%, transparent); overflow: hidden; }
 .vp-page .vp-cov__bar > span { display: block; height: 100%; border-radius: 4px; background: var(--tone); }
+
+/* ==========================================================================
+   إصلاح الأزرار الرمادية + تنسيق الموبايل (شريط "لم تتم زيارتهم" و"تغطية المناديب" وكروت الزيارات)
+   ========================================================================== */
+.vp-page .vp-unv > button, .vp-page .vp-cov > button { background: transparent; border: 0; box-shadow: none; padding: 0; min-height: 44px; color: var(--app-text); cursor: pointer; }
+.vp-page .vp-unv__a, .vp-page .vp-cov__a { display: inline-flex; align-items: center; white-space: nowrap; padding: 5px 12px; border-radius: 999px; font-weight: 800; }
+.vp-page .vp-unv__a { background: var(--vp-warn); color: #fff; }
+.vp-page .vp-cov__a { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--vp-info)); color: #fff; }
+.vp-page .vp-cov__bar { background: color-mix(in srgb, var(--tone) 30%, var(--app-card)); height: 8px; }
+.vp-page .vp-cov__row { padding: 9px 12px; }
+.vp-page .vp-cov__top { align-items: baseline; }
+.vp-page .vp-morebtn { min-height: 40px; }
+
+/* كارت الزيارة (موبايل): زر التفاصيل أزرق، وشريط التاريخ مرتب */
+.vp-page .visit-card .sc-btn--primary { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--vp-info)); border: 0; box-shadow: none; color: #fff; }
+.vp-page .visit-card .sc-btn--primary:hover { filter: brightness(1.07); }
+@media (max-width: 639px) {
+  .vp-page .vp-unv, .vp-page .vp-cov { padding: 10px 12px; }
+  .vp-page .vp-unv__t, .vp-page .vp-cov__t { font-size: 13.5px; line-height: 1.5; flex-wrap: wrap; }
+  .vp-page .vp-cov__t small { display: block; flex: 1 0 100%; }
+  .vp-page .visit-card { padding: 12px; }
+}

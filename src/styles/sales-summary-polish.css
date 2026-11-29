@@ -37,6 +37,24 @@
 
 /* قوائم الترتيب */
 .ss-page--sum .ss-rkc { --rc: #14b8a6; border-top: 3px solid var(--rc); }
+/* كروت المحتوى = كروت أسامة */
+.ss-page--sum .ss-card:not(.ss-kpi):not(.ss-head):not(.ss-rkc) {
+  border: 1px solid color-mix(in srgb, var(--kpi-sales, #2563eb) 26%, var(--app-border));
+  border-top: 3px solid var(--kpi-sales, #2563eb);
+  border-radius: 18px;
+  box-shadow: 0 12px 26px -20px var(--kpi-sales, #2563eb);
+}
+.ss-page--sum .ss-cardhead {
+  background: color-mix(in srgb, var(--kpi-sales, #2563eb) 10%, var(--app-card-secondary, var(--app-card)));
+  border-bottom-color: color-mix(in srgb, var(--kpi-sales, #2563eb) 24%, var(--app-border));
+}
+.ss-page--sum .ss-rkc {
+  border: 1px solid color-mix(in srgb, var(--rc) 30%, var(--app-border));
+  border-top: 3px solid var(--rc);
+  border-radius: 18px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rc) 7%, var(--app-card)), var(--app-card) 55%);
+  box-shadow: 0 12px 26px -20px var(--rc);
+}
 .ss-page--sum .ss-rkc--teal { --rc: #14b8a6; }
 .ss-page--sum .ss-rkc--violet { --rc: #8b5cf6; }
 .ss-page--sum .ss-rkc--amber { --rc: #f59e0b; }

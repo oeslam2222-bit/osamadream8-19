@@ -1,0 +1,19 @@
+/* تنسيق نموذج المرتجع */
+.ret-grid label { color: #475569; font-size: 11px; font-weight: 900; letter-spacing: 0; }
+.ret-grid input { min-height: 40px; border-radius: 12px; border: 1.5px solid #e2e8f0; transition: border-color .15s, box-shadow .15s; }
+.ret-grid input:focus { border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, .18); outline: none; }
+
+/* كارت المرتجع: الهيدر الملون يملا عرض الكارت والمبلغ ما يتقصش على الموبايل */
+.ret-card.rt-card { padding: 0 !important; overflow: hidden; }
+.ret-card.rt-card > .rt-hd { margin: 0; border-radius: 0; width: 100%; box-sizing: border-box; }
+.ret-card.rt-card > .rt-bd { margin-top: 0; }
+.rt-val { box-sizing: border-box; max-width: 100%; }
+.rt-hd__row { row-gap: 4px; }
+.rt-hd__name { font-size: 15px; }
+@media (max-width: 640px) {
+  .rt-hd { gap: 10px; }
+  .rt-hd__main { flex: 1 1 100%; }
+  .rt-val { width: 100%; }
+  .rt-ft { gap: 8px; }
+  .rt-ft .flex-wrap > button, .rt-ft button { flex: 1 1 calc(50% - 6px); justify-content: center; }
+}

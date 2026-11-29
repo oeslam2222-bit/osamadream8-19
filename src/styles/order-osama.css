@@ -1,0 +1,101 @@
+/* "كروت أسامة" — ألوان كروت الـKPI المعتمدة في التطبيق، مطبّقة على مديول الفاتورة (شكل فقط) */
+.osama-card { --ta: var(--kpi-sales-a, #1d4ed8); --tb: var(--kpi-sales, #2563eb);
+  background: linear-gradient(135deg, var(--ta), var(--tb)) !important; border: 0 !important; color: #fff !important;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--tb) 30%, transparent); }
+.osama-card--debt   { --ta: var(--kpi-debt-a, #be123c);       --tb: var(--kpi-debt, #e11d48); }
+.osama-card--due    { --ta: var(--kpi-warn-a, #b45309);       --tb: var(--kpi-warn, #d97706); }
+.osama-card--credit { --ta: var(--kpi-collection-a, #047857); --tb: var(--kpi-collection, #059669); }
+.osama-card--after  { --ta: var(--kpi-sales-a, #1d4ed8);      --tb: var(--kpi-sales, #2563eb); }
+.osama-card *, .osama-card .t-muted, .osama-card .t-navy, .osama-card .t-risk, .osama-card .t-ok, .osama-card .dream-amt { color: #fff !important; }
+.osama-card .text-\[10px\] { opacity: .92; }
+
+/* الأزرار — نفس لغة الكروت */
+button.ord-cta, button.btn-primary.ord-cta {
+  color: #fff !important; border: 0 !important; border-radius: 14px !important; font-weight: 900;
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important;
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--kpi-sales, #2563eb) 35%, transparent) !important; min-height: 44px;
+}
+button.ord-cta:last-child:not(:first-child) { }
+button.app-btn-ghost {
+  background: var(--app-card) !important; color: var(--app-text) !important; font-weight: 800;
+  border: 1.5px solid var(--app-border) !important; border-radius: 14px !important; box-shadow: none !important; min-height: 44px;
+}
+button.app-btn-ghost:hover { border-color: var(--kpi-sales, #2563eb) !important; }
+button.ord-cta:disabled { opacity: .45; box-shadow: none !important; }
+button.ord-cta:active, button.app-btn-ghost:active { transform: scale(.97); }
+
+/* كبسولات حالة المخزون ملونة وواضحة */
+.app-badge.ok   { background: color-mix(in srgb, var(--kpi-collection, #059669) 14%, var(--app-card)); color: var(--kpi-collection, #059669); font-weight: 800; }
+.app-badge.risk { background: color-mix(in srgb, var(--kpi-debt, #dc2626) 14%, var(--app-card)); color: var(--kpi-debt, #e11d48); font-weight: 800; }
+.app-badge.warn { background: color-mix(in srgb, var(--kpi-due, #d97706) 16%, var(--app-card)); color: var(--kpi-due, #b45309); font-weight: 800; }
+
+/* كروت الأصناف: شريط لون رفيع على الجنب */
+.ord-card { border: 1px solid var(--app-border); }
+
+/* شريط الإجراءات ثابت أسفل المديول: الإجمالي + التالي ظاهرين دايماً */
+.ord-sticky { position: sticky; bottom: 0; z-index: 5; backdrop-filter: blur(6px);
+  box-shadow: 0 -8px 24px rgba(15, 23, 42, .10); border: 1px solid var(--app-border); }
+.ord-sum .font-mono { color: var(--kpi-sales, #2563eb) !important; font-size: 1.35rem; font-weight: 900; }
+
+/* شريط استهلاك الحد الائتماني */
+.ord-credit { background: var(--app-card); border: 1px solid var(--app-border); border-radius: 14px; padding: 10px 12px; }
+.ord-credit__top { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 800; color: var(--app-text-muted); margin-bottom: 6px; }
+.ord-credit__top .is-ok { color: var(--kpi-collection, #059669); }
+.ord-credit__top .is-risk { color: var(--kpi-debt, #e11d48); }
+.ord-credit__track { height: 9px; border-radius: 999px; background: color-mix(in srgb, var(--app-text-muted) 18%, var(--app-card)); overflow: hidden; }
+.ord-credit__fill { height: 100%; border-radius: 999px; transition: width .3s; }
+.ord-credit__fill.is-ok { background: linear-gradient(90deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #059669)); }
+.ord-credit__fill.is-warn { background: linear-gradient(90deg, var(--kpi-due-a, #f59e0b), var(--kpi-due, #d97706)); }
+.ord-credit__fill.is-risk { background: linear-gradient(90deg, var(--kpi-debt-a, #be123c), var(--kpi-debt, #e11d48)); }
+
+/* صف الصنف مضغوط ومنظم */
+.ord-card.space-y-2\.5 { padding: 10px 12px; border-radius: 14px; border-inline-start: 4px solid var(--kpi-sales, #2563eb); }
+.ord-card.space-y-2\.5 .chip-btn.danger { padding: 6px; border-radius: 10px; }
+.ord-card.space-y-2\.5 .app-badge { padding: 2px 8px; border-radius: 999px; }
+.ord-card.space-y-2\.5 .dream-amt, .ord-card.space-y-2\.5 .font-mono.text-amber-700 { font-weight: 900; }
+
+/* ===== الملخص الجانبي (ديسكتوب/تابلت عريض) ===== */
+.ord-side { display: none; }
+@media (min-width: 1024px) {
+  .ord-body { display: grid !important; grid-template-columns: minmax(0, 1fr) 270px; gap: 16px; align-items: start; }
+  .ord-body > .ord-main { grid-column: 1; grid-row: 1; min-width: 0; }
+  .ord-body > .ord-side { grid-column: 2; grid-row: 1; display: block; position: sticky; top: 0; }
+  .ord-body.space-y-4 > * + * { margin-top: 0 !important; }
+}
+.ord-side { background: var(--app-card); border: 1px solid var(--app-border); border-radius: 16px; padding: 14px; box-shadow: 0 4px 14px rgba(15,23,42,.06); }
+.ord-side__title { font-size: 13px; font-weight: 900; color: var(--app-text); margin-bottom: 10px; }
+.ord-side__cust { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; margin-bottom: 8px; border-radius: 12px; color: #fff; font-size: 11px;
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); }
+.ord-side__cust strong { font-size: 13px; font-weight: 900; }
+.ord-side__row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; font-size: 12px; color: var(--app-text-muted); border-bottom: 1px dashed var(--app-border); }
+.ord-side__row b { color: var(--app-text); font-weight: 900; }
+.ord-side__row.is-ok b { color: var(--kpi-collection, #059669); }
+.ord-side__row.is-risk b { color: var(--kpi-debt, #e11d48); }
+.ord-side__total { margin: 10px 0; padding: 10px 12px; border-radius: 14px; color: #fff; display: flex; flex-direction: column; gap: 2px; font-size: 11px;
+  background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #059669)); }
+.ord-side__total b { font-size: 20px; font-weight: 900; }
+@media (min-width: 1024px) { .ord-sum .font-mono { font-size: 1.1rem; } }
+
+/* أزرار الإضافة السريعة + أزرار "التالي" من أي لون — نفس شكل كروت أسامة */
+button.osama-btn { border: 0 !important; border-radius: 12px !important; font-weight: 900 !important; min-height: 36px; transition: transform .12s, box-shadow .15s; }
+button.osama-btn--green { color: #fff !important; background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #059669)) !important;
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--kpi-collection, #059669) 32%, transparent); }
+button.osama-btn--ghost { color: var(--kpi-sales, #2563eb) !important; background: color-mix(in srgb, var(--kpi-sales, #2563eb) 10%, var(--app-card)) !important;
+  border: 1.5px solid color-mix(in srgb, var(--kpi-sales, #2563eb) 40%, var(--app-border)) !important; }
+button.osama-btn:active { transform: scale(.96); }
+button.osama-pill { color: #fff !important; padding: 6px 14px; border-radius: 999px; font-weight: 900; text-decoration: none !important;
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); box-shadow: 0 4px 12px color-mix(in srgb, var(--kpi-sales, #2563eb) 30%, transparent); }
+button.osama-pill svg { color: #fff; }
+/* زراير الكمية +/- داخل صف الصنف */
+.ord-card button:not(.chip-btn):not(.ord-cta):not(.osama-btn):not(.app-btn-ghost):not(.osama-pill) { font-weight: 900; }
+
+/* صورة بايظة: ما يظهرش نص الـalt ويتداخل مع الاسم */
+.ord-thumb { position: relative; overflow: hidden !important; flex: 0 0 48px; }
+.ord-thumb img, .ord-card img { font-size: 0 !important; color: transparent !important; text-indent: -9999px; overflow: hidden; }
+.ord-thumb img { width: 100%; height: 100%; object-fit: cover; }
+
+/* مسافة أسفل المحتوى عشان الشريط الثابت ما يغطيش آخر صف */
+.ord-main { padding-bottom: 12px; }
+.ord-sticky { margin-top: 8px; }
+.ord-body { scroll-padding-bottom: 96px; }
+.ord-sticky { background: var(--app-card) !important; }

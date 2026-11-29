@@ -1,0 +1,18 @@
+/* توقعات التحصيل — كروت أسامة (نفس المحتوى، بس ألوان وتنسيق) */
+.tg-grid-4:has(> .tg-kpi-big) { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)) !important; gap: 12px !important; }
+button.tg-kpi-big {
+  --ka: var(--kpi-sales-a, #1d4ed8); --kc: var(--kpi-sales, #2563eb);
+  position: relative; text-align: start; border: 0 !important; border-radius: 16px !important; padding: 14px 16px !important; color: #fff !important;
+  background: linear-gradient(135deg, var(--ka), var(--kc)) !important; box-shadow: 0 10px 22px -12px var(--kc) !important;
+  display: flex; flex-direction: column; gap: 4px; min-height: 0 !important; transition: transform .12s, filter .15s;
+}
+button.tg-kpi-big:hover { transform: translateY(-2px); filter: brightness(1.05); }
+button.tg-kpi-big--sales     { --ka: var(--kpi-collection-a, #047857); --kc: var(--kpi-collection, #059669); }
+button.tg-kpi-big--invoices  { --ka: var(--kpi-warn-a, #b45309);       --kc: var(--kpi-warn, #d97706); }
+button.tg-kpi-big--visits    { --ka: var(--kpi-promo-a, #6d28d9);      --kc: var(--kpi-promo, #7c3aed); }
+button.tg-kpi-big--customers { --ka: var(--kpi-sales-a, #1d4ed8);      --kc: var(--kpi-sales, #2563eb); }
+button.tg-kpi-big .tg-kpi-big__icon { background: rgba(255,255,255,.22) !important; color: #fff !important; border: 0 !important; }
+button.tg-kpi-big .tg-kpi-big__icon svg { color: #fff !important; }
+button.tg-kpi-big .tg-kpi-big__value { color: #fff !important; font-size: 26px !important; font-weight: 900 !important; line-height: 1.15; }
+button.tg-kpi-big .tg-kpi-big__label { color: #fff !important; font-weight: 800 !important; font-size: 12.5px !important; opacity: .96; }
+button.tg-kpi-big .tg-kpi-big__hint  { color: rgba(255,255,255,.88) !important; font-size: 11px !important; font-weight: 700 !important; }

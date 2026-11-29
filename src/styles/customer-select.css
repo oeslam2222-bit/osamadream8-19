@@ -24,3 +24,7 @@ html.dark .csel input, html.dark .csel select {
 html.dark .csel .bg-emerald-50\/60 { background: rgba(16,185,129,.14) !important; border-color: rgba(52,211,153,.4) !important; }
 html.dark .csel .text-slate-900, html.dark .csel .text-slate-700 { color: var(--app-text) !important; }
 html.dark .csel .text-slate-600, html.dark .csel .text-slate-500 { color: var(--app-text-muted) !important; }
+
+/* زر "تغيير" العميل: مش رمادي ولا أصفر */
+.csel button.csel-clear { min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--app-primary-border, #bfdbfe); background: var(--app-primary-tint, #eff6ff); color: var(--app-primary-text, #1e3a8a); box-shadow: none; cursor: pointer; }
+.csel button.csel-clear:hover { filter: brightness(1.05); text-decoration: none; }

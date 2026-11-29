@@ -1,10 +1,10 @@
-/* ==========================================================================
-   excel-polish.css — صفحة الإكسل / ربط الشيتات
-   1) إصلاح: خانة الرابط كانت راكبة على الزراير (عنصر flex من غير min-width:0).
-   2) كروت الشيتات الخمسة بلون مميز لكل كارت + نهاري/ليلي من التوكنز.
+﻿/* ==========================================================================
+   excel-polish.css â€” ØµÙØ­Ø© Ø§Ù„Ø¥ÙƒØ³Ù„ / Ø±Ø¨Ø· Ø§Ù„Ø´ÙŠØªØ§Øª
+   1) Ø¥ØµÙ„Ø§Ø­: Ø®Ø§Ù†Ø© Ø§Ù„Ø±Ø§Ø¨Ø· ÙƒØ§Ù†Øª Ø±Ø§ÙƒØ¨Ø© Ø¹Ù„Ù‰ Ø§Ù„Ø²Ø±Ø§ÙŠØ± (Ø¹Ù†ØµØ± flex Ù…Ù† ØºÙŠØ± min-width:0).
+   2) ÙƒØ±ÙˆØª Ø§Ù„Ø´ÙŠØªØ§Øª Ø§Ù„Ø®Ù…Ø³Ø© Ø¨Ù„ÙˆÙ† Ù…Ù…ÙŠØ² Ù„ÙƒÙ„ ÙƒØ§Ø±Øª + Ù†Ù‡Ø§Ø±ÙŠ/Ù„ÙŠÙ„ÙŠ Ù…Ù† Ø§Ù„ØªÙˆÙƒÙ†Ø².
    ========================================================================== */
-/* صف الرابط + الأزرار: Grid بدل Flex — عمود الرابط minmax(0,1fr) والأزرار max-content،
-   فمستحيل الخانة تركب على الزراير مهما كان عرض الشاشة أو ستايلات الأزرار العامة. */
+/* ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø· + Ø§Ù„Ø£Ø²Ø±Ø§Ø±: Grid Ø¨Ø¯Ù„ Flex â€” Ø¹Ù…ÙˆØ¯ Ø§Ù„Ø±Ø§Ø¨Ø· minmax(0,1fr) ÙˆØ§Ù„Ø£Ø²Ø±Ø§Ø± max-contentØŒ
+   ÙÙ…Ø³ØªØ­ÙŠÙ„ Ø§Ù„Ø®Ø§Ù†Ø© ØªØ±ÙƒØ¨ Ø¹Ù„Ù‰ Ø§Ù„Ø²Ø±Ø§ÙŠØ± Ù…Ù‡Ù…Ø§ ÙƒØ§Ù† Ø¹Ø±Ø¶ Ø§Ù„Ø´Ø§Ø´Ø© Ø£Ùˆ Ø³ØªØ§ÙŠÙ„Ø§Øª Ø§Ù„Ø£Ø²Ø±Ø§Ø± Ø§Ù„Ø¹Ø§Ù…Ø©. */
 .xl-url .xl-urlrow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: center; }
 .xl-url .xl-urlrow > * { min-width: 0; }
 .xl-url .xl-urlrow input { width: 100%; min-width: 0; text-overflow: ellipsis; }
@@ -15,17 +15,18 @@
 
 .xl-card { --xc: #2563eb; }
 .xl-card--1 { --xc: #2563eb; }
-.xl-card--2 { --xc: #7c3aed; }
-.xl-card--3 { --xc: #0d9488; }
-.xl-card--4 { --xc: #d97706; }
-.xl-card--5 { --xc: #db2777; }
+.xl-card--2 { --xc: #059669; }
+.xl-card--3 { --xc: #7c3aed; }
+.xl-card--4 { --xc: #0891b2; }
+.xl-card--5 { --xc: #e11d48; }
 .xl-card.xl-card {
-  background: linear-gradient(160deg, color-mix(in srgb, var(--xc) 8%, var(--app-card)), var(--app-card) 45%);
-  border: 1px solid color-mix(in srgb, var(--xc) 28%, var(--app-border));
-  border-top: 4px solid var(--xc);
-  border-radius: 22px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--xc) 6%, var(--app-card)), var(--app-card) 42%);
+  border: 1px solid color-mix(in srgb, var(--xc) 22%, var(--app-border));
+  border-top: 3px solid var(--xc) !important;
+  border-radius: 18px;
+  box-shadow: 0 10px 28px -22px color-mix(in srgb, var(--xc) 45%, #000);
 }
-.xl-card.xl-card:hover { border-color: color-mix(in srgb, var(--xc) 55%, var(--app-border)); border-top-color: var(--xc); }
+.xl-card.xl-card:hover { border-color: color-mix(in srgb, var(--xc) 45%, var(--app-border)); border-top-color: var(--xc); }
 .xl-card .xl-url {
   background: color-mix(in srgb, var(--xc) 5%, var(--app-card-secondary, var(--app-card)));
   border: 1px solid color-mix(in srgb, var(--xc) 24%, var(--app-border));
@@ -35,3 +36,4 @@
   background: color-mix(in srgb, var(--xc, #2563eb) 9%, var(--app-card));
   border: 1px solid color-mix(in srgb, var(--xc, #2563eb) 30%, var(--app-border));
 }
+

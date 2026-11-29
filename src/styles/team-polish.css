@@ -74,3 +74,36 @@ button.tm-pick.is-on svg, html.dark button.tm-pick.is-on svg { color: #fff; }
 .tm-pickdesc { --a: #1d4ed8; --c: #2563eb; background: color-mix(in srgb, var(--c) 12%, var(--app-card)); border: 1px solid color-mix(in srgb, var(--c) 40%, var(--app-border)); color: var(--app-text); }
 .tm-pickdesc__t { color: color-mix(in srgb, var(--c) 78%, var(--app-text)); }
 html.dark .tm-pickdesc__t { color: color-mix(in srgb, var(--c) 45%, #fff); }
+
+/* ===== تحسين جدول الموظفين (ويب) ===== */
+.user-manager-page .tm-dir table { border-collapse: separate; border-spacing: 0; }
+.user-manager-page .tm-dir table thead th { position: sticky; top: 0; z-index: 1; padding: 11px 12px; background: color-mix(in srgb, #2563eb 10%, var(--app-card-secondary, var(--app-card))); color: var(--app-text); border-bottom: 2px solid #2563eb; white-space: nowrap; letter-spacing: 0; }
+.user-manager-page .tm-dir table tbody td { padding: 10px 12px; vertical-align: middle; border-bottom: 1px solid color-mix(in srgb, var(--app-border) 70%, transparent); }
+.user-manager-page .tm-dir table tbody tr:nth-child(even) td { background: color-mix(in srgb, #2563eb 3%, transparent); }
+.user-manager-page .tm-dir table tbody tr:hover td { background: color-mix(in srgb, #2563eb 8%, transparent); }
+.user-manager-page .tm-dir table tbody tr:last-child td { border-bottom: 0; }
+
+/* الأفاتار بلون الدور */
+.user-manager-page .tm-dir table tbody td:first-child > div > div:first-child { background: linear-gradient(135deg, #12395a, #2563eb); border: 0; border-radius: 12px; }
+
+/* عدد العملاء المسندين */
+.user-manager-page .tm-dir .app-pill { background: color-mix(in srgb, #0d9488 12%, var(--app-card)); border: 1px solid color-mix(in srgb, #0d9488 40%, var(--app-border)); color: color-mix(in srgb, #0d9488 80%, var(--app-text)); font-weight: 800; box-shadow: none; }
+
+/* قائمة المشرف: مدمجة وبعرض ثابت */
+.user-manager-page .tm-dir table select { width: 100%; max-width: 190px; min-width: 150px; height: 34px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--app-border); background: var(--app-card); color: var(--app-text); font-size: 12px; font-weight: 700; box-shadow: none; }
+.user-manager-page .tm-dir table select:focus { border-color: #2563eb; box-shadow: 0 0 0 3px color-mix(in srgb, #2563eb 20%, transparent); outline: none; }
+
+/* أزرار الإجراءات: مربعات صغيرة بألوان واضحة */
+.user-manager-page .tm-dir table td:last-child > div { gap: 6px; flex-wrap: nowrap; }
+.user-manager-page .tm-dir table td:last-child .chip-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 10px; background: var(--app-card); border: 1px solid var(--app-border); box-shadow: none; color: var(--app-text-muted); transition: background-color .15s, border-color .15s, color .15s; }
+.user-manager-page .tm-dir table td:last-child .chip-btn:hover { background: color-mix(in srgb, #2563eb 10%, var(--app-card)); border-color: #2563eb; color: #2563eb; }
+.user-manager-page .tm-dir table td:last-child .chip-btn[title*='كلمة مرور'] { color: #b45309; border-color: color-mix(in srgb, #d97706 40%, var(--app-border)); background: color-mix(in srgb, #d97706 8%, var(--app-card)); }
+.user-manager-page .tm-dir table td:last-child .chip-btn[title*='حذف'] { color: #dc2626; border-color: color-mix(in srgb, #dc2626 40%, var(--app-border)); background: color-mix(in srgb, #dc2626 8%, var(--app-card)); }
+.user-manager-page .tm-dir table td:last-child .chip-btn[title*='حذف']:hover { background: #dc2626; border-color: #dc2626; color: #fff; }
+.user-manager-page .tm-dir table td:last-child .chip-btn[title*='كلمة مرور']:hover { background: #d97706; border-color: #d97706; color: #fff; }
+.user-manager-page .tm-dir table td:last-child .app-pill, .user-manager-page .tm-dir table td:last-child button:not(.chip-btn) { height: 34px; padding: 0 12px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
+.user-manager-page .tm-dir table td:last-child .app-pill { background: color-mix(in srgb, #2563eb 10%, var(--app-card)); border-color: color-mix(in srgb, #2563eb 40%, var(--app-border)); color: color-mix(in srgb, #2563eb 80%, var(--app-text)); }
+
+/* عناصر مساعدة */
+.user-manager-page .tm-dir .font-mono { font-family: var(--app-font, inherit); font-variant-numeric: tabular-nums; }
+.user-manager-page .tm-dir { border-radius: 18px; overflow: hidden; }

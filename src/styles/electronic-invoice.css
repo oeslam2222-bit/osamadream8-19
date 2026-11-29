@@ -259,3 +259,26 @@ html.dark .ein-footbtn--primary {
   border-color: rgba(255, 255, 255, 0.22);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset;
 }
+
+
+/* ---------- «المزيد»: الأزرار الثانوية في صف تاني بدل سكرول أفقي ---------- */
+.ein-toolbar--more { flex-wrap: wrap; overflow: visible; gap: 6px; padding-top: 8px; }
+.ein-toolbar--more .ein-tool { flex: 1 1 calc(50% - 6px); min-width: 0; }
+.ein-tool--more svg { transition: transform 0.15s ease; }
+.ein-tool--more[aria-expanded='true'] svg { transform: rotate(180deg); }
+
+/* ---------- كروت الأصناف على الموبايل ---------- */
+.ein-items-m { display: grid; gap: 8px; }
+.ein-itemcard { border: 1px solid var(--einv-line); border-radius: 14px; background: var(--einv-card); padding: 10px 12px; display: grid; gap: 8px; }
+.ein-itemcard__head { display: flex; align-items: flex-start; gap: 10px; }
+.ein-itemcard__no { flex: 0 0 auto; width: 24px; height: 24px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 900; color: #fff; background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); }
+.ein-itemcard__name { font-size: 13px; font-weight: 900; line-height: 1.5; color: var(--einv-ink-strong); overflow-wrap: anywhere; }
+.ein-itemcard__color { font-size: 11px; font-weight: 600; color: var(--einv-muted); }
+.ein-itemcard__codes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800; color: var(--einv-muted); }
+.ein-itemcard__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ein-itemcard__grid > div { background: var(--einv-paper); border: 1px solid var(--einv-line); border-radius: 10px; padding: 6px 8px; min-width: 0; }
+.ein-itemcard__grid em { display: block; font-style: normal; font-size: 10px; font-weight: 700; color: var(--einv-muted); }
+.ein-itemcard__grid b { display: block; margin-top: 1px; font-size: 12px; font-weight: 900; color: var(--einv-ink-strong); overflow-wrap: anywhere; }
+.ein-itemcard__grid > .ein-itemcard__net { background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #059669)); border-color: transparent; }
+.ein-itemcard__grid > .ein-itemcard__net em, .ein-itemcard__grid > .ein-itemcard__net b { color: #fff; }
+.ein-itemcard__stock { display: flex; flex-wrap: wrap; gap: 4px; }

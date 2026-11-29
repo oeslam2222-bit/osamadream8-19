@@ -32,9 +32,11 @@
 .cis-page .tg-report-kpi__chip { background: rgba(255, 255, 255, 0.22); border-color: rgba(255, 255, 255, 0.45); color: #ffffff; }
 
 /* ---------- تصفية النتائج ---------- */
-.cis-page .cis-filters {
+/* :not(#_) بيرفع الأولوية فوق قواعد theme-consistency اللي بتهبط حدود border-slate-* */
+.cis-page .cis-filters:not(#_) {
   background: linear-gradient(135deg, color-mix(in srgb, #0ea5e9 9%, var(--app-card)), var(--app-card) 70%);
   border: 1px solid color-mix(in srgb, #0ea5e9 24%, var(--app-border)); border-top: 3px solid #0ea5e9;
+  box-shadow: 0 12px 26px -22px #0ea5e9;
 }
 .cis-page .cis-filters select,
 .cis-page .cis-filters input { background: var(--app-card-secondary, var(--app-card)); color: var(--app-text); border-color: var(--app-border); }
@@ -47,14 +49,62 @@
 .cis-page .cis-tab--customers { --tc: #0d9488; }
 .cis-page .cis-tab--focus { --tc: #d97706; }
 .cis-page .cis-tab:hover { color: var(--app-text); background: color-mix(in srgb, var(--tc) 9%, transparent); }
-.cis-page .cis-tab.is-on { background: var(--tc); border-color: var(--tc); color: #ffffff; box-shadow: 0 6px 14px -8px var(--tc); }
+.cis-page .cis-tab.is-on {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tc) 74%, #0b1220), var(--tc));
+  border-color: transparent; color: #ffffff; box-shadow: 0 6px 14px -8px var(--tc);
+}
 
-/* ---------- كروت التحليل ---------- */
-.cis-page .cis-shell { border-top: 3px solid color-mix(in srgb, var(--app-primary, #2563eb) 65%, var(--app-border)); }
+/* ---------- كروت التحليل = كروت أسامة (نفس pm-grp / tm-dir) ---------- */
+/* النغمة الافتراضية أزرق — والتوهّج جاي من أيقونة الرأس لو الكرت ليه لون تاني */
+.cis-page .cis-shell,
+.cis-page .cis-osama { --gc: var(--kpi-sales, #2563eb); }
+.cis-page .cis-shell:has(> header [class*="violet-tint"]) { --gc: var(--kpi-promo, #7c3aed); }
+.cis-page .cis-shell:has(> header [class*="ok-tint"])     { --gc: var(--kpi-collection, #059669); }
+.cis-page .cis-shell:has(> header [class*="warn-tint"]),
+.cis-page .cis-shell:has(> header [class*="amber"])       { --gc: var(--kpi-warn, #d97706); }
+.cis-page .cis-shell:has(> header [class*="risk-tint"])   { --gc: var(--kpi-debt, #e11d48); }
+.cis-page .cis-shell:has(> header [class*="due-tint"])    { --gc: var(--kpi-due, #0891b2); }
+
+/* الإطار: حد علوي ملوّن + حد خفيف ملوّن + ظل ناعم + حواف 18px */
+.cis-page .cis-shell:not(#_),
+.cis-page .cis-osama:not(#_) {
+  background: var(--app-card);
+  border: 1px solid color-mix(in srgb, var(--gc) 28%, var(--app-border));
+  border-top: 3px solid var(--gc);
+  border-radius: 18px;
+  box-shadow: 0 12px 26px -20px var(--gc);
+}
 .cis-page .cis-shell > header h3 { color: var(--app-text); }
 
+/* شريط رأس كروت CardShell: بيملا عرض الكرت (بيتلغى حشو الـsection) */
+.cis-page .cis-shell > header {
+  margin: -16px -16px 12px;
+  padding: 10px 16px;
+  background: color-mix(in srgb, var(--gc) 12%, var(--app-card-secondary, var(--app-card)));
+  border-bottom: 1px solid color-mix(in srgb, var(--gc) 24%, var(--app-border));
+  border-radius: 15px 15px 0 0;
+}
+@media (min-width: 640px) {
+  .cis-page .cis-shell > header { margin: -20px -20px 12px; padding-inline: 20px; }
+}
+/* هيدر مكتوب بـdiv (مثل «ملخص الشهور»): ليه حشو خاصه — نفس الشريط من غير نزول سالب */
+.cis-page .cis-shell > div:first-child {
+  background: color-mix(in srgb, var(--gc) 12%, var(--app-card-secondary, var(--app-card)));
+  border-bottom: 1px solid color-mix(in srgb, var(--gc) 24%, var(--app-border));
+}
+/* كروت مرتبّة داخليًا (كرت العميل المختار / لوحة إظهار الجداول): إطار بس + لوحة رأس خفيفة */
+.cis-page .cis-osama > div:first-child {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--gc) 8%, transparent);
+}
+
 /* ---------- جداول الـ pivot ---------- */
-.cis-page .cis-pivot { border-top: 3px solid #0d9488; }
+.cis-page .cis-pivot:not(#_) {
+  border: 1px solid color-mix(in srgb, #0d9488 30%, var(--app-border));
+  border-top: 3px solid #0d9488;
+  border-radius: 18px;
+  box-shadow: 0 12px 26px -20px #0d9488;
+}
 .cis-page .cis-pivot table thead th {
   background: color-mix(in srgb, #0d9488 12%, var(--app-card-secondary, var(--app-card))); color: var(--app-text);
   border-bottom: 2px solid #0d9488;

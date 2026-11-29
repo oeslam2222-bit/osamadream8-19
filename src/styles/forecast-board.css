@@ -1,0 +1,338 @@
+/* شاشة توقعات التحصيل — التابات والحالات (كروت أسامة) */
+
+.fb-board {
+  background: var(--app-card, #fff);
+  border: 1px solid var(--app-border, #e2e8f0);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fb-modebar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+.fb-seg {
+  display: inline-flex;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--app-text, #0f172a) 7%, transparent);
+}
+button.fb-seg__b,
+.fb-seg button {
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--app-text-muted, #475569) !important;
+  font-weight: 800;
+  font-size: 13px;
+  padding: 7px 22px;
+  border-radius: 10px !important;
+  cursor: pointer;
+  box-shadow: none !important;
+}
+.fb-seg button.is-on {
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important;
+  color: #fff !important;
+}
+
+.fb-weeks { display: flex; gap: 6px; overflow-x: auto; max-width: 100%; padding-bottom: 2px; }
+.fb-weeks button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+  padding: 5px 12px;
+  border-radius: 10px !important;
+  border: 1px solid var(--app-border, #e2e8f0) !important;
+  background: var(--app-card, #fff) !important;
+  color: var(--app-text, #0f172a) !important;
+  font-weight: 800;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: none !important;
+}
+.fb-weeks button small { font-size: 10px; font-weight: 600; opacity: .7; font-family: ui-monospace, monospace; }
+.fb-weeks button.is-on {
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+}
+.fb-note { font-size: 12px; color: var(--app-text-muted, #64748b); }
+
+.fb-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+button.fb-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 6px;
+  border: 2px solid transparent !important;
+  border-radius: 12px !important;
+  color: #fff !important;
+  cursor: pointer;
+  box-shadow: none !important;
+  line-height: 1.2;
+}
+button.fb-chip span { font-size: 12px; font-weight: 800; opacity: .95; }
+button.fb-chip b { font-size: 20px; font-weight: 900; }
+button.fb-chip small { font-size: 11px; font-weight: 700; opacity: .9; }
+button.fb-chip.is-on { border-color: var(--app-text, #0f172a) !important; }
+html.dark button.fb-chip.is-on,
+[data-theme='dark'] button.fb-chip.is-on { border-color: #fff !important; }
+button.fb-chip--all {
+  background: var(--app-card, #fff) !important;
+  border: 1px solid var(--app-border, #e2e8f0) !important;
+  color: var(--app-text, #0f172a) !important;
+}
+button.fb-chip--all.is-on { border: 2px solid var(--app-text, #0f172a) !important; }
+
+.fb-rule { margin: 0; font-size: 11.5px; color: var(--app-text-muted, #64748b); }
+
+/* وسم الحالة في الجدول */
+button.fb-tag {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding: 4px 12px;
+  border-radius: 999px !important;
+  border: 0 !important;
+  color: #fff !important;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+  cursor: pointer;
+  box-shadow: none !important;
+}
+button.fb-tag small { font-size: 10px; font-weight: 600; opacity: .92; }
+button.fb-tag--empty {
+  background: transparent !important;
+  color: var(--app-text-muted, #64748b) !important;
+  border: 1px dashed var(--app-border, #cbd5e1) !important;
+}
+
+/* اختيار الحالة في المودال */
+.fb-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+button.fb-pick__b {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 8px 6px;
+  border-radius: 12px !important;
+  border: 2px solid transparent !important;
+  color: #fff !important;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: none !important;
+}
+button.fb-pick__b small { font-size: 10.5px; font-weight: 600; opacity: .95; }
+button.fb-pick__b:disabled { opacity: .35; cursor: not-allowed; }
+button.fb-pick__b.is-on { border-color: #0f172a !important; outline: 2px solid #fff; outline-offset: -4px; }
+html.dark button.fb-pick__b.is-on,
+[data-theme='dark'] button.fb-pick__b.is-on { border-color: #fff !important; }
+button.fb-pick__b--note {
+  background: transparent !important;
+  color: var(--app-text, #0f172a) !important;
+  border: 1px dashed var(--app-border, #94a3b8) !important;
+}
+
+/* كارت المتوقع الأسبوعي داخل الزيارة */
+.fw-card {
+  border-radius: 16px;
+  padding: 14px;
+  color: #fff;
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb));
+}
+.fw-card--empty {
+  background: var(--app-card, #fff);
+  color: var(--app-text-muted, #64748b);
+  border: 1px dashed var(--app-border, #cbd5e1);
+  font-size: 12px;
+}
+.fw-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; opacity: .95; }
+.fw-val { font-size: 26px; font-weight: 900; margin: 4px 0 2px; }
+.fw-val small { font-size: 13px; font-weight: 700; margin-inline-start: 4px; }
+.fw-sub { font-size: 12px; opacity: .92; }
+.fw-bar { height: 8px; border-radius: 6px; background: rgba(255, 255, 255, .28); overflow: hidden; margin: 10px 0 4px; }
+.fw-bar i { display: block; height: 100%; background: #fff; border-radius: 6px; }
+.fw-row { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; }
+.fw-status { display: inline-block; padding: 2px 10px; border-radius: 999px; background: rgba(255, 255, 255, .22); font-size: 11px; font-weight: 800; }
+.fw-warn { margin-top: 8px; font-size: 11.5px; background: rgba(0, 0, 0, .22); border-radius: 8px; padding: 6px 8px; }
+
+@media (max-width: 640px) {
+  .fb-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fb-seg { width: 100%; }
+  .fb-seg button { flex: 1; }
+}
+
+/* حالة المرتجع تحت وسم الحالة */
+.fb-ret {
+  display: block;
+  max-width: 190px;
+  margin: 4px auto 0;
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: normal;
+  color: #fff;
+}
+.fb-ret--pending { background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706)); }
+.fb-ret--done { background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #0f9d6b)); }
+
+/* كارت العميل: مديونية / مستحقات / متوقع شهري / متوقع أسبوعي */
+.fw2 { display: flex; flex-direction: column; gap: 8px; }
+.fw2-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 800; color: var(--app-text, #0f172a); }
+.fw2-chip { padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; background: color-mix(in srgb, var(--app-text, #0f172a) 10%, transparent); color: var(--app-text, #0f172a); }
+.fw2-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
+.fw2-tile { border-radius: 14px; padding: 10px; color: #fff; display: flex; flex-direction: column; gap: 3px; }
+.fw2-l { font-size: 11.5px; font-weight: 700; opacity: .95; }
+.fw2-v { font-size: 18px; font-weight: 900; }
+.fw2-s { font-size: 10.5px; font-weight: 700; opacity: .95; }
+.fw2-ok { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 900; background: rgba(255,255,255,.25); border-radius: 8px; padding: 2px 6px; width: fit-content; }
+.fw2-bar { height: 6px; border-radius: 6px; background: rgba(255,255,255,.3); overflow: hidden; }
+.fw2-bar i { display: block; height: 100%; background: #fff; border-radius: 6px; }
+.fw2-debt  { background: linear-gradient(135deg, var(--kpi-debt-a, #be123c), var(--kpi-debt, #e11d48)); }
+.fw2-due   { background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706)); }
+.fw2-month { background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #0f9d6b)); }
+.fw2-week  { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); }
+.fw2-note { font-size: 11.5px; color: var(--app-text-muted, #64748b); }
+
+/* علامة تحقق المتوقع داخل جدول التوقعات */
+.fb-done { display: inline-flex; align-items: center; gap: 3px; margin-top: 3px; padding: 1px 7px; border-radius: 8px; font-size: 10px; font-weight: 900; color: #fff; background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #0f9d6b)); white-space: nowrap; }
+.fb-part { display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 8px; font-size: 10px; font-weight: 800; color: #fff; background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706)); white-space: nowrap; }
+
+/* ===================== الفلاتر: شبكة منظمة للويب والموبايل ===================== */
+.fb-filters > div { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.fb-filters > div > div:first-child {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+.fb-filters > div > div:first-child > .relative { grid-column: 1 / -1; min-width: 0; }
+.fb-filters .tg-select {
+  width: 100%;
+  font-weight: 800;
+  font-size: 13px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--kpi-sales, #2563eb) 30%, var(--app-border, #e2e8f0));
+  background-color: color-mix(in srgb, var(--kpi-sales, #2563eb) 5%, var(--app-card, #fff));
+}
+.fb-filters .tg-input { border-radius: 12px; font-weight: 700; }
+.fb-filters > div > div:last-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; width: 100%; }
+@media (max-width: 640px) {
+  .fb-filters > div > div:first-child { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ===================== جدول العملاء ===================== */
+.fb-table { border: 1px solid color-mix(in srgb, var(--kpi-sales, #2563eb) 28%, var(--app-border, #e2e8f0)) !important; }
+.fb-table thead { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important; }
+.fb-table thead th { background: transparent !important; color: #fff !important; font-size: 12.5px; font-weight: 800; padding-top: 12px; padding-bottom: 12px; }
+.fb-table thead th * { color: rgba(255, 255, 255, .88) !important; }
+.fb-table tbody td { font-size: 13px; }
+.fb-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--kpi-sales, #2563eb) 4%, transparent); }
+.fb-table tbody tr:hover { background: color-mix(in srgb, var(--kpi-sales, #2563eb) 10%, transparent); }
+.fb-table tbody td:first-child { color: var(--kpi-sales-a, #1d4ed8) !important; font-weight: 800; }
+html.dark .fb-table tbody td:first-child, [data-theme='dark'] .fb-table tbody td:first-child { color: #bfdbfe !important; }
+
+/* اسم العميل كارت صغير مميز */
+button.fb-name {
+  background: color-mix(in srgb, var(--kpi-sales, #2563eb) 10%, var(--app-card, #fff)) !important;
+  border: 1px solid color-mix(in srgb, var(--kpi-sales, #2563eb) 35%, transparent) !important;
+  color: var(--kpi-sales-a, #1e3a8a) !important;
+  border-radius: 10px !important;
+  padding: 6px 11px !important;
+  font-weight: 900;
+  font-size: 13px;
+  box-shadow: none !important;
+}
+button.fb-name:hover { background: color-mix(in srgb, var(--kpi-sales, #2563eb) 18%, var(--app-card, #fff)) !important; }
+html.dark button.fb-name, [data-theme='dark'] button.fb-name { color: #dbeafe !important; }
+button.fb-name svg { color: var(--kpi-sales, #2563eb) !important; }
+
+button.fb-act {
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important;
+  border: 0 !important;
+  color: #fff !important;
+  border-radius: 10px !important;
+  padding: 6px 12px !important;
+  font-weight: 800;
+  font-size: 12px;
+  box-shadow: none !important;
+}
+button.fb-act svg { color: #fff !important; }
+
+/* ===================== دليل مبسّط ===================== */
+.gd-card { background: var(--app-card, #fff); border: 1px solid var(--app-border, #e2e8f0); border-radius: 16px; overflow: hidden; }
+button.gd-toggle {
+  display: flex; width: 100%; align-items: center; gap: 8px; padding: 12px 14px;
+  background: transparent !important; border: 0 !important; box-shadow: none !important;
+  color: var(--app-text, #0f172a) !important; font-weight: 900; font-size: 13px; cursor: pointer; text-align: right;
+}
+.gd-toggle small { margin-inline-start: auto; font-weight: 700; color: var(--app-text-muted, #64748b); font-size: 12px; }
+.gd-chev { transition: transform .2s; }
+.gd-chev.is-open { transform: rotate(180deg); }
+.gd-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.gd-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.gd-s { border-radius: 12px; padding: 10px; color: #fff; display: flex; flex-direction: column; gap: 2px; }
+.gd-s b { width: 24px; height: 24px; border-radius: 50%; background: rgba(255, 255, 255, .25); display: flex; align-items: center; justify-content: center; font-size: 13px; margin-bottom: 2px; }
+.gd-s span { font-weight: 900; font-size: 13px; }
+.gd-s small { font-size: 11px; opacity: .92; }
+.gd-s--sales { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); }
+.gd-s--warn { background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706)); }
+.gd-s--collection { background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #0f9d6b)); }
+.gd-s--promo { background: linear-gradient(135deg, var(--kpi-promo-a, #6d28d9), var(--kpi-promo, #7c3aed)); }
+.gd-legend { display: flex; flex-wrap: wrap; gap: 6px; }
+.gd-chip { padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; color: #fff; }
+.gd-chip--draft { background: #64748b; }
+.gd-chip--sent { background: var(--kpi-sales, #2563eb); }
+.gd-chip--ok { background: var(--kpi-collection, #0f9d6b); }
+.gd-chip--edit { background: var(--kpi-warn, #d97706); }
+
+/* ===================== اعتماد التوقعات ===================== */
+.ap-card { background: var(--app-card, #fff); border: 1px solid var(--app-border, #e2e8f0); border-radius: 18px; overflow: hidden; }
+.ap-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 14px 16px; color: #fff;
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb));
+}
+.ap-head__t { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 15px; }
+.ap-head__t small { opacity: .85; font-weight: 700; font-size: 12px; }
+.ap-head__h { font-size: 12px; font-weight: 700; opacity: .95; }
+.ap-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 12px 16px 0; }
+.ap-tile { border-radius: 12px; padding: 10px 8px; color: #fff; text-align: center; }
+.ap-tile b { display: block; font-size: 22px; font-weight: 900; }
+.ap-tile span { font-size: 12px; font-weight: 700; opacity: .95; }
+.ap-tile--ok { background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #0f9d6b)); }
+.ap-tile--wait { background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706)); }
+.ap-tile--draft { background: linear-gradient(135deg, #475569, #64748b); }
+.ap-bulk { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--app-border, #e2e8f0); }
+.ap-bulk__t { margin: 0; font-weight: 900; font-size: 14px; color: var(--app-text, #0f172a); }
+.ap-bulk__s { margin: 2px 0 0; font-size: 11.5px; color: var(--app-text-muted, #64748b); }
+button.ap-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 0 !important; border-radius: 12px !important; padding: 9px 16px; font-weight: 900; font-size: 13px;
+  color: #fff !important; cursor: pointer; box-shadow: none !important;
+}
+button.ap-btn:disabled { opacity: .45; cursor: not-allowed; }
+button.ap-btn--go { background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #0f9d6b)) !important; }
+button.ap-btn--ghost { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important; }
+.ap-slotpick { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ap-select {
+  border: 1px solid var(--app-border, #cbd5e1); border-radius: 10px; padding: 8px 10px; font-weight: 800; font-size: 12px;
+  background: var(--app-card, #fff); color: var(--app-text, #0f172a);
+}
+.ap-thead th { background: color-mix(in srgb, var(--kpi-sales, #2563eb) 10%, var(--app-card, #fff)) !important; color: var(--kpi-sales-a, #1e3a8a) !important; font-weight: 900; font-size: 12px; }
+html.dark .ap-thead th, [data-theme='dark'] .ap-thead th { color: #dbeafe !important; }
+.ap-slot { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 12px; padding: 5px 8px; background: var(--app-card, #fff); }
+@media (max-width: 640px) {
+  .ap-tiles { grid-template-columns: 1fr; }
+}

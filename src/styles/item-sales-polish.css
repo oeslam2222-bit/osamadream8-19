@@ -36,9 +36,36 @@
 .si-legend-inline i.is-max { background: #10b981; }
 .si-legend-inline i.is-min { background: #ef4444; }
 
+/* ---------- كروت المحتوى = كروت أسامة ---------- */
+.ss-page--ins .ss-card:not(.ss-kpi):not(.ss-head):not(.si-rkc) {
+  border: 1px solid color-mix(in srgb, var(--kpi-sales, #2563eb) 26%, var(--app-border));
+  border-top: 3px solid var(--kpi-sales, #2563eb);
+  border-radius: 18px;
+  box-shadow: 0 12px 26px -20px var(--kpi-sales, #2563eb);
+}
+.ss-page--ins .ss-cardhead {
+  background: color-mix(in srgb, var(--kpi-sales, #2563eb) 10%, var(--app-card-secondary, var(--app-card)));
+  border-bottom-color: color-mix(in srgb, var(--kpi-sales, #2563eb) 24%, var(--app-border));
+}
+.ss-page--ins .ss-btn {
+  border-radius: 12px; font-weight: 800;
+  background: color-mix(in srgb, var(--kpi-sales, #2563eb) 7%, var(--app-card));
+  border-color: color-mix(in srgb, var(--kpi-sales, #2563eb) 40%, var(--app-border));
+  color: var(--kpi-sales, #1d4ed8);
+}
+.ss-page--ins .ss-btn:hover { background: color-mix(in srgb, var(--kpi-sales, #2563eb) 13%, var(--app-card)); }
+.ss-page--ins .ss-seg__btn.is-active { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); }
+
 /* ---------- كروت أعلى 5 ---------- */
 .si-rk { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .si-rkc { --rc: #14b8a6; padding: 14px; border-top: 3px solid var(--rc); display: flex; flex-direction: column; gap: 10px; }
+.ss-page--ins .si-rkc {
+  border: 1px solid color-mix(in srgb, var(--rc) 30%, var(--app-border));
+  border-top: 3px solid var(--rc);
+  border-radius: 18px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rc) 7%, var(--app-card)), var(--app-card) 55%);
+  box-shadow: 0 12px 26px -20px var(--rc);
+}
 .si-rkc--teal { --rc: #14b8a6; }
 .si-rkc--violet { --rc: #8b5cf6; }
 .si-rkc--amber { --rc: #f59e0b; }

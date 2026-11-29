@@ -1,0 +1,105 @@
+/* ==========================================================================
+   catalog-pro.css — الكتالوج (ويب + موبايل) + كروت أوامر البيع.
+   توكنز + color-mix، من غير !important ولا blur. لازم يتحمّل بعد catalog-compact / catalog-polish.
+   ========================================================================== */
+
+/* ---------- كروت أوامر البيع (هيدر أوامر البيع والاعتمادات) ---------- */
+.op-kpis .op-k { --kc: #2563eb; --ka: #1e40af; padding: 8px 12px; border-radius: 14px; color: #fff; background-image: linear-gradient(135deg, var(--ka), var(--kc)); border: 1px solid rgba(255,255,255,.28); }
+.op-kpis .op-k--blue { --kc: #2563eb; --ka: #1e40af; }
+.op-kpis .op-k--green { --kc: #059669; --ka: #065f46; }
+.op-kpis .op-k--amber { --kc: #d97706; --ka: #92400e; }
+.op-kpis .op-k__l { font-size: 10.5px; font-weight: 700; line-height: 1.2; color: rgba(255,255,255,.9); }
+
+/* ---------- الهيدر: أزرق بدل التركواز (زي باقي الصفحات) ---------- */
+.catalog-page .catalog-hero { background-image: radial-gradient(circle at 10% 115%, rgba(37,99,235,.28), transparent 45%), linear-gradient(135deg, #0b2230, #12395a 60%, #164a73); border-color: color-mix(in srgb, #2563eb 35%, transparent); }
+.catalog-page .catalog-hero__icon { background-image: linear-gradient(135deg, #1d4ed8, #2563eb); border-color: rgba(255,255,255,.3); }
+
+/* ---------- شريط الفلاتر ---------- */
+.catalog-page .cat-fbar { border: 1px solid var(--app-border); background: var(--app-card); box-shadow: var(--app-shadow-card, 0 1px 2px rgba(15,23,42,.05)); }
+.cat-fbar .cat-filters { gap: 10px; }
+.cat-fbar .cat-filters > .relative > select { height: 42px; min-width: 150px; border-radius: 13px; color: var(--app-text); background: color-mix(in srgb, #2563eb 7%, var(--app-card)); border: 1px solid color-mix(in srgb, #2563eb 30%, var(--app-border)); font-size: 12px; }
+.cat-fbar .cat-filters > .relative > select:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.2); }
+.cat-fbar .cat-price-filter { min-height: 42px; border-radius: 13px; background: color-mix(in srgb, #2563eb 7%, var(--app-card)); border: 1px solid color-mix(in srgb, #2563eb 30%, var(--app-border)); color: var(--app-text); }
+.cat-fbar .cat-price-filter input { color: var(--app-text); background: var(--app-card); border: 1px solid var(--app-border); }
+.cat-fbar button.cat-fbtn { height: 42px; border-radius: 13px; font-size: 12px; font-weight: 800; color: #fff; border: 1px solid transparent; box-shadow: none; }
+.cat-fbar button.cat-fbtn--wh { background-image: linear-gradient(135deg, #0f766e, #0d9488); border-color: #0f766e; }
+.cat-fbar button.cat-fbtn--wh.is-on { background-image: linear-gradient(135deg, #047857, #059669); border-color: #fff; box-shadow: 0 0 0 2px #059669; }
+.cat-fbar button.cat-fbtn--promo { color: #78350f; background-image: linear-gradient(135deg, #fde68a, #fbbf24); border-color: #d97706; }
+.cat-fbar button.cat-fbtn--promo.is-on { color: #fff; background-image: linear-gradient(135deg, #b45309, #d97706); border-color: #fff; box-shadow: 0 0 0 2px #d97706; }
+.cat-fbar button.cat-fbtn--more { background-image: linear-gradient(135deg, #1d4ed8, #2563eb); border-color: #1d4ed8; }
+.cat-fbar button.cat-fbtn--more.is-on { background-image: linear-gradient(135deg, #6d28d9, #7c3aed); border-color: #6d28d9; }
+
+/* ---------- شريط توزيع العائلات: كل شيب بلون ---------- */
+.catalog-page .cat-fam { background: var(--app-card); border: 1px solid var(--app-border); }
+.cat-fam [class*='text-slate-900'] { color: var(--app-text); }
+.cat-fam button.cat-fam__b { --fh: #2563eb; min-width: 128px; color: var(--app-text); background: color-mix(in srgb, var(--fh) 10%, var(--app-card)); border: 1px solid color-mix(in srgb, var(--fh) 35%, var(--app-border)); border-top: 3px solid var(--fh); box-shadow: none; }
+.cat-fam button.cat-fam__b:nth-child(6n+2) { --fh: #0d9488; }
+.cat-fam button.cat-fam__b:nth-child(6n+3) { --fh: #d97706; }
+.cat-fam button.cat-fam__b:nth-child(6n+4) { --fh: #7c3aed; }
+.cat-fam button.cat-fam__b:nth-child(6n+5) { --fh: #db2777; }
+.cat-fam button.cat-fam__b:nth-child(6n+6) { --fh: #0284c7; }
+.cat-fam button.cat-fam__b [class*='text-slate-500'] { color: var(--app-text-muted); }
+.cat-fam button.cat-fam__b.is-on { color: #fff; background-image: linear-gradient(135deg, color-mix(in srgb, var(--fh) 70%, #000), var(--fh)); border-color: var(--fh); }
+.cat-fam button.cat-fam__b.is-on [class*='text-blue-200'] { color: rgba(255,255,255,.9); }
+
+/* ---------- كرت الصنف (كل الشاشات) ---------- */
+.cat-card.cat-card { border-top: 3px solid var(--sec); }
+.cat-card button.cat-add { color: #fff; background-image: linear-gradient(135deg, color-mix(in srgb, var(--sec) 68%, #000), var(--sec)); border: 1px solid var(--sec); box-shadow: none; }
+.cat-card button.cat-add:hover { background-image: linear-gradient(135deg, color-mix(in srgb, var(--sec) 55%, #000), color-mix(in srgb, var(--sec) 85%, #000)); }
+.cat-card .cat-codes { gap: 6px; }
+
+/* ---------- موبايل: كرت أفقي مضغوط (صورة يمين، بيانات يسار) بعمود واحد ---------- */
+@media (max-width: 639px) {
+  .cat-grid.cat-grid.cat-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .cat-card.cat-card {
+    display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 10px; row-gap: 8px; padding: 10px;
+    grid-template-areas: "top top" "img info" "codes codes" "stock stock" "act act";
+  }
+  .cat-card .cat-top { grid-area: top; }
+  .cat-card.cat-card .cat-img { grid-area: img; width: 104px; height: 104px; aspect-ratio: auto; max-height: none; align-self: start; }
+  .cat-card .cat-info { grid-area: info; text-align: right; align-self: center; min-width: 0; }
+  .cat-card .cat-info .cat-cat { margin-inline: 0; }
+  .cat-card .cat-info h3 { min-height: 0; font-size: 13.5px; }
+  .cat-card .cat-info .cat-price { justify-content: flex-start; }
+  .cat-card .cat-codes { grid-area: codes; }
+  .cat-card .sc-rows { grid-area: stock; }
+  .cat-card .cat-act { grid-area: act; }
+  .cat-card .cat-codes .cat-code { padding: 5px 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: right; }
+  .cat-card .cat-codes .cat-code > span:first-child { margin: 0; white-space: nowrap; }
+  .cat-card .cat-act .cat-actions { flex-direction: row; }
+  .cat-card .cat-act .cat-qty { width: 104px; }
+  .cat-card .cat-top .cat-fav { width: 34px; height: 34px; }
+}
+
+/* ---------- تعويض قواعد brand-v2 القديمة اللي اتشالت (موبايل) ---------- */
+@media (max-width: 639px) {
+  .cat-card .cat-info h3 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
+  .cat-card .cat-info .cat-price { padding: 4px 8px; font-size: 11px; }
+  .cat-card .cat-info .cat-price .text-sm { font-size: 14px; }
+  .cat-card .cat-codes .cat-code span { font-size: 11px; }
+  .cat-card .sc-cell { padding: 7px 9px; }
+  .cat-card button.cat-add { min-height: 42px; }
+  .cat-card .cat-qty { min-height: 42px; }
+}
+
+/* صف الإضافة: زرار الإضافة ياخد المساحة والعدّاد عرض ثابت (بيكسب على catalog-mobile) */
+@media (max-width: 639px) {
+  .cat-card .cat-act .cat-actions { flex-direction: row; align-items: stretch; }
+  .cat-card .cat-act .cat-actions .cat-qty { width: 108px; flex: 0 0 108px; }
+  .cat-card .cat-act .cat-actions button.cat-add { flex: 1 1 0; min-width: 0; }
+}
+
+/* ---------- موبايل: فلاتر مضغوطة (بدل 3 أزرار كل واحد بعرض الشاشة) ---------- */
+@media (max-width: 639px) {
+  .cat-fbar { padding: 12px; }
+  .cat-fbar .cat-filters { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+  .cat-fbar .cat-filters > .catalog-sectors { grid-column: 1 / -1; }
+  .cat-fbar .cat-filters > button.cat-fbtn { height: 40px; padding-inline: 8px; justify-content: center; font-size: 11.5px; white-space: normal; line-height: 1.2; }
+  .cat-fbar .cat-filters > button.cat-fbtn--wh,
+  .cat-fbar .cat-filters > button.cat-fbtn--promo { grid-column: span 3; }
+  .cat-fbar .cat-filters > button.cat-fbtn--more { grid-column: 1 / -1; }
+  .cat-fbar .cat-filters > .relative { grid-column: span 3; }
+  .cat-fbar .cat-filters > .relative > select { height: 40px; min-width: 0; font-size: 12px; padding-inline: 10px 28px; }
+  .cat-fbar .cat-filters > .cat-price-filter { grid-column: 1 / -1; }
+  .cat-fbar button.cat-fbtn--promo { color: #5b2a06; }
+}

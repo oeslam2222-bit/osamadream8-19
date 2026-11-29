@@ -1,0 +1,106 @@
+/* ==========================================================================
+   كروت وأزرار أسامة — الشكل المعتمد في كل التطبيق (شكل فقط، من غير ما نلمس أي منطق)
+   - أزرار رئيسية: تدرج ألوان الـKPI + نص أبيض + ظل ناعم
+   - أزرار ثانوية: خلفية الكارت + حد واضح
+   - أزرار الخطر: تدرج أحمر الـKPI
+   بيتحمّل بعد باقي الملفات، وبنستهدف الأزرار (button) بس عشان ما نبوّظش الكروت والجداول.
+   ========================================================================== */
+:root {
+  --os-r: 12px;
+}
+
+/* ---------- الأساس المشترك ---------- */
+button.btn-primary,
+button.sc-btn,
+button.sc-btn--success,
+button.bg-blue-600, button.bg-blue-500, button.bg-indigo-600, button.bg-indigo-500,
+button.bg-emerald-600, button.bg-emerald-500, button.bg-green-600, button.bg-teal-600,
+button.bg-rose-600, button.bg-red-600, button.bg-amber-500, button.bg-amber-600, button.bg-violet-600, button.bg-purple-600 {
+  color: #fff !important;
+  border: 0 !important;
+  border-radius: var(--os-r);
+  font-weight: 900;
+  box-shadow: 0 6px 16px -6px var(--os-c, var(--kpi-sales, #2563eb));
+  transition: transform .12s ease, box-shadow .15s ease, filter .15s ease;
+}
+
+/* ---------- الألوان (بتدرج الـKPI: -a غامق → اللون) ---------- */
+button.btn-primary,
+button.sc-btn:not(.sc-btn--success),
+button.bg-blue-600, button.bg-blue-500, button.bg-indigo-600, button.bg-indigo-500 {
+  --os-c: var(--kpi-sales, #2563eb);
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important;
+}
+button.sc-btn--success,
+button.bg-emerald-600, button.bg-emerald-500, button.bg-green-600, button.bg-teal-600 {
+  --os-c: var(--kpi-collection, #059669);
+  background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #059669)) !important;
+}
+button.bg-rose-600, button.bg-red-600 {
+  --os-c: var(--kpi-debt, #e11d48);
+  background: linear-gradient(135deg, var(--kpi-debt-a, #be123c), var(--kpi-debt, #e11d48)) !important;
+}
+button.bg-amber-500, button.bg-amber-600 {
+  --os-c: var(--kpi-warn, #d97706);
+  background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706)) !important;
+}
+button.bg-violet-600, button.bg-purple-600 {
+  --os-c: var(--kpi-promo, #7c3aed);
+  background: linear-gradient(135deg, var(--kpi-promo-a, #6d28d9), var(--kpi-promo, #7c3aed)) !important;
+}
+
+/* ---------- تفاعل ---------- */
+button.btn-primary:hover:not(:disabled), button.sc-btn:hover:not(:disabled),
+button.bg-blue-600:hover, button.bg-indigo-600:hover, button.bg-emerald-600:hover,
+button.bg-rose-600:hover, button.bg-red-600:hover, button.bg-amber-500:hover, button.bg-violet-600:hover {
+  filter: brightness(1.08); transform: translateY(-1px);
+}
+button.btn-primary:active:not(:disabled), button.sc-btn:active:not(:disabled),
+button.bg-blue-600:active, button.bg-indigo-600:active, button.bg-emerald-600:active,
+button.bg-rose-600:active, button.bg-red-600:active { transform: scale(.97); filter: none; }
+button.btn-primary:disabled, button.sc-btn:disabled { opacity: .45; box-shadow: none; filter: grayscale(.2); }
+button:focus-visible { outline: 2px solid var(--kpi-sales, #2563eb); outline-offset: 2px; }
+
+/* ---------- الأزرار الثانوية (ghost / chip / pill) ---------- */
+button.app-btn-ghost, button.app-pill, button.chip-btn:not(.danger) {
+  background: var(--app-card) !important;
+  color: var(--app-text) !important;
+  border: 1.5px solid var(--app-border) !important;
+  border-radius: var(--os-r);
+  font-weight: 800;
+  box-shadow: none;
+  transition: border-color .15s, transform .12s, background .15s;
+}
+button.app-btn-ghost:hover, button.app-pill:hover, button.chip-btn:not(.danger):hover {
+  border-color: var(--kpi-sales, #2563eb) !important;
+  background: color-mix(in srgb, var(--kpi-sales, #2563eb) 8%, var(--app-card)) !important;
+}
+button.app-btn-ghost:active, button.app-pill:active, button.chip-btn:active { transform: scale(.97); }
+
+/* ---------- أزرار الخطر الصغيرة (حذف / رفض) ---------- */
+button.chip-btn.danger {
+  background: color-mix(in srgb, var(--kpi-debt, #e11d48) 10%, var(--app-card)) !important;
+  color: var(--kpi-debt, #be123c) !important;
+  border: 1.5px solid color-mix(in srgb, var(--kpi-debt, #e11d48) 35%, var(--app-border)) !important;
+  border-radius: var(--os-r);
+}
+button.chip-btn.danger:hover { background: var(--kpi-debt, #e11d48) !important; color: #fff !important; }
+
+/* ---------- زراير الرفض الفاتح (rose-50) ---------- */
+button.bg-rose-50 {
+  background: color-mix(in srgb, var(--kpi-debt, #e11d48) 10%, var(--app-card)) !important;
+  color: var(--kpi-debt, #be123c) !important;
+  border: 1.5px solid color-mix(in srgb, var(--kpi-debt, #e11d48) 35%, var(--app-border)) !important;
+  border-radius: var(--os-r); font-weight: 900;
+}
+
+/* ---------- مساعد: أي كارت عايزه بنفس شكل كروت أسامة ---------- */
+.osama-card-any {
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important;
+  color: #fff !important; border: 0 !important; border-radius: 14px;
+  box-shadow: 0 6px 16px -8px var(--kpi-sales, #2563eb);
+}
+.osama-card-any * { color: inherit; }
+
+/* ---------- الوضع الليلي: ظل أخف ---------- */
+html.dark button.btn-primary, html.dark button.sc-btn, [data-theme='dark'] button.btn-primary { box-shadow: 0 6px 16px -8px rgba(0,0,0,.6); }

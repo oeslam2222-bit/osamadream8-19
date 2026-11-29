@@ -284,3 +284,37 @@ html, body { overflow-x: clip !important; }
 .um-pw-btn:hover { background: #1d4ed8; }
 .um-pw-btn:disabled { opacity: .6; cursor: not-allowed; }
 @media (max-width: 520px) { .um-pw-btn { flex: 1 1 100%; } }
+
+/* ==========================================================================
+   أساسيات ناقصة لأن Tailwind متشغّل من غير preflight
+   --------------------------------------------------------------------------
+   1) box-sizing: كل كلاسات Tailwind (w-full + padding) معمولة على أساس
+      border-box. من غيرها أي حقل أو كارت عرضه 100% وفيه padding بيطلع بره
+      أبوه (زي خانات روابط الشيتات اللي كانت بتخرج بره الكارت).
+      أي عنصر محتاج content-box عنده قاعدة صريحة بتغلب ده.
+   2) .tg-dash كان عليه خلفية فاتحة (#F8FAFC) من app-shell.css حتى في الوضع
+      الداكن، فكان بيبان شريط أبيض بين الكروت.
+   ========================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+html.dark .tg-dash { background: transparent; }
+
+/* 3) الأزرار: من غير preflight المتصفح بيدّي أي زرار ملوش لون خلفية صريح
+      لون رمادي افتراضي (#6b6b6b في الوضع الداكن) وخط النظام بدل Cairo.
+      ده اللي كان مخلّي أزرار الإشعارات («قراءة الكل»، ✓، ✕، صفوف العملاء)
+      شكلها مربعات رمادي. أي زرار عليه كلاس لون (bg-… / border) بيغلب ده. */
+button,
+[type='button'],
+[type='reset'],
+[type='submit'] {
+  background-color: transparent;
+  background-image: none;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  border-width: 0;
+  border-style: solid;
+}
+
+/* المشروع شغال من غير preflight بتاع Tailwind، فالعناوين والفقرات كان ليها مسافات المتصفح الافتراضية
+   (حوالي 16px فوق وتحت) وده كان بيطوّل الكروت. :where = أولوية صفر، فأي كلاس mt-/mb- بيكسبها. */
+:where(p,h1,h2,h3,h4,h5,h6){margin:0}

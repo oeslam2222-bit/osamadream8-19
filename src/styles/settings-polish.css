@@ -64,3 +64,14 @@ html.dark .sc-page .sc-card--violet .sc-btn--primary { background: #8b5cf6; bord
 .sc-page .sc-pwform > div { min-width: 0; }
 .sc-page .sc-pwform .relative { min-width: 0; max-width: 100%; }
 .sc-page .sc-pwform .sc-input { display: block; box-sizing: border-box; width: 100%; max-width: 100%; padding-block: 10px; padding-inline: 36px; text-overflow: ellipsis; }
+
+/* ===== أزرار ملونة (بدل الرمادي الافتراضي) — تتلون بلون الكارت ===== */
+.sc-page button.sc-link { display: flex; align-items: center; justify-content: center; width: 100%; padding: 10px 12px; border-radius: 12px; font-size: 12px; font-weight: 800; line-height: 1.5; text-align: center; cursor: pointer; color: #fff; background-image: linear-gradient(135deg, #1d4ed8, #2563eb); border: 1px solid #1d4ed8; }
+@media (min-width: 640px) { .sc-page button.sc-link { width: auto; } }
+.sc-page button.sc-btn--ghost { color: var(--app-text); background: color-mix(in srgb, var(--cc, #2563eb) 12%, var(--app-card)); border: 1px solid color-mix(in srgb, var(--cc, #2563eb) 45%, var(--app-border)); }
+.sc-page button.sc-btn--ghost:hover { background: color-mix(in srgb, var(--cc, #2563eb) 22%, var(--app-card)); }
+.sc-page button.sc-btn--primary { background-image: linear-gradient(135deg, color-mix(in srgb, var(--cc, #2563eb) 72%, #000), var(--cc, #2563eb)); }
+.sc-page .sc-card--violet button.sc-btn--primary { width: 100%; justify-content: center; }
+@media (min-width: 640px) { .sc-page .sc-card--violet button.sc-btn--primary { width: auto; } }
+.sc-page .sc-pwform > .sm\:col-span-3 { display: grid; gap: 10px; }
+@media (min-width: 640px) { .sc-page .sc-pwform > .sm\:col-span-3 { display: flex; } }

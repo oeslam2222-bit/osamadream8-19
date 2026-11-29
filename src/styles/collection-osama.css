@@ -1,0 +1,74 @@
+/* صفحة التحصيل: المؤشرات الإدارية بكروت أسامة */
+.mk {
+  border: 0 !important;
+  color: #fff !important;
+}
+.mk .text-\[var\(--tg-muted\)\],
+.mk .text-\[11px\] { color: rgba(255,255,255,.92) !important; }
+.mk .text-lg { color: #fff !important; font-size: 22px !important; }
+.mk .text-slate-500 { color: rgba(255,255,255,.88) !important; }
+
+.mk--today-collections { background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #0f9d6b)) !important; }
+.mk--overdue-balance   { background: linear-gradient(135deg, var(--kpi-debt-a, #be123c), var(--kpi-debt, #e11d48)) !important; }
+.mk--rep-rate          { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important; }
+.mk--active-reps       { background: linear-gradient(135deg, var(--kpi-promo-a, #6d28d9), var(--kpi-promo, #7c3aed)) !important; }
+
+/* ==========================================================================
+   كروت المحتوى = كروت أسامة (نفس لغة osama-pages / item-sales-detail-polish):
+   حدّ علوي ملوّن 3px + إطار مُشرَّب بلون الكارت + نصف قطر 18px + ظل ناعم
+   ========================================================================== */
+.cr-page { --cr-tone: var(--kpi-collection, #0f9d6b); --cr-tone-a: var(--kpi-collection-a, #047857); }
+
+/* الكروت الكبيرة (قائمة المتأخرين / جدول تحصيل اليوم / بروفايلات المناديب) */
+.cr-page .tg-card:not(.tg-kpi):not(.mk):not(.top-rep-card) {
+  border: 1px solid color-mix(in srgb, var(--cr-tone) 26%, var(--app-border));
+  border-top: 3px solid var(--cr-tone);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 12px 26px -20px var(--cr-tone);
+}
+/* شريط الرأس الملوّن (عنوان + بحث + فلاتر) بدل الأبيض المسطح */
+.cr-page .tg-card.p-0 > div:first-child {
+  background: color-mix(in srgb, var(--cr-tone) 9%, var(--app-card-secondary, var(--app-card)));
+  border-bottom-color: color-mix(in srgb, var(--cr-tone) 26%, var(--app-border));
+}
+/* كارت جدول اليوم: رأس ممتد بلون بدل مساحة بيضاء */
+.cr-page .tg-card.p-4 > div:first-child,
+.cr-page .tg-card.p-5 > div:first-child {
+  margin: -16px -16px 14px;
+  padding: 14px 16px;
+  border-radius: 15px 15px 0 0;
+  background: color-mix(in srgb, var(--cr-tone) 9%, var(--app-card-secondary, var(--app-card)));
+  border-bottom: 1px solid color-mix(in srgb, var(--cr-tone) 24%, var(--app-border));
+}
+@media (min-width: 640px) {
+  .cr-page .tg-card.p-4 > div:first-child,
+  .cr-page .tg-card.p-5 > div:first-child { margin: -20px -20px 16px; padding: 16px 20px; }
+}
+/* كارت العميل: حدّ علوي ملوّن + ظل ناعم فوق حدّه الرمادي */
+.cr-page .cr-card {
+  border-top: 3px solid var(--cr-tone);
+  box-shadow: 0 12px 26px -20px var(--cr-tone), 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+/* عناصر «أعلى 10 عملاء عليهم مستحقات» */
+.cr-page .cr-top__item {
+  border-radius: 14px;
+  border-color: color-mix(in srgb, var(--kpi-warn, #d97706) 34%, var(--app-border));
+  box-shadow: 0 10px 22px -20px var(--kpi-warn, #d97706);
+}
+.cr-page .cr-top__item:hover {
+  box-shadow: 0 12px 24px -18px var(--kpi-warn, #d97706);
+  transform: translateY(-1px);
+}
+/* كارت الأداء المميز — التدرّج الأخضر الأساسي يفضل زي ما هو (محدّد تحت) */
+
+/* الأداء المميز */
+.top-rep-card {
+  background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #0f9d6b)) !important;
+  border: 0 !important;
+}
+.top-rep-card .text-emerald-700,
+.top-rep-card .text-emerald-800 { color: rgba(255,255,255,.95) !important; }
+.top-rep-card .text-\[\#0b2337\] { color: #fff !important; }
+.top-rep-card .rounded-full { background: rgba(255,255,255,.2) !important; border-color: rgba(255,255,255,.55) !important; color: #fff !important; }
+.top-rep-card img { border-color: #fff !important; }

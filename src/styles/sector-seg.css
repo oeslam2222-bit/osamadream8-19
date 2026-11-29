@@ -1,0 +1,8 @@
+/* مبدّل القطاع (منزلي/كهرباء) — توكنز + نفس لغة كروت KPI. الزر غير النشط شفاف مش رمادي. */
+.tg-seg { display: inline-flex; align-items: center; gap: 4px; padding: 3px; border-radius: 12px; background: var(--app-card-secondary); border: 1px solid var(--app-border); }
+button.tg-seg__btn { min-height: 28px; padding: 0 12px; border-radius: 9px; border: 0; background: transparent; box-shadow: none; color: var(--app-text-muted); font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap; transition: background-color .15s, color .15s; }
+button.tg-seg__btn:hover { color: var(--app-text); background: color-mix(in srgb, var(--app-text) 8%, transparent); }
+button.tg-seg__btn--home.is-on { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); color: #fff; }
+button.tg-seg__btn--elec.is-on { background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706)); color: #fff; }
+button.tg-seg__btn.is-on:hover { filter: brightness(1.06); }
+button.tg-seg__btn:focus-visible { outline: 2px solid var(--kpi-sales, #2563eb); outline-offset: 1px; }

@@ -1,0 +1,5 @@
+/* زرار «تحميل Excel» الرئيسي في معاينة الشيت: الكلاس app-btn-primary مش معرّف في أي CSS فكان بيطلع رمادي.
+   نفس لغة كروت KPI (التحصيل = أخضر) ونص أبيض — نهاري/ليلي. */
+.inv-toolbar button.app-btn-primary { background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #059669)); color: #fff; border: 0; border-radius: 12px; font-weight: 800; box-shadow: none; }
+.inv-toolbar button.app-btn-primary:hover:not(:disabled) { filter: brightness(1.07); }
+.inv-toolbar button.app-btn-primary svg { color: #fff; }

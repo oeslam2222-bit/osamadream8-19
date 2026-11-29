@@ -86,3 +86,22 @@ html.dark .cr-card--list { background: color-mix(in srgb, var(--cr-s, #2563eb) 7
   color: var(--app-danger-text); border-color: color-mix(in srgb, #ef4444 45%, var(--app-border));
   background-color: color-mix(in srgb, #ef4444 7%, var(--app-card));
 }
+
+/* ==========================================================================
+   موبايل (≤639px): كروت العملاء وملف العميل — توزيع بيناسب الشاشة الصغيرة
+   ========================================================================== */
+@media (max-width: 639px) {
+  /* كارت القايمة: مديونية + تحصيل جنب بعض، والمرتجعات بعرض الكارت كله (مش لوحده في نص صف) */
+  .cr-card--list .cr-rows3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cr-card--list .cr-rows3 .cr-tile--returns { grid-column: 1 / -1; }
+  .cr-card--list .cr-rows3 .cr-tile--returns { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 10px; }
+  .cr-card--list .cr-rows3 .cr-tile--returns .cr-row__hint { flex: 1 0 100%; }
+  .cr-card--list .cr-rows3 .cr-tile { padding: 10px 11px; }
+
+  /* ملف العميل: كروت المديونية والتحصيل جنب بعض والمرتجعات تحتهم بعرض كامل، ومضغوطة */
+  .cc-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px 10px 0; }
+  .cc-metrics > .cc-metric--returns { grid-column: 1 / -1; }
+  .cc-metric { padding: 10px 11px; gap: 4px 8px; border-radius: 14px; }
+  .cc-metric__value { font-size: clamp(1rem, 4.2vw, 1.2rem); }
+  .cc-metric__desc { -webkit-line-clamp: 1; }
+}

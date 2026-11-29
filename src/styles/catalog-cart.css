@@ -1,0 +1,37 @@
+/* زر "إكمال الطلبية" — كبسولة صغيرة بدل الشريط العريض (CSS فقط، الداتا زي ما هي) */
+button.cat-fab {
+  inset-inline-start: 50%; inset-inline-end: auto; transform: translateX(50%);
+  width: auto; min-height: 40px; height: 40px; padding: 0 6px 0 16px; gap: 10px;
+  border-radius: 999px; font-size: 13px; font-weight: 900; white-space: nowrap;
+  flex-direction: row-reverse;
+  box-shadow: 0 8px 20px rgba(37, 99, 235, .32);
+  bottom: calc(var(--ds-bottom-h, 64px) + env(safe-area-inset-bottom, 0px) + 8px);
+}
+html[dir="rtl"] button.cat-fab { inset-inline-start: auto; right: 50%; left: auto; transform: translateX(50%); }
+button.cat-fab svg { width: 16px; height: 16px; }
+button.cat-fab .cat-fab__n { min-width: 26px; height: 26px; font-size: 12px; }
+button.cat-fab:active { transform: translateX(50%) scale(.96); }
+/* ويب/تابلت: الكبسولة في ركن الشاشة السفلي بعيد عن المحتوى */
+@media (min-width: 768px) {
+  button.cat-fab, html[dir="rtl"] button.cat-fab {
+    display: flex !important; right: auto; left: 24px; transform: none; bottom: 22px; height: 44px;
+  }
+  button.cat-fab:active { transform: scale(.96); }
+}
+button.cat-fab .cat-fab__t { font-size: 12px; font-weight: 800; opacity: .95; padding-inline: 8px; border-inline: 1px solid rgba(255,255,255,.35); }
+@media (max-width: 380px) { button.cat-fab .cat-fab__t { display: none; } }
+
+/* كروت الصنف: كارتين في الموبايل (من 340px) بدل كارت واحد — نفس البيانات */
+@media (min-width: 340px) and (max-width: 767px) {
+  .cat-grid.cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .cat-card.cat-card { padding: 8px; gap: 6px; }
+  .cat-card .aspect-square { aspect-ratio: 1 / 1; max-height: 130px; }
+  .cat-card { font-size: 11px; }
+}
+/* ويب: 4 أعمدة كحد أدنى حتى الشاشات المتوسطة */
+@media (min-width: 768px) and (max-width: 1279px) {
+  .cat-grid.cat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 1280px) and (max-width: 1699px) {
+  .cat-grid.cat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

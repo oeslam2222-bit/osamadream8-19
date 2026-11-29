@@ -1,0 +1,59 @@
+/* targets-mobile.css — صفحة التارجت: كروت KPI ملونة، فلاتر، جدول. بدون !important، توكنز فقط. */
+.kpi-card.tgt-stat { padding: 12px 14px; gap: 8px; background: linear-gradient(135deg, var(--a), var(--c)); border: 0; }
+.tgt-stat .kpi-card__head { flex-direction: row; }
+.tgt-stat__rows { display: flex; flex-direction: column; gap: 5px; }
+.tgt-stat__row, .tgt-stat__pct { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 700; color: rgba(255,255,255,.9); }
+.tgt-stat__row b, .tgt-stat__pct b { color: #fff; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tgt-stat__pct { margin-top: 2px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.25); }
+.tgt-stat__pct b { font-size: 15px; }
+
+.tgt-filters label, .tgt-filters select, .tgt-filters input[type="text"] { min-width: 0; max-width: 100%; }
+.tgt-filters input[type="text"] { text-overflow: ellipsis; }
+button.tgt-reset { min-height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--app-border); background: var(--app-card-secondary); box-shadow: none; color: var(--kpi-sales, #2563eb); font-size: 12px; font-weight: 800; cursor: pointer; }
+button.tgt-reset:hover { background: color-mix(in srgb, var(--kpi-sales, #2563eb) 12%, var(--app-card-secondary)); }
+
+/* الجدول: الأرقام ما تتكسرش، والتمرير أفقي، وعمود المندوب لازق */
+.tgt-table { -webkit-overflow-scrolling: touch; }
+.tgt-table table { min-width: 760px; }
+.tgt-table th, .tgt-table td { white-space: nowrap; }
+.tgt-table th:first-child, .tgt-table td:first-child { position: sticky; inset-inline-start: 0; background: var(--app-card); z-index: 1; }
+@media (max-width: 639px) {
+  .tgt-table th, .tgt-table td { padding: 8px 10px; font-size: 12px; }
+}
+
+/* ==========================================================================
+   كروت مؤشر الأداء: نفس لغة كروت الرئيسية (تدرّج + نص أبيض) ومضغوطة للموبايل
+   ========================================================================== */
+.tp-card { background: linear-gradient(135deg, var(--a), var(--c)); border: 0; color: #fff; box-shadow: 0 6px 16px -8px var(--c); }
+.tp-card--sales { --a: var(--kpi-sales-a, #1d4ed8); --c: var(--kpi-sales, #2563eb); }
+.tp-card--coll { --a: var(--kpi-collection-a, #047857); --c: var(--kpi-collection, #059669); }
+.tp-card--best { --a: var(--kpi-promo-a, #6d28d9); --c: var(--kpi-promo, #7c3aed); }
+.tp-card--warn { --a: var(--kpi-debt-a, #be123c); --c: var(--kpi-debt, #e11d48); }
+.tp-card .tp-card__t, .tp-card .tp-card__v, .tp-card .tp-card__s { color: #fff; }
+.tp-card .tp-card__s { opacity: .9; }
+.tp-card .tp-card__ico { background: rgba(255, 255, 255, .22); color: #fff; }
+.tp-card .tp-card__b > :first-child { background: rgba(255, 255, 255, .92); border-radius: 50%; }
+
+@media (max-width: 639px) {
+  .tp-sec { padding: 12px; }
+  .tp-sec__hd { margin-bottom: 10px; }
+  .tp-sec__t p { display: none; }
+  .tp-grid { gap: 10px; }
+  .tp-gauge { padding: 6px; }
+  .tp-cards, .tp-cards--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tp-card { padding: 10px 11px; }
+  .tp-card .tp-card__b { margin-top: 6px; }
+  .tp-card .tp-card__b > :first-child { display: none; }
+  .tp-card .tp-card__v { font-size: 20px; line-height: 1.2; }
+  .tp-card .tp-card__v--name { font-size: 14px; }
+  .tp-card .tp-card__s { font-size: 10.5px; white-space: normal; overflow-wrap: anywhere; }
+
+  /* كروت المبيعات/التحصيل: جنب بعض بدل فوق بعض، والأرقام تحت العنوان */
+  section.tgt-statgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kpi-card.tgt-stat { padding: 10px 11px; gap: 6px; }
+  .tgt-stat .kpi-card__label { font-size: 12.5px; }
+  .tgt-stat__row { flex-direction: column; align-items: flex-start; gap: 0; font-size: 11px; }
+  .tgt-stat__row b { font-size: 13px; }
+  .tgt-stat__pct b { font-size: 14px; }
+}
+@media (max-width: 420px) { .tp-cards:not(.tp-cards--2) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

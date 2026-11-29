@@ -1,0 +1,458 @@
+/* ==========================================================================
+   توحيد الشاشات على كروت أسامة — شكل فقط، من غير ما نلمس أي منطق
+   1) كل كروت المؤشرات .tg-kpi في كل الصفحات = تدرج ملوّن + نص أبيض
+   2) رؤوس الجداول موحدة (كحلي + نص أبيض) في الفاتح والليلي
+   بيتحمّل آخر حاجة في main.tsx عشان يكسب.
+   ========================================================================== */
+
+/* ---------- 1) كروت المؤشرات ---------- */
+.tg-kpi {
+  --ka: var(--kpi-sales-a, #1d4ed8);
+  --kc: var(--kpi-sales, #2563eb);
+  background: linear-gradient(135deg, var(--ka), var(--kc)) !important;
+  border: 0 !important;
+  color: #fff !important;
+  box-shadow: 0 10px 22px -14px var(--kc) !important;
+}
+.tg-kpi--blue                    { --ka: var(--kpi-sales-a, #1d4ed8);      --kc: var(--kpi-sales, #2563eb); }
+.tg-kpi--green, .tg-kpi--emerald { --ka: var(--kpi-collection-a, #047857); --kc: var(--kpi-collection, #059669); }
+.tg-kpi--amber, .tg-kpi--orange  { --ka: var(--kpi-warn-a, #b45309);       --kc: var(--kpi-warn, #d97706); }
+.tg-kpi--red                     { --ka: var(--kpi-debt-a, #be123c);       --kc: var(--kpi-debt, #e11d48); }
+.tg-kpi--violet                  { --ka: var(--kpi-promo-a, #6d28d9);      --kc: var(--kpi-promo, #7c3aed); }
+.tg-kpi--teal, .tg-kpi--cyan     { --ka: var(--kpi-due-a, #0e7490);        --kc: var(--kpi-due, #0891b2); }
+
+.tg-kpi .tg-kpi__value:not(#_),
+.tg-kpi .tg-kpi__label:not(#_),
+.tg-kpi .tg-kpi__arrow:not(#_) { color: #fff !important; }
+.tg-kpi .tg-kpi__hint:not(#_)  { color: rgba(255, 255, 255, .86) !important; }
+.tg-kpi .tg-kpi__icon {
+  background: rgba(255, 255, 255, .2) !important;
+  color: #fff !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+.tg-kpi .tg-kpi__icon svg { color: #fff !important; }
+.tg-kpi:hover { filter: brightness(1.04); }
+
+/* ---------- 2) رؤوس الجداول (ما عدا جداول التوقعات والفريق اللي ليها تصميمها) ---------- */
+.app-main table:not(.ap-table):not(:is(.fb-table, .tm-dir, .ap-card) table) > thead {
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important;
+  color: #fff !important;
+}
+/* أول عمود (غالباً اسم العميل/الصنف) يبقى أوضح */
+.app-main table:not(.ap-table):not(:is(.fb-table, .tm-dir, .ap-card) table) > tbody > tr > td:first-child {
+  font-weight: 800;
+  color: var(--app-text);
+}
+.app-main table:not(.ap-table):not(:is(.fb-table, .tm-dir, .ap-card) table) > thead th:not([class*="bg-"]) {
+  background: transparent !important;
+  color: #fff !important;
+  font-weight: 900;
+}
+.app-main table:not(.ap-table):not(:is(.fb-table, .tm-dir, .ap-card) table) > thead tr {
+  border-color: transparent !important;
+}
+.app-main table:not(.ap-table):not(:is(.fb-table, .tm-dir, .ap-card) table) > tbody > tr:hover {
+  background-color: color-mix(in srgb, var(--kpi-sales, #2563eb) 7%, transparent);
+}
+
+/* ==========================================================================
+   3) كارت أسامة عام: .osk + لون (.osk--sales/collection/warn/debt/promo/due)
+      و .osk-grid: أي جريد كروت أرقام بيتلوّن تلقائي بالتبادل
+   ========================================================================== */
+.osk,
+.osk-grid > * {
+  --ka: var(--kpi-sales-a, #1d4ed8);
+  --kc: var(--kpi-sales, #2563eb);
+  background: linear-gradient(135deg, var(--ka), var(--kc)) !important;
+  border: 0 !important;
+  color: #fff !important;
+  box-shadow: 0 10px 22px -14px var(--kc) !important;
+}
+.osk-grid > *:nth-child(6n + 1) { --ka: var(--kpi-sales-a, #1d4ed8);      --kc: var(--kpi-sales, #2563eb); }
+.osk-grid > *:nth-child(6n + 2) { --ka: var(--kpi-collection-a, #047857); --kc: var(--kpi-collection, #059669); }
+.osk-grid > *:nth-child(6n + 3) { --ka: var(--kpi-promo-a, #6d28d9);      --kc: var(--kpi-promo, #7c3aed); }
+.osk-grid > *:nth-child(6n + 4) { --ka: var(--kpi-warn-a, #b45309);       --kc: var(--kpi-warn, #d97706); }
+.osk-grid > *:nth-child(6n + 5) { --ka: var(--kpi-due-a, #0e7490);        --kc: var(--kpi-due, #0891b2); }
+.osk-grid > *:nth-child(6n + 6) { --ka: var(--kpi-debt-a, #be123c);       --kc: var(--kpi-debt, #e11d48); }
+
+.osk--sales      { --ka: var(--kpi-sales-a, #1d4ed8);      --kc: var(--kpi-sales, #2563eb); }
+.osk--collection { --ka: var(--kpi-collection-a, #047857); --kc: var(--kpi-collection, #059669); }
+.osk--warn       { --ka: var(--kpi-warn-a, #b45309);       --kc: var(--kpi-warn, #d97706); }
+.osk--debt       { --ka: var(--kpi-debt-a, #be123c);       --kc: var(--kpi-debt, #e11d48); }
+.osk--promo      { --ka: var(--kpi-promo-a, #6d28d9);      --kc: var(--kpi-promo, #7c3aed); }
+.osk--due        { --ka: var(--kpi-due-a, #0e7490);        --kc: var(--kpi-due, #0891b2); }
+
+/* كل النص جوه الكارت أبيض، وأي مربع أيقونة/بادج جواه يبقى زجاجي */
+/* :not(#_) بيرفع الأولوية فوق قواعد الوضع الليلي اللي بتغيّر text-slate-* */
+.osk *:not(#_),
+.osk-grid > * *:not(#_) { color: #fff !important; }
+.osk [class*="bg-"],
+.osk [style*="background"],
+.osk-grid > * [class*="bg-"],
+.osk-grid > * [style*="background"] {
+  background: rgba(255, 255, 255, .2) !important;
+  border-color: rgba(255, 255, 255, .25) !important;
+}
+
+/* ---------- 4) كروت المستشار القانوني ---------- */
+.lg-page .lg-kpi {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--kc) 78%, #000), var(--kc)) !important;
+  border: 0 !important;
+  color: #fff !important;
+  box-shadow: 0 10px 22px -14px var(--kc) !important;
+}
+.lg-page .lg-kpi *:not(#_) { color: #fff !important; }
+.lg-page .lg-kpi .lg-kpi__ic {
+  background: rgba(255, 255, 255, .2) !important;
+  border-color: rgba(255, 255, 255, .25) !important;
+}
+
+/* ==========================================================================
+   5) باقي الأزرار الأساسية اللي كانت لون سادة (كحلي/أخضر/برتقالي/أحمر بمتغيرات)
+      → نفس تدرج أسامة. الأزرار الفاتحة والثانوية زي ما هي.
+   ========================================================================== */
+button:is([class~="bg-[var(--app-navy)]"],
+  [class~="bg-[#102b4e]"], [class~="bg-[#0f2b38]"], [class~="bg-[#0F2B38]"], [class~="bg-[#0b2337]"],
+  [class~="bg-[#17243A]"], [class~="bg-[#16365f]"], [class~="bg-[var(--app-primary)]"],
+  [class~="bg-[var(--app-accent)]"], [class~="bg-[var(--app-accent,#2563EB)]"], [class~="bg-[#2563EB]"]) {
+  --os-c: var(--kpi-sales, #2563eb);
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important;
+}
+button[class~="bg-[var(--app-ok)]"] {
+  --os-c: var(--kpi-collection, #059669);
+  background: linear-gradient(135deg, var(--kpi-collection-a, #047857), var(--kpi-collection, #059669)) !important;
+}
+button:is([class~="bg-[var(--app-warn)]"], [class~="bg-[#F59E0B]"], [class~="bg-[#D97706]"]) {
+  --os-c: var(--kpi-warn, #d97706);
+  background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706)) !important;
+}
+button[class~="bg-[var(--app-risk)]"] {
+  --os-c: var(--kpi-debt, #e11d48);
+  background: linear-gradient(135deg, var(--kpi-debt-a, #be123c), var(--kpi-debt, #e11d48)) !important;
+}
+button:is([class~="bg-[var(--app-navy)]"],
+  [class~="bg-[#102b4e]"], [class~="bg-[#0f2b38]"], [class~="bg-[#0F2B38]"], [class~="bg-[#0b2337]"],
+  [class~="bg-[#17243A]"], [class~="bg-[#16365f]"], [class~="bg-[var(--app-primary)]"],
+  [class~="bg-[var(--app-accent)]"], [class~="bg-[var(--app-accent,#2563EB)]"], [class~="bg-[#2563EB]"],
+  [class~="bg-[var(--app-ok)]"], [class~="bg-[var(--app-warn)]"], [class~="bg-[#F59E0B]"],
+  [class~="bg-[#D97706]"], [class~="bg-[var(--app-risk)]"]) {
+  color: #fff !important;
+  border-color: transparent !important;
+  font-weight: 900;
+  box-shadow: 0 6px 16px -6px var(--os-c);
+  transition: transform .12s ease, filter .15s ease;
+}
+button:is([class~="bg-[var(--app-navy)]"],
+  [class~="bg-[var(--app-ok)]"], [class~="bg-[var(--app-warn)]"], [class~="bg-[var(--app-risk)]"],
+  [class~="bg-[#102b4e]"], [class~="bg-[var(--app-primary)]"]):hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+button:is([class~="bg-[var(--app-navy)]"],
+  [class~="bg-[var(--app-ok)]"], [class~="bg-[var(--app-warn)]"], [class~="bg-[var(--app-risk)]"],
+  [class~="bg-[#102b4e]"], [class~="bg-[var(--app-primary)]"]):disabled {
+  opacity: .45;
+  box-shadow: none;
+}
+
+/* ==========================================================================
+   6) مقاس واحد لكل كروت الأرقام في التطبيق
+      نفس الحواف والمسافات وحجم العنوان والرقم والسطر الصغير والأيقونة،
+      أياً كان الكارت جاي منين (KpiCard / tg-kpi / osk / lg-kpi / mk ...).
+      الخط نفسه Cairo من fonts.css، والأرقام tabular عشان تتصف تحت بعض.
+   ========================================================================== */
+:root {
+  --osc-radius: 16px;
+  --osc-pad: 12px 14px;
+  --osc-label: 12.5px;
+  --osc-value: clamp(18px, 2.2vw, 23px);
+  --osc-hint: 11px;
+  --osc-icon: 34px;
+}
+
+/* الكارت */
+.kpi-card:not(.kpi-card--compact):not(#_),
+.tg-kpi:not(#_),
+button.tg-kpi-big:not(#_),
+.osk:not(.osk-badge):not(#_),
+.osk-grid > *:not(#_),
+.lg-page .lg-kpi:not(#_),
+.mk:not(#_) {
+  border-radius: var(--osc-radius) !important;
+  padding: var(--osc-pad) !important;
+  font-family: var(--app-font) !important;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+/* العنوان */
+.kpi-card:not(.kpi-card--compact) .kpi-card__label:not(#_),
+.tg-kpi .tg-kpi__label:not(#_),
+button.tg-kpi-big .tg-kpi-big__label:not(#_),
+.lg-page .lg-kpi .lg-kpi__l:not(#_),
+.osk :is([class~="text-[11px]"], [class~="text-xs"], [class~="text-[10.5px]"]):first-child:not(#_),
+.osk-grid > * :is([class~="text-[11px]"], [class~="text-xs"]):not(#_),
+.mk [class~="text-[11px]"]:not(#_) {
+  font-size: var(--osc-label) !important;
+  font-weight: 800 !important;
+  line-height: 1.3 !important;
+  opacity: .97;
+}
+
+/* الرقم */
+.kpi-card:not(.kpi-card--compact) .kpi-card__number:not(#_),
+.tg-kpi .tg-kpi__value:not(#_),
+button.tg-kpi-big .tg-kpi-big__value:not(#_),
+.lg-page .lg-kpi .lg-kpi__v:not(#_),
+.osk :is([class~="text-lg"], [class~="text-xl"], [class~="text-2xl"], .dream-amt):not(#_),
+.osk-grid > * :is([class~="text-lg"], [class~="text-xl"], [class~="text-2xl"], [class~="sm:text-lg"], .dream-amt):not(#_),
+.mk [class~="text-lg"]:not(#_) {
+  font-size: var(--osc-value) !important;
+  font-weight: 900 !important;
+  line-height: 1.15 !important;
+  letter-spacing: -0.2px;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--app-font) !important;
+  overflow-wrap: normal !important;
+  word-break: keep-all !important;
+}
+
+/* السطر التوضيحي الصغير */
+.kpi-card:not(.kpi-card--compact) .kpi-card__meta:not(#_),
+.tg-kpi .tg-kpi__hint:not(#_),
+button.tg-kpi-big .tg-kpi-big__hint:not(#_),
+.osk-grid > * :is([class~="text-[10px]"], [class~="text-[9.5px]"], [class~="text-[9px]"]):not(#_),
+.lg-page .lg-kpi [class~="text-[11px]"]:not(#_) {
+  font-size: var(--osc-hint) !important;
+  font-weight: 700 !important;
+  line-height: 1.35 !important;
+  opacity: .9;
+}
+
+/* الأيقونة */
+.kpi-card:not(.kpi-card--compact) .kpi-card__icon:not(#_),
+.tg-kpi .tg-kpi__icon:not(#_),
+button.tg-kpi-big .tg-kpi-big__icon:not(#_),
+.lg-page .lg-kpi .lg-kpi__ic:not(#_) {
+  width: var(--osc-icon) !important;
+  height: var(--osc-icon) !important;
+  flex: 0 0 var(--osc-icon) !important;
+  border-radius: 11px !important;
+  display: grid !important;
+  place-items: center;
+}
+.kpi-card:not(.kpi-card--compact) .kpi-card__icon svg:not(#_),
+.tg-kpi .tg-kpi__icon svg:not(#_),
+button.tg-kpi-big .tg-kpi-big__icon svg:not(#_),
+.lg-page .lg-kpi .lg-kpi__ic svg:not(#_) {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+/* الموبايل: أصغر شوية عشان كارتين جنب بعض */
+@media (max-width: 640px) {
+  :root {
+    --osc-pad: 11px 12px;
+    --osc-label: 12px;
+    --osc-value: 19px;
+    --osc-hint: 10.5px;
+    --osc-icon: 30px;
+  }
+}
+
+/* ==========================================================================
+   7) كتابة موحدة في الصفحات
+   - الأرقام في الجداول تتصف تحت بعض
+   - أصغر خط على الديسكتوب 10px (كان فيه 6.5 و7 و8px مش بتتقري)
+   ========================================================================== */
+.app-main table td,
+.app-main table th { font-variant-numeric: tabular-nums; }
+
+/* (اتشالت قاعدة رفع الخطوط الصغيرة جداً لأنها كانت بتتفحص على كل عنصر في الصفحة وتتقل الجداول الكبيرة) */
+
+/* رؤوس الجداول: العمود الثابت (sticky) بيكون ليه خلفية خاصة — نخليها نفس لون الرأس
+   عشان ما يبانش مربع أبيض فاضي (زي عمود «العميل» في تحليل الإجماليات) */
+.app-main table:not(.ap-table):not(:is(.fb-table, .tm-dir, .ap-card) table) > thead th[class*="bg-"]:not(#_) {
+  background: var(--kpi-sales-a, #1d4ed8) !important;
+  color: #fff !important;
+}
+
+/* ==========================================================================
+   8) صفحة مبيعات الأصناف (.cis-page) — التبويبات الأربعة والتبويبات الفرعية
+   ========================================================================== */
+/* التبويب الرئيسي: غير المختار = كبسولة بلونه الفاتح، المختار = تدرج أسامة */
+.cis-page .cis-tab:not(.is-on):not(#_) {
+  color: color-mix(in srgb, var(--tc) 82%, var(--app-text)) !important;
+  background: color-mix(in srgb, var(--tc) 9%, var(--app-card)) !important;
+  border: 1px solid color-mix(in srgb, var(--tc) 26%, transparent) !important;
+}
+.cis-page .cis-tab.is-on:not(#_) {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tc) 80%, #000), var(--tc)) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+  box-shadow: 0 8px 18px -10px var(--tc) !important;
+}
+.cis-page .cis-tab.is-on span:not(#_) { background: rgba(255, 255, 255, .22) !important; color: #fff !important; }
+.cis-page .cis-tab svg { flex-shrink: 0; }
+
+/* تبويبات «بالعميل/بالفرع/...» في تحليل الإجماليات: غير المختار كبسولة هادية بحد */
+.tot-subtab:not(#_) {
+  background: var(--app-card-secondary, var(--app-card));
+  border: 1px solid var(--app-border);
+}
+
+/* لون أزرق فاتح للتظليل (الصف المختار / الإجمالي) — فاتح وليلي */
+:root { --app-blue-soft: #eff6ff; }
+html.dark, [data-theme='dark'] { --app-blue-soft: #13213d; }
+/* شارة صغيرة بلون أسامة (رقم الترتيب) — من غير مقاسات الكارت الكبير */
+.osk-badge:not(#_) { padding: 0 !important; box-shadow: 0 4px 10px -6px var(--kc) !important; }
+
+/* ==========================================================================
+   9) رقم الترتيب الموحد في جداول الترتيب (المناديب / العملاء / الأصناف)
+      الأول ذهبي • التاني والتالت أزرق • الباقي أزرق فاتح
+   ========================================================================== */
+.rk {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 26px; height: 26px; border-radius: 8px;
+  font-size: 11px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1;
+  background: var(--app-blue-soft, #eff6ff);
+  color: var(--kpi-sales-a, #1d4ed8);
+  border: 1px solid color-mix(in srgb, var(--kpi-sales, #2563eb) 25%, transparent);
+}
+html.dark .rk, [data-theme='dark'] .rk { color: #93c5fd; }
+.rk.rk--top {
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb));
+  color: #fff; border-color: transparent; box-shadow: 0 4px 10px -6px var(--kpi-sales, #2563eb);
+}
+.rk.rk--1 {
+  background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706));
+  color: #fff; border-color: transparent; box-shadow: 0 4px 10px -6px var(--kpi-warn, #d97706);
+}
+.rk.rk--sm { width: 20px; height: 20px; border-radius: 6px; font-size: 10px; }
+
+/* المبالغ في جداول الترتيب: أخضر */
+.amt:not(#_) { color: var(--kpi-collection-a, #047857) !important; font-weight: 900; }
+html.dark .amt:not(#_), [data-theme='dark'] .amt:not(#_) { color: #34d399 !important; }
+
+/* نفس شكل الترتيب في «ملخص مبيعات الأصناف» (الميداليات القديمة) */
+.ss-medal:not(#_), .si-rk-n:not(#_) {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 8px; font-size: 11px; font-weight: 900;
+  background: var(--app-blue-soft, #eff6ff); color: var(--kpi-sales-a, #1d4ed8);
+  border: 1px solid color-mix(in srgb, var(--kpi-sales, #2563eb) 25%, transparent);
+}
+.ss-medal--1:not(#_) { background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706)); color: #fff; border-color: transparent; }
+.ss-medal--2:not(#_), .ss-medal--3:not(#_) { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)); color: #fff; border-color: transparent; }
+
+/* ==========================================================================
+   10) الوصلة بين الشريط العلوي والسايدبار (كانت بتبان «سنّة» في كل الصفحات)
+   - شريط الاتصال الأخضر بقى فوق الاتنين، فالسايدبار والشريط العلوي بيبدأوا من نفس الخط
+   - رأس السايدبار (اللوجو) بنفس ارتفاع الشريط العلوي بالظبط (--shell-top-h من App.tsx)
+     وتحته نفس الخط الملون، فيبانوا شريط واحد متصل
+   - ظل الشريط العلوي لتحت بس، مش على السايدبار
+   ========================================================================== */
+@media (min-width: 768px) {
+  .tantawy-shell:not(#_) {
+    grid-template-areas:
+      "status status"
+      "side top"
+      "side main"
+      "side foot" !important;
+  }
+  .shell-top .ds-topbar:not(#_) { box-shadow: 0 12px 20px -14px rgba(9, 30, 66, 0.45) !important; }
+  .shell-side .ds-sidebar:not(#_) { padding-top: 0 !important; }
+  .shell-side .ds-sidebar__brand:not(#_) {
+    position: relative;
+    box-sizing: border-box;
+    /* ارتفاع ثابت = ارتفاع الشريط العلوي (من غير قياس بالجافاسكربت — القياس كان بيعمل لفة تهنّج) */
+    height: var(--ds-topbar-h, 68px);
+    min-height: 0;
+    margin: 0 -14px 14px !important;
+    padding: 0 20px !important;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 0 !important;
+    background: var(--tg-grad-navy, #0f2b38);
+  }
+  .shell-side .ds-sidebar__brand::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 3px;
+    background: var(--role-2, #14b8a6);
+    opacity: 0.9;
+    pointer-events: none;
+  }
+}
+
+/* إصلاح: رأس السايدبار كان بيتضغط لارتفاع صفر.
+   السايدبار flex عمودي والقائمة أطول من الشاشة، فالمتصفح بيصغّر العناصر اللي
+   تقبل التصغير — والرأس عليه min-height:0 فاتضغط لصفر، واللوجو طلع بره مكانه
+   وكارت المستخدم ركب فوقه. الحل: الرأس والكارت ما يتصغروش، والرأس بنفس
+   ارتفاع الشريط العلوي الفعلي (76px) عشان الخط الملون يكمّل مع خط الشريط. */
+@media (min-width: 768px) {
+  :root { --shell-head-h: 76px; }
+  .shell-top .ds-topbar:not(#_):not(#__) { min-height: var(--shell-head-h); }
+  .shell-side .ds-sidebar__brand:not(#_):not(#__) {
+    flex-shrink: 0 !important;
+    height: var(--shell-head-h) !important;
+  }
+  .shell-side .ds-sidebar__user:not(#_) { flex-shrink: 0 !important; }
+}
+
+/* ==========================================================================
+   11) بوب أوب العميل في الزيارة (.cqp) + سطور الإشعارات القابلة للضغط
+   ========================================================================== */
+@keyframes cqp-pop { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+.cqp {
+  animation: cqp-pop .22s ease-out;
+  border-radius: 18px;
+  padding: 12px;
+  background: var(--app-card, #fff);
+  border: 1px solid color-mix(in srgb, var(--kpi-sales, #2563eb) 30%, var(--app-border, #e2e8f0));
+  border-top: 4px solid var(--kpi-sales, #2563eb);
+  box-shadow: 0 14px 30px -18px var(--kpi-sales, #2563eb);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.cqp__head { display: flex; align-items: center; gap: 10px; }
+.cqp__avatar {
+  width: 36px; height: 36px; border-radius: 12px; flex-shrink: 0; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb));
+}
+.cqp__title { flex: 1; min-width: 0; }
+.cqp__title strong { display: block; font-size: 14px; font-weight: 900; color: var(--app-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cqp__title span { display: block; font-size: 11px; font-weight: 700; color: var(--app-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cqp__close { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; color: var(--app-text-muted); background: transparent; border: 0; cursor: pointer; }
+.cqp__close:hover { background: var(--app-card-hover, #f1f5f9); }
+.cqp__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 640px) { .cqp__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cqp__tile {
+  border-radius: 12px; padding: 8px 10px; display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: center;
+  background: var(--app-blue-soft, #eff6ff); color: var(--kpi-sales-a, #1d4ed8);
+}
+.cqp__tile span { font-size: 10.5px; font-weight: 800; color: var(--app-text-muted); }
+.cqp__tile b { grid-column: 1 / -1; font-size: 13px; font-weight: 900; color: var(--app-text); font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cqp__tile.is-debt { background: color-mix(in srgb, var(--kpi-debt, #e11d48) 10%, var(--app-card, #fff)); color: var(--kpi-debt-a, #be123c); }
+.cqp__tile.is-debt b { color: var(--kpi-debt-a, #be123c); }
+.cqp__tile.is-warn { background: color-mix(in srgb, var(--kpi-warn, #d97706) 12%, var(--app-card, #fff)); color: var(--kpi-warn-a, #b45309); }
+.cqp__tile.is-warn b { color: var(--kpi-warn-a, #b45309); }
+html.dark .cqp__tile.is-debt b, [data-theme='dark'] .cqp__tile.is-debt b { color: #fda4af; }
+html.dark .cqp__tile.is-warn b, [data-theme='dark'] .cqp__tile.is-warn b { color: #fcd34d; }
+.cqp__alert {
+  display: flex; align-items: center; gap: 6px; border-radius: 10px; padding: 7px 10px; font-size: 11.5px; font-weight: 800;
+  background: color-mix(in srgb, var(--kpi-warn, #d97706) 12%, var(--app-card, #fff)); color: var(--kpi-warn-a, #b45309);
+}
+.cqp__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cqp__btn {
+  flex: 1; min-width: 120px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: 13px; font-weight: 900; text-decoration: none; cursor: pointer;
+  background: var(--app-card-secondary, #f8fafc); color: var(--app-text); border: 1px solid var(--app-border, #e2e8f0);
+}
+button.cqp__btn--primary {
+  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important;
+  color: #fff !important; border: 0 !important; box-shadow: 0 8px 16px -10px var(--kpi-sales, #2563eb);
+}
+.notif-item:active { transform: scale(.99); }

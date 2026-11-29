@@ -1,0 +1,22 @@
+/* إصلاحات موبايل (360–412px) — منطق وألوان بدون تغيير */
+/* نص الهيرو: يلف على سطرين بدل ما يتقص */
+.tg-hero .tg-welcome p.tg-hero__sub { max-width: none; display: block; white-space: normal; overflow: visible; text-overflow: clip; -webkit-line-clamp: unset; overflow-wrap: anywhere; line-height: 1.7; }
+/* سطر عدد العملاء/الأوامر في كارت القطاع: يلف بدل ما يتقص */
+.kpi-sectors h3 + span { display: block; white-space: normal; }
+/* فلتر السعر في الكتالوج: بعرض الصف كله على الموبايل */
+@media (max-width: 639px) {
+  .cat-price-filter > span:first-child { flex: 0 0 100%; }
+  .cat-price-filter > span.mx-1 { margin-inline: 0; }
+  .cat-price-filter input { min-width: 0; }
+}
+/* تابات ملف العميل/المندوب: سكرول أفقي + snap + تلاشي على الطرف */
+.tg-cp__tabstrip { scroll-snap-type: x proximity; scroll-padding-inline: 12px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.tg-cp__tabstrip::-webkit-scrollbar { display: none; }
+.tg-cp__tabstrip > * { scroll-snap-align: center; flex: 0 0 auto; }
+@media (max-width: 639px) {
+  .tg-cp__tabstrip { -webkit-mask-image: linear-gradient(to left, #000 88%, transparent); mask-image: linear-gradient(to left, #000 88%, transparent); }
+}
+/* جدول مبيعات الأصناف: سكرول أفقي واضح وعمود الاسم ثابت */
+.overflow-x-auto { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+/* كارت لوحده في آخر صف فردي ياخد العرض كله */
+.sc-rows--2 > :last-child:nth-child(odd) { grid-column: 1 / -1; }
