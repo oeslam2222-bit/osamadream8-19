@@ -638,7 +638,7 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
           <>
             {/* Backdrop */}
             <div
-              className="fixed inset-0 z-[55] bg-black/50 backdrop-blur-[2px]"
+              className="fixed inset-0 z-[55] bg-black/50"
               onClick={() => setSelectedCustomer(null)}
               aria-hidden="true"
             />

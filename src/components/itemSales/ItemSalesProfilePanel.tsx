@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { normalizeArabicText } from '../../services/arabicMatchingService';
 import {
   fetchItemSalesForCustomer,
+  fetchItemSalesForRep,
   fillGenericFamiliesFromSiblings,
   getSavedCustomerItemSales,
   MONTH_NAMES_MAP,
@@ -120,16 +121,17 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
    * الشيت الخام)، نجيب صفوف العميل ده بس من السيرفر بدل ما نعرض «لا توجد مبيعات».
    */
   const isCustomerProfile = Boolean(customerAccount || customerName);
+  const isRepProfile = !isCustomerProfile && Boolean(repName);
   const [remoteRows, setRemoteRows] = useState<CustomerItemSaleRecord[] | null>(null);
   const [isRemoteLoading, setIsRemoteLoading] = useState(false);
   useEffect(() => {
     setRemoteRows(null);
-  }, [customerAccount, customerName]);
+  }, [customerAccount, customerName, repName]);
   useEffect(() => {
-    if (isLoading || !isCustomerProfile || localScoped.length > 0 || remoteRows !== null) return;
+    if (isLoading || (!isCustomerProfile && !isRepProfile) || localScoped.length > 0 || remoteRows !== null) return;
     let cancelled = false;
     setIsRemoteLoading(true);
-    fetchItemSalesForCustomer(customerAccount, customerName)
+    (isRepProfile ? fetchItemSalesForRep(repName) : fetchItemSalesForCustomer(customerAccount, customerName))
       .then((rows) => {
         if (!cancelled) setRemoteRows(rows);
       })
@@ -139,7 +141,7 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isLoading, isCustomerProfile, localScoped.length, remoteRows, customerAccount, customerName]);
+  }, [isLoading, isCustomerProfile, isRepProfile, localScoped.length, remoteRows, customerAccount, customerName, repName]);
 
   const scoped = useMemo(() => {
     if (localScoped.length > 0 || !remoteRows || remoteRows.length === 0) return localScoped;
@@ -267,7 +269,7 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
       </header>
 
       <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-card-secondary)] p-2.5">
+        <div className="isp-k isp-k--sales rounded-xl border border-[var(--app-border)] bg-[var(--app-card-secondary)] p-2.5">
           <div className="text-[9.5px] font-bold text-[var(--app-text-muted)] flex items-center gap-1">
             <TrendingUp className="w-3 h-3" /> إجمالي المبيعات
           </div>
@@ -275,19 +277,19 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
             {formatCurrency(summary.amount)}
           </div>
         </div>
-        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-card-secondary)] p-2.5">
+        <div className="isp-k isp-k--qty rounded-xl border border-[var(--app-border)] bg-[var(--app-card-secondary)] p-2.5">
           <div className="text-[9.5px] font-bold text-[var(--app-text-muted)]">عدد القطع</div>
           <div className="text-[13px] font-black font-mono text-[var(--app-text)] mt-0.5">
             {Math.round(summary.quantity).toLocaleString('ar-EG')}
           </div>
         </div>
-        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-card-secondary)] p-2.5">
+        <div className="isp-k isp-k--items rounded-xl border border-[var(--app-border)] bg-[var(--app-card-secondary)] p-2.5">
           <div className="text-[9.5px] font-bold text-[var(--app-text-muted)]">الأصناف المتحركة</div>
           <div className="text-[13px] font-black font-mono text-[var(--app-text)] mt-0.5">
             {summary.itemCount.toLocaleString('ar-EG')}
           </div>
         </div>
-        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-card-secondary)] p-2.5">
+        <div className="isp-k isp-k--cust rounded-xl border border-[var(--app-border)] bg-[var(--app-card-secondary)] p-2.5">
           <div className="text-[9.5px] font-bold text-[var(--app-text-muted)] flex items-center gap-1">
             <Users className="w-3 h-3" /> العملاء
           </div>

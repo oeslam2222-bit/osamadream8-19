@@ -75,15 +75,7 @@ export const TopCustomersTable: React.FC<TopCustomersTableProps> = ({
                 >
                   <td className="py-1.5 px-1">
                     <span
-                      className={`w-4 h-4 rounded-md text-[9px] font-black flex items-center justify-center ${
-                        index === 0
-                          ? 'bg-[var(--app-warn)] text-white'
-                          : index === 1
-                            ? 'bg-slate-300 text-slate-700'
-                            : index === 2
-                              ? 'bg-[var(--app-warn-tint)] text-[var(--app-warn-text)]'
-                              : 'bg-slate-100 text-slate-500'
-                      }`}
+                      className={`rk rk--sm ${index === 0 ? 'rk--1' : index < 3 ? 'rk--top' : ''}`}
                     >
                       {index + 1}
                     </span>

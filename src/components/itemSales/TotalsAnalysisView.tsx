@@ -160,6 +160,9 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  // بدل ما «عرض الكل» يرسم 2000+ سطر مرة واحدة (سبب التهنيج): 25 ← +100 كل ضغطة
+  const [rowLimit, setRowLimit] = useState(25);
+  React.useEffect(() => { if (!showAll) setRowLimit(25); }, [showAll]);
 
   const customerByReference = useMemo(() => {
     const map = new Map<string, Customer>();
@@ -242,18 +245,19 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
       itemSet.add(row.itemCode);
 
       push(bySector, row.sector, SECTOR_LABEL[row.sector], undefined, row);
-      push(
+      if (tab === 'customer') push(
         byCustomer,
         row.custCode,
         row.custName,
         `${row.custRep} · ${row.custBranch} · كود: ${row.custCode}`,
         row
       );
-      push(byBranch, row.branch, row.branch, undefined, row);
-      push(byRep, row.rep, row.rep, undefined, row);
-      push(byCustRep, `${row.custCode}||${row.rep}`, row.custName, `${row.rep} · كود: ${row.custCode}`, row);
-      push(byItem, row.itemCode, row.itemName, row.fam, row);
-      push(byFamily, row.fam, row.fam, undefined, row);
+      // نحسب تجميع التبويب المفتوح بس (كان بيحسب 6 تجميعات كل مرة → تهنيج)
+      if (tab === 'branch') push(byBranch, row.branch, row.branch, undefined, row);
+      else if (tab === 'rep') push(byRep, row.rep, row.rep, undefined, row);
+      else if (tab === 'custRep') push(byCustRep, `${row.custCode}||${row.rep}`, row.custName, `${row.rep} · كود: ${row.custCode}`, row);
+      else if (tab === 'item') push(byItem, row.itemCode, row.itemName, row.fam, row);
+      else if (tab === 'family') push(byFamily, row.fam, row.fam, undefined, row);
     });
 
     return {
@@ -270,7 +274,7 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
       itemRows: sortByAmount(byItem),
       familyRows: sortByAmount(byFamily)
     };
-  }, [enriched]);
+  }, [enriched, tab]);
 
   const rowsByTab: Record<TabKey, TotalsBucket[]> = {
     customer: totals.customerRows,
@@ -295,8 +299,10 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
     const sorted = [...filtered].sort((a, b) =>
       metric === 'value' ? b.amount - a.amount : b.qty - a.qty
     );
-    return showAll ? sorted : sorted.slice(0, 25);
-  }, [totals, tab, query, metric, showAll]);
+    return sorted.slice(0, showAll ? rowLimit : 25);
+  }, [totals, tab, query, metric, showAll, rowLimit]);
+  // أكبر مبلغ في السطور المعروضة — مرة واحدة بدل ما يتحسب جوه كل سطر
+  const topAmount = useMemo(() => visibleRows.reduce((m, r) => (r.amount > m ? r.amount : m), 0), [visibleRows]);
 
   const totalRowCount = pickRows(totals, tab).length;
 
@@ -316,19 +322,21 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
   const activeTab = TABS.find((entry) => entry.key === tab) || TABS[0];
   const canExpand = tab === 'customer' || tab === 'custRep';
 
-  const renderShare = (value: number, whole: number) => {
+  const renderShare = (value: number, whole: number, top?: number) => {
     const share = pctOf(value, whole);
+    // طول الشريط نسبة لأكبر سطر (عشان الفرق يبان)، والرقم نسبة من الإجمالي
+    const barPct = top && top > 0 ? Math.min(100, (value / top) * 100) : Math.min(100, share);
     return (
-      <div className="min-w-[92px]">
+      <div className="min-w-[110px]">
         <div className="flex items-center justify-between gap-1.5">
-          <span className="font-mono font-black text-[11px] text-[var(--app-text)]">
+          <span className="font-mono font-black text-[11.5px] text-[var(--app-text)]">
             {share.toFixed(1)}%
           </span>
         </div>
-        <div className="mt-1 h-1.5 rounded-full bg-[var(--app-card-hover)] overflow-hidden">
+        <div className="mt-1 h-2 rounded-full bg-[var(--app-card-hover)] overflow-hidden">
           <div
             className="h-full rounded-full"
-            style={{ width: `${Math.min(100, share)}%`, background: chart.bar }}
+            style={{ width: `${barPct}%`, background: 'linear-gradient(90deg, var(--kpi-sales-b, #60a5fa), var(--kpi-sales, #2563eb))' }}
           />
         </div>
       </div>
@@ -411,32 +419,32 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
 
       {/* إجماليات عامة */}
       <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2.5">
-        <div className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-card)] p-3.5">
-          <div className="text-[10px] font-bold text-[var(--app-text-muted)]">إجمالي المبلغ</div>
+        <div className="osk osk--sales rounded-2xl p-3.5">
+          <div className="text-[11px] font-bold">إجمالي المبلغ</div>
           <div className="mt-1 font-black font-mono text-lg text-[var(--app-text)] leading-tight">
             {formatCurrency(totals.amount)}
           </div>
         </div>
-        <div className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-card)] p-3.5">
-          <div className="text-[10px] font-bold text-[var(--app-text-muted)]">عدد القطع</div>
+        <div className="osk osk--collection rounded-2xl p-3.5">
+          <div className="text-[11px] font-bold">عدد القطع</div>
           <div className="mt-1 font-black font-mono text-lg text-[var(--app-text)] leading-tight">
             {totals.qty.toLocaleString('en-US')}
           </div>
         </div>
-        <div className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-card)] p-3.5">
-          <div className="text-[10px] font-bold text-[var(--app-text-muted)]">عدد العملاء</div>
+        <div className="osk osk--promo rounded-2xl p-3.5">
+          <div className="text-[11px] font-bold">عدد العملاء</div>
           <div className="mt-1 font-black font-mono text-lg text-[var(--app-text)] leading-tight">
             {totals.custCount.toLocaleString('en-US')}
           </div>
         </div>
-        <div className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-card)] p-3.5">
-          <div className="text-[10px] font-bold text-[var(--app-text-muted)]">عدد الأصناف</div>
+        <div className="osk osk--warn rounded-2xl p-3.5">
+          <div className="text-[11px] font-bold">عدد الأصناف</div>
           <div className="mt-1 font-black font-mono text-lg text-[var(--app-text)] leading-tight">
             {totals.itemCount.toLocaleString('en-US')}
           </div>
         </div>
-        <div className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-card)] p-3.5 col-span-2 md:col-span-3 xl:col-span-1">
-          <div className="text-[10px] font-bold text-[var(--app-text-muted)]">
+        <div className="osk osk--due rounded-2xl p-3.5 col-span-2 md:col-span-3 xl:col-span-1">
+          <div className="text-[11px] font-bold">
             متوسط قيمة العميل
           </div>
           <div className="mt-1 font-black font-mono text-lg text-[var(--app-text)] leading-tight">
@@ -462,18 +470,16 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
               className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-[11px] font-black transition cursor-pointer ${
                 active
                   ? 'bg-[var(--app-navy)] text-white shadow-sm'
-                  : 'text-[var(--app-text-muted)] hover:bg-[var(--app-card-hover)]'
+                  : 'tot-subtab text-[var(--app-text-muted)] hover:bg-[var(--app-card-hover)]'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
               {entry.label}
-              <span
-                className={`text-[9px] px-1.5 py-0.5 rounded-md font-black ${
-                  active ? 'bg-white/15 text-white' : 'bg-[var(--app-card-hover)]'
-                }`}
-              >
+              {active && (
+              <span className="text-[9px] px-1.5 py-0.5 rounded-md font-black bg-white/15 text-white">
                 {rowsByTab[entry.key].length}
               </span>
+              )}
             </button>
           );
         })}
@@ -490,7 +496,7 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
                 onClick={() => setMetric(entry.key)}
                 className={`px-2.5 py-1 rounded-md text-[10px] font-black cursor-pointer transition ${
                   metric === entry.key
-                    ? 'bg-[var(--app-card)] text-[var(--app-text)] shadow-sm'
+                    ? 'bg-blue-600 text-white shadow-sm'
                     : 'text-[var(--app-text-muted)]'
                 }`}
               >
@@ -611,13 +617,13 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
             icon={<activeTab.icon className="w-4 h-4" />}
             iconClass="bg-[var(--app-warn-tint)] text-[var(--app-warn-text)]"
             action={
-              <div className="relative">
+              <div className="tav-search relative">
                 <Search className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--app-text-muted)]" />
                 <input
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="بحث..."
-                  className="h-8 w-36 pl-3 pr-8 rounded-lg bg-[var(--app-card-secondary)] border border-[var(--app-border)] text-[10.5px] font-bold text-[var(--app-text)]"
+                  className="h-9 w-48 pl-3 pr-8 rounded-xl bg-[var(--app-card-secondary)] border border-[var(--app-border)] text-[11.5px] font-bold text-[var(--app-text)] focus:outline-none focus:ring-2 focus:ring-[var(--kpi-sales,#2563eb)]"
                 />
               </div>
             }
@@ -626,7 +632,7 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
               <ChartEmpty height={260} />
             ) : (
               <div className="overflow-auto max-h-[520px] rounded-xl border border-[var(--app-border)]">
-                <table className="w-full min-w-[720px] text-right text-[12px]">
+                <table className="tav-table w-full min-w-[720px] text-right text-[12px]">
                   <thead className="sticky top-0 z-10 bg-[var(--app-card-secondary)] text-[var(--app-text-muted)] font-black text-[10.5px]">
                     <tr>
                       <th className="px-3 py-2.5 whitespace-nowrap sticky right-0 bg-[var(--app-card-secondary)] z-20">
@@ -660,35 +666,42 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
                   <tbody className="text-[var(--app-text)]">
                     {visibleRows.map((row, index) => {
                       const isExpanded = expanded === row.key;
+                      const rowBg = isExpanded ? 'bg-[var(--app-blue-soft,#eff6ff)]' : 'bg-[var(--app-card)]';
+                      const rankCls =
+                        index === 0
+                          ? 'osk osk-badge osk--warn'
+                          : index < 3
+                            ? 'osk osk-badge osk--sales'
+                            : 'bg-[var(--app-blue-soft,#eff6ff)] text-[var(--kpi-sales-a,#1d4ed8)] border border-[color-mix(in_srgb,var(--kpi-sales,#2563eb)_25%,transparent)]';
                       return (
                         <React.Fragment key={row.key}>
                           <tr
-                            className={`border-b border-[var(--app-border)] ${
+                            className={`tav-row border-b border-[var(--app-border)] ${
                               canExpand ? 'cursor-pointer' : ''
-                            } hover:bg-[var(--app-card-hover)] transition`}
+                            } ${isExpanded ? 'bg-[var(--app-blue-soft,#eff6ff)]' : ''} hover:bg-[var(--app-card-hover)] transition`}
                             onClick={() => {
                               if (!canExpand) return;
                               setExpanded(isExpanded ? null : row.key);
                             }}
                           >
-                            <td className="px-3 py-2.5 sticky right-0 bg-[var(--app-card)] z-10">
+                            <td className={`tav-name px-3 py-3 sticky right-0 ${rowBg} z-10`}>
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className="w-5 h-5 rounded-md bg-[var(--app-card-hover)] text-[var(--app-text-muted)] text-[9.5px] font-black inline-flex items-center justify-center shrink-0">
+                                <span className={`w-7 h-7 rounded-lg ${rankCls} text-[11px] font-black inline-flex items-center justify-center shrink-0`}>
                                   {index + 1}
                                 </span>
                                 <span className="min-w-0">
                                   <span
-                                    className="block text-[11.5px] font-black truncate max-w-[220px]"
+                                    className="block text-[13px] font-black truncate max-w-[240px] text-[var(--app-text)]"
                                     title={row.label}
                                   >
                                     {row.label}
                                   </span>
                                   {tab === 'item' ? (
-                                    <span className="block text-[9.5px] font-bold text-[var(--app-text-muted)] font-mono truncate max-w-[220px]">
+                                    <span className="block text-[10.5px] font-bold text-[var(--app-text-muted)] truncate max-w-[240px]">
                                       كود: {row.key} · {row.sub || '—'}
                                     </span>
                                   ) : row.sub ? (
-                                    <span className="block text-[9.5px] font-bold text-[var(--app-text-muted)] truncate max-w-[220px]">
+                                    <span className="block text-[10.5px] font-bold text-[var(--app-text-muted)] truncate max-w-[240px]">
                                       {row.sub}
                                     </span>
                                   ) : null}
@@ -704,43 +717,44 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
                             </td>
                             {tab === 'customer' && (
                               <>
-                                <td className="px-3 py-2.5 text-[10.5px] font-bold text-[var(--app-text-muted)] max-w-[150px] truncate">
+                                <td className="px-3 py-2.5 text-[11.5px] font-bold text-[var(--app-text)] max-w-[150px] truncate">
                                   {row.sub?.split(' · ')[0] || '—'}
                                 </td>
-                                <td className="px-3 py-2.5 text-[10.5px] font-bold text-[var(--app-text-muted)] max-w-[130px] truncate">
+                                <td className="px-3 py-2.5 text-[11.5px] font-bold text-[var(--app-text)] max-w-[130px] truncate">
                                   {row.sub?.split(' · ')[1] || '—'}
                                 </td>
                               </>
                             )}
                             {tab === 'custRep' && (
-                              <td className="px-3 py-2.5 text-[10.5px] font-bold text-[var(--app-text-muted)] max-w-[160px] truncate">
+                              <td className="px-3 py-2.5 text-[11.5px] font-bold text-[var(--app-text)] max-w-[160px] truncate">
                                 {row.sub || '—'}
                               </td>
                             )}
                             {(tab === 'item' || tab === 'family') && (
-                              <td className="px-3 py-2.5 text-[10.5px] font-bold text-[var(--app-text-muted)]">
+                              <td className="px-3 py-2.5 text-[11.5px] font-bold text-[var(--app-text)]">
                                 {tab === 'item'
                                   ? row.sub || '—'
                                   : `${row.items.size} صنف`}
                               </td>
                             )}
                             {(tab === 'branch' || tab === 'rep') && (
-                              <td className="px-3 py-2.5 font-mono font-bold text-[11px]">
+                              <td className="px-3 py-2.5 font-mono font-bold text-[12px]">
                                 {row.custs.size.toLocaleString('en-US')}
                               </td>
                             )}
                             {tab === 'customer' && (
-                              <td className="px-3 py-2.5 font-mono font-bold text-[11px]">
+                              <td className="px-3 py-2.5 font-mono font-bold text-[12px]">
                                 {row.items.size.toLocaleString('en-US')}
                               </td>
                             )}
-                            <td className="px-3 py-2.5 font-mono font-bold text-[11px]">
+                            <td className="tav-qty px-3 py-2.5 font-mono font-bold text-[12px]">
                               {row.qty.toLocaleString('en-US')}
+                              <span className="tav-unit"> قطعة</span>
                             </td>
-                            <td className="px-3 py-2.5 font-mono font-black text-[11.5px] whitespace-nowrap">
+                            <td className="tav-amt px-3 py-2.5 font-mono font-black text-[12.5px] whitespace-nowrap text-[var(--kpi-collection-a,#047857)] dark:text-emerald-400">
                               {formatCurrency(row.amount)}
                             </td>
-                            <td className="px-3 py-2.5">{renderShare(row.amount, totals.amount)}</td>
+                            <td className="tav-share px-3 py-2.5">{renderShare(row.amount, totals.amount, topAmount)}</td>
                           </tr>
                           {isExpanded && canExpand && (
                             <tr>
@@ -757,15 +771,15 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
                     })}
                   </tbody>
                   <tfoot>
-                    <tr className="bg-[var(--app-card-secondary)] font-black text-[var(--app-text)]">
-                      <td className="px-3 py-3 sticky right-0 bg-[var(--app-card-secondary)] z-10 text-[11.5px]">
+                    <tr className="bg-[var(--app-blue-soft,#eff6ff)] font-black text-[var(--app-text)] border-t-2 border-[var(--kpi-sales,#2563eb)]">
+                      <td className="px-3 py-3 sticky right-0 bg-[var(--app-blue-soft,#eff6ff)] z-10 text-[12.5px]">
                         الإجمالي العام
                       </td>
                       <td className="px-3 py-3" colSpan={Math.max(1, columnCountOf(tab) - 4)} />
                       <td className="px-3 py-3 font-mono text-[11.5px]">
                         {totals.qty.toLocaleString('en-US')}
                       </td>
-                      <td className="px-3 py-3 font-mono text-[12px] whitespace-nowrap">
+                      <td className="px-3 py-3 font-mono text-[13px] whitespace-nowrap text-[var(--kpi-collection-a,#047857)] dark:text-emerald-400">
                         {formatCurrency(totals.amount)}
                       </td>
                       <td className="px-3 py-3 font-mono text-[11.5px]">100%</td>
@@ -779,10 +793,18 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
               <div className="mt-2.5 flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowAll((prev) => !prev)}
-                  className="h-8 px-3 rounded-lg bg-[var(--app-card-hover)] text-[10.5px] font-black text-[var(--app-text)] hover:opacity-80 transition cursor-pointer"
+                  onClick={() => {
+                    if (!showAll) { setShowAll(true); setRowLimit(125); return; }
+                    if (rowLimit < totalRowCount) { setRowLimit((n) => n + 100); return; }
+                    setShowAll(false);
+                  }}
+                  className="h-9 px-4 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 text-[11.5px] font-black hover:bg-blue-100 transition cursor-pointer"
                 >
-                  {showAll ? 'عرض أول 25 سطر فقط' : `عرض كل السطور (${totalRowCount})`}
+                  {!showAll
+                    ? `عرض المزيد (${Math.max(0, totalRowCount - 25)} سطر متبقي)`
+                    : rowLimit < totalRowCount
+                      ? `عرض 100 كمان (${Math.max(0, totalRowCount - rowLimit)} متبقي)`
+                      : 'عرض أول 25 سطر فقط'}
                 </button>
                 <span className="text-[10px] font-bold text-[var(--app-text-muted)]">
                   {canExpand ? 'اضغط على أي سطر لعرض ما اشتراه من العائلات' : 'إجماليات فقط — بدون صفوف تفصيلية'}

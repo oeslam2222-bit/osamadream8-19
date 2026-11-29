@@ -112,7 +112,7 @@ export const CustomerDossiers: React.FC<CustomerDossiersProps> = ({
             <div className="p-4 sm:p-5 bg-slate-50/70 border-b border-slate-200">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="flex items-start sm:items-center gap-3">
-                  <div className="w-11 h-11 rounded-2xl bg-slate-900 text-[#d97706] flex items-center justify-center font-black text-sm shrink-0">
+                  <div className="osk osk-badge osk--sales w-11 h-11 rounded-2xl flex items-center justify-center font-black text-sm shrink-0">
                     {index + 1}
                   </div>
                   <div className="min-w-0">
@@ -173,9 +173,9 @@ export const CustomerDossiers: React.FC<CustomerDossiersProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap justify-between lg:justify-end">
-                  <div className="bg-white border border-slate-200 px-4 py-2 rounded-2xl text-center">
-                    <div className="text-[9px] text-slate-500 font-bold">إجمالي المشتريات</div>
-                    <div className="text-sm font-black text-[var(--app-ok-text)] font-mono">
+                  <div className="osk osk--collection px-4 py-2 rounded-2xl text-center">
+                    <div className="text-[11px] font-bold">إجمالي المشتريات</div>
+                    <div className="text-lg font-black text-[var(--app-ok-text)] font-mono">
                       {formatCurrency(summary.totalAmount)}
                     </div>
                     <div className="text-[9px] text-slate-400">
@@ -197,7 +197,7 @@ export const CustomerDossiers: React.FC<CustomerDossiersProps> = ({
                   <button
                     type="button"
                     onClick={() => onToggle(summary.customerAccount)}
-                    className="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-2 rounded-xl text-[11px] flex items-center gap-1 transition cursor-pointer"
+                    className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-black px-3 py-2 rounded-xl text-[11px] flex items-center gap-1 transition cursor-pointer"
                   >
                     {isExpanded ? 'طي الأصناف' : 'عرض الأصناف'}
                     {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}

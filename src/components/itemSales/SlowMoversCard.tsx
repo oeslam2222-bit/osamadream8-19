@@ -39,7 +39,7 @@ export const SlowMoversCard: React.FC<SlowMoversCardProps> = ({ items, totalItem
             {items.map((item, index) => (
               <tr key={`${item.itemCode}-slow-${index}`} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/70 transition">
                 <td className="py-1.5 px-1">
-                  <span className="w-4 h-4 rounded-md bg-slate-100 text-slate-500 text-[9px] font-black flex items-center justify-center">
+                  <span className="rk rk--sm">
                     {index + 1}
                   </span>
                 </td>

@@ -37,7 +37,7 @@ export const StatGrid: React.FC<StatGridProps> = ({
 
   return (
     <>
-      {shown.length > 0 && <div className={className}>{shown}</div>}
+      {shown.length > 0 && <div className={`osk-grid ${className}`}>{shown}</div>}
       {hiddenCount > 0 && (
         <button
           type="button"

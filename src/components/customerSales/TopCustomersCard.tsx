@@ -98,15 +98,7 @@ export const TopCustomersCard: React.FC<TopCustomersCardProps> = ({
                   >
                     <td className="px-3 py-2.5">
                       <span
-                        className={`w-6 h-6 inline-flex items-center justify-center rounded-lg text-[10px] font-black ${
-                          index === 0
-                            ? 'bg-[var(--app-warn-tint)] text-[var(--app-warn-text)]'
-                            : index === 1
-                              ? 'bg-slate-200 text-slate-700'
-                              : index === 2
-                                ? 'bg-[var(--app-warn-tint)] text-[var(--app-warn-text)]'
-                                : 'bg-slate-100 text-slate-500'
-                        }`}
+                        className={`rk ${index === 0 ? 'rk--1' : index < 3 ? 'rk--top' : ''}`}
                       >
                         {index + 1}
                       </span>

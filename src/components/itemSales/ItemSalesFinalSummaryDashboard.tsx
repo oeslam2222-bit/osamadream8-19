@@ -498,7 +498,7 @@ export const ItemSalesFinalSummaryDashboard: React.FC<ItemSalesFinalSummaryDashb
                 const v = itemsTab === 'value' ? it.amount : it.pieces;
                 return (
                   <tr key={it.code + it.name}>
-                    <td className="ss-num ss-muted">{i + 1}</td>
+                    <td className="ss-num"><span className={`rk ${i === 0 ? 'rk--1' : i < 3 ? 'rk--top' : ''}`}>{i + 1}</span></td>
                     <td>
                       <div className="ss-strong ss-ellipsis" title={it.name}>{it.name}</div>
                       <div className="ss-code">{it.code}</div>
@@ -532,11 +532,11 @@ export const ItemSalesFinalSummaryDashboard: React.FC<ItemSalesFinalSummaryDashb
               <tbody>
                 {summary.topCustomers.map((c, i) => (
                   <tr key={c.code}>
-                    <td className="ss-num ss-muted">{i + 1}</td>
+                    <td className="ss-num"><span className={`rk ${i === 0 ? 'rk--1' : i < 3 ? 'rk--top' : ''}`}>{i + 1}</span></td>
                     <td><div className="ss-strong">{c.name}</div><div className="ss-code">{c.code}</div></td>
                     <td className="ss-num">{nf(c.items)}</td>
                     <td className="ss-num">{nf(c.pieces)}</td>
-                    <td className="ss-num ss-strong">{formatCurrency(c.amount)}</td>
+                    <td className="ss-num ss-strong amt">{formatCurrency(c.amount)}</td>
                   </tr>
                 ))}
               </tbody>

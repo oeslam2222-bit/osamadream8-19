@@ -93,30 +93,31 @@ export const MonthlyAggregateCard: React.FC<MonthlyAggregateCardProps> = ({ sect
     { amount: 0, pieces: 0, rows: 0 }
   );
 
+  const [showAll, setShowAll] = useState(false);
+  const nf = (n: number) => Math.round(n).toLocaleString('en-US');
+  const mil = (n: number) => (Math.abs(n) >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} مليون` : nf(n));
+  // الأحدث فوق
+  const ordered = [...docs].sort((x, y) => y.month - x.month || x.sector.localeCompare(y.sector));
+  const maxAmount = Math.max(1, ...docs.map((d) => d.totals.a));
+  const bestMonth = docs.reduce<ItemSalesAggDoc | null>((b, d) => (!b || d.totals.a > b.totals.a ? d : b), null);
+  const visible = showAll ? ordered : ordered.slice(0, 4);
+  const multiSector = new Set(docs.map((d) => d.sector)).size > 1;
+
   return (
-    <section className="bg-white rounded-2xl border border-[var(--tg-line)] shadow-[0_2px_10px_rgba(15,43,56,0.04)] overflow-hidden">
-      <div className="px-4 py-3 border-b border-[var(--tg-line)] flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2">
-          <span className="w-8 h-8 rounded-xl bg-[var(--app-navy-tint)] text-[var(--app-navy-text)] inline-flex items-center justify-center">
+    <section className="cis-osama mac bg-white rounded-2xl border border-[var(--tg-line)] shadow-[0_2px_10px_rgba(15,43,56,0.04)] overflow-hidden">
+      <div className="mac__head px-4 py-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-8 h-8 rounded-xl bg-[var(--app-navy-tint)] text-[var(--app-navy-text)] inline-flex items-center justify-center shrink-0">
             <BarChart3 className="w-4 h-4" />
           </span>
-          <div>
-            <h3 className="text-sm font-black text-slate-900">ملخص الشهور (مجموع مسبقًا)</h3>
-            <p className="text-[11px] font-bold text-[var(--tg-muted)]">
-              أرقام مجمّعة لكل شهر — بتُقرأ من السيرفر كملخص صغير بدل تنزيل كل الصفوف.
+          <div className="min-w-0">
+            <h3 className="text-sm font-black text-slate-900">المبيعات بالشهور</h3>
+            <p className="text-[11px] font-bold text-[var(--tg-muted)] truncate">
+              {isBuilding ? 'جارٍ تجميع الشهور…' : `${docs.length} شهر • الأحدث فوق`}
             </p>
           </div>
         </div>
-        <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-[var(--tg-muted)]">
-          {isBuilding ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>جارٍ تجميع الشهور…</span>
-            </>
-          ) : (
-            <span>تلقائي — بيتحدّث بعد كل تحديث للشيتات</span>
-          )}
-        </span>
+        {isBuilding && <Loader2 className="w-4 h-4 animate-spin text-[var(--tg-muted)] shrink-0" />}
       </div>
 
       {isLoading ? (
@@ -128,56 +129,49 @@ export const MonthlyAggregateCard: React.FC<MonthlyAggregateCardProps> = ({ sect
         <div className="p-6 text-center space-y-1">
           <div className="text-xs font-black text-slate-700">مفيش ملخص محفوظ لسه</div>
           <div className="text-[11px] font-bold text-[var(--tg-muted)]">
-            اضغط «تحديث الملخص» بعد استيراد الشيت — بعدها أي جهاز يفتح الصفحة بيقرأ الملخص الصغير فقط.
+            الملخص بيتبني لوحده بعد استيراد الشيت.
           </div>
         </div>
       ) : (
         <>
-          <div className="overflow-x-auto">
-            <table className="w-full text-right">
-              <thead>
-                <tr className="bg-slate-50 text-[10px] sm:text-[11px] font-black text-slate-500">
-                  <th className="px-3 py-2">الشهر</th>
-                  <th className="px-3 py-2">القطاع</th>
-                  <th className="px-3 py-2">عدد العملاء</th>
-                  <th className="px-3 py-2">إجمالي القطع</th>
-                  <th className="px-3 py-2">إجمالي المبلغ</th>
-                  <th className="px-3 py-2">عدد الأصناف</th>
-                  <th className="px-3 py-2">أعلى صنف</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--tg-line)]">
-                {docs.map((doc) => {
-                  const topItem = doc.items[0];
-                  return (
-                    <tr key={`${doc.sector}-${doc.month}`} className="text-[11px] sm:text-xs">
-                      <td className="px-3 py-2 font-black text-slate-800">
-                        {MONTH_NAMES_MAP[doc.month] || 'غير محدد'}
-                      </td>
-                      <td className="px-3 py-2 font-bold text-slate-600">
-                        {doc.sector === 'electrical' ? 'كهرباء' : 'منزلي'}
-                      </td>
-                      <td className="px-3 py-2 tg-num font-bold text-slate-700">{doc.totals.cu.toLocaleString('ar-EG')}</td>
-                      <td className="px-3 py-2 tg-num font-bold text-slate-700">{Math.round(doc.totals.p).toLocaleString('ar-EG')}</td>
-                      <td className="px-3 py-2 tg-num font-black text-slate-900">{formatCurrency(doc.totals.a)}</td>
-                      <td className="px-3 py-2 tg-num font-bold text-slate-700">{doc.items.length.toLocaleString('ar-EG')}</td>
-                      <td className="px-3 py-2 font-bold text-slate-600 max-w-[220px] truncate" title={topItem?.n || ''}>
-                        {topItem ? `${topItem.n} — ${formatCurrency(topItem.a)}` : '—'}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr className="bg-slate-50 text-[11px] font-black text-slate-700">
-                  <td className="px-3 py-2" colSpan={3}>الإجمالي ({totals.rows.toLocaleString('ar-EG')} صف مجمّع)</td>
-                  <td className="px-3 py-2 tg-num">{Math.round(totals.pieces).toLocaleString('ar-EG')}</td>
-                  <td className="px-3 py-2 tg-num">{formatCurrency(totals.amount)}</td>
-                  <td className="px-3 py-2" colSpan={2} />
-                </tr>
-              </tfoot>
-            </table>
+          <div className="mac__sum">
+            <div><span>الإجمالي</span><b className="tg-num">{mil(totals.amount)}</b></div>
+            <div><span>القطع</span><b className="tg-num">{nf(totals.pieces)}</b></div>
+            <div><span>متوسط الشهر</span><b className="tg-num">{mil(totals.amount / Math.max(1, docs.length))}</b></div>
+            {bestMonth && <div><span>أعلى شهر</span><b>{MONTH_NAMES_MAP[bestMonth.month]}</b></div>}
           </div>
+
+          <ul className="mac__list">
+            {visible.map((doc) => {
+              const topItem = doc.items[0];
+              const pct = Math.round((doc.totals.a / maxAmount) * 100);
+              const isBest = bestMonth === doc;
+              return (
+                <li key={`${doc.sector}-${doc.month}`} className={`mac__row${isBest ? ' is-best' : ''}`}>
+                  <div className="mac__top">
+                    <span className="mac__month">
+                      {MONTH_NAMES_MAP[doc.month] || 'غير محدد'}
+                      {multiSector && <em>{doc.sector === 'electrical' ? 'كهرباء' : 'منزلي'}</em>}
+                    </span>
+                    <b className="mac__amt tg-num" title={formatCurrency(doc.totals.a)}>{mil(doc.totals.a)}</b>
+                  </div>
+                  <div className="mac__bar"><i style={{ width: `${pct}%` }} /></div>
+                  <div className="mac__meta">
+                    <span>{nf(doc.totals.cu)} عميل</span>
+                    <span>{nf(doc.totals.p)} قطعة</span>
+                    <span>{nf(doc.items.length)} صنف</span>
+                    {topItem && <span className="mac__top-item" title={topItem.n}>الأعلى: {topItem.n}</span>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          {ordered.length > 4 && (
+            <button type="button" className="mac__more" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? 'عرض أقل' : `عرض كل الشهور (${ordered.length})`}
+            </button>
+          )}
           {message && (
             <div className="px-4 py-2 text-[11px] font-bold text-[var(--tg-muted)] border-t border-[var(--tg-line)]">
               {message}

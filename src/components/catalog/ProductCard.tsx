@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import '../../styles/catalog-compact.css';
 import '../../styles/catalog-polish.css';
+import '../../styles/catalog-pro.css';
 import React, { useMemo, useCallback } from 'react';
 import { ProductImage } from '../ProductImage';
 import {
@@ -157,7 +158,7 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
         promoInfo.hasPromo ? 'ring-1 ring-amber-400/70' : ''
       }`}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="cat-top flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
           <span className="shrink-0">{statusBadge}</span>
           {isElectrical ? (
@@ -201,7 +202,7 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
         />
       </div>
 
-      <div className="space-y-1 text-center">
+      <div className="cat-info space-y-1 text-center">
         <div className="cat-cat text-[10px] font-bold leading-tight">
           {stripPlaceholderText(p.department) || stripPlaceholderText(p.itemGroup) || 'عام'}
           {stripPlaceholderText(p.familyName) ? ` • ${stripPlaceholderText(p.familyName)}` : ''}
@@ -245,7 +246,7 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 text-center">
+      <div className="cat-codes grid grid-cols-2 gap-2 text-center">
         <div className="cat-code rounded-xl p-2">
           <span className="mb-0.5 block text-[10px] font-bold text-slate-400">الكود الموحد</span>
           <span className="tg-num block truncate font-mono text-xs font-black text-[var(--app-primary-text)]" title={p.unifiedCode}>
@@ -312,7 +313,7 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
       )}
 
       <div className="cat-act space-y-2 pt-2">
-        <div className="flex items-stretch gap-2">
+        <div className="cat-actions flex items-stretch gap-2">
           <button
             type="button"
             onClick={() => onAddToCart(p)}
