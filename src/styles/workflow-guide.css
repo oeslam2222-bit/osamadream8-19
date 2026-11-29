@@ -1,0 +1,49 @@
+/* ==========================================================================
+   workflow-guide.css — «دليل دورة العمل». كل خطوة بلونها (1 عنبري · 2 أخضر · 3 أزرق · 4 بنفسجي · 5 أحمر).
+   توكنز + color-mix (نهاري/ليلي). من غير blur ولا أنيميشن.
+   ========================================================================== */
+.wg-page { --s1: #d97706; --s2: #059669; --s3: #2563eb; --s4: #7c3aed; --s5: #dc2626; }
+.wg-page .wg-hd { border: 1px solid color-mix(in srgb, #2563eb 35%, transparent); background-image: radial-gradient(circle at 10% 115%, rgba(37,99,235,.25), transparent 45%), linear-gradient(135deg, #0b2230, #12395a 60%, #164a73); box-shadow: 0 12px 28px -16px rgba(2,8,23,.6); }
+.wg-page .wg-hico { display: grid; place-items: center; width: 48px; height: 48px; flex-shrink: 0; border-radius: 15px; color: #fff; background-image: linear-gradient(135deg, #1d4ed8, #2563eb); border: 1px solid rgba(255,255,255,.25); }
+.wg-page button.wg-cta { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 12px; font-size: 12px; font-weight: 800; cursor: pointer; color: #fff; background-image: linear-gradient(135deg, #047857, #059669); border: 1px solid #047857; }
+
+/* خطوات التقدم */
+.wg-page .wg-steps { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.14); }
+@media (min-width: 640px) { .wg-page .wg-steps { grid-template-columns: repeat(5, 1fr); gap: 8px; } }
+.wg-page button.wg-step { --sc: #2563eb; display: flex; align-items: center; gap: 10px; width: 100%; text-align: right; padding: 9px 12px; border-radius: 13px; cursor: pointer; color: #fff; background: color-mix(in srgb, var(--sc) 22%, rgba(255,255,255,.06)); border: 1px solid color-mix(in srgb, var(--sc) 55%, rgba(255,255,255,.12)); }
+@media (min-width: 640px) { .wg-page button.wg-step { flex-direction: column; align-items: flex-start; gap: 6px; } }
+.wg-page .wg-step--1 { --sc: var(--s1); } .wg-page .wg-step--2 { --sc: var(--s2); } .wg-page .wg-step--3 { --sc: var(--s3); } .wg-page .wg-step--4 { --sc: var(--s4); } .wg-page .wg-step--5 { --sc: var(--s5); }
+.wg-page .wg-step__n { display: grid; place-items: center; flex-shrink: 0; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 8px; font-size: 11px; font-weight: 800; color: #fff; background: var(--sc); white-space: nowrap; }
+.wg-page .wg-step__t { font-size: 12.5px; font-weight: 800; }
+.wg-page button.wg-step.is-on { background-image: linear-gradient(135deg, color-mix(in srgb, var(--sc) 75%, #000), var(--sc)); border-color: #fff; box-shadow: 0 0 0 2px var(--sc); }
+.wg-page button.wg-step.is-on .wg-step__n { background: #fff; color: var(--sc); }
+
+/* الكروت */
+.wg-page .wg-card { --tc: #2563eb; padding: 16px; border-radius: 20px; background: var(--app-card); border: 1px solid color-mix(in srgb, var(--tc) 24%, var(--app-border)); border-top: 4px solid var(--tc); box-shadow: var(--app-shadow-card, 0 1px 2px rgba(15,23,42,.05)); }
+@media (min-width: 640px) { .wg-page .wg-card { padding: 24px; } }
+.wg-page .wg-tone--1 { --tc: var(--s1); } .wg-page .wg-tone--2 { --tc: var(--s2); } .wg-page .wg-tone--3 { --tc: var(--s3); } .wg-page .wg-tone--4 { --tc: var(--s4); } .wg-page .wg-tone--5 { --tc: var(--s5); }
+.wg-page .wg-tone--role { --tc: #0d9488; } .wg-page .wg-tone--faq { --tc: #7c3aed; } .wg-page .wg-card--flow { --tc: #2563eb; }
+.wg-page .wg-card [class*='text-slate-900'], .wg-page .wg-card [class*='text-slate-800'], .wg-page .wg-card [class*='text-slate-700'] { color: var(--app-text); }
+.wg-page .wg-card [class*='text-slate-600'], .wg-page .wg-card [class*='text-slate-500'], .wg-page .wg-card [class*='text-slate-400'] { color: var(--app-text-muted); }
+.wg-page .wg-card [class*='border-slate-100'], .wg-page .wg-card [class*='border-slate-200'] { border-color: var(--app-border); }
+.wg-page .wg-card [class*='bg-slate-50'] { background: var(--app-card-secondary, var(--app-card)); }
+.wg-page .wg-card > svg, .wg-page .wg-card h2 svg { color: var(--tc); }
+.wg-page .wg-ico { display: grid; place-items: center; width: 46px; height: 46px; flex-shrink: 0; border-radius: 15px; color: #fff; background-image: linear-gradient(135deg, color-mix(in srgb, var(--tc) 72%, #000), var(--tc)); }
+.wg-page .wg-by { display: flex; align-items: center; gap: 8px; align-self: flex-start; padding: 7px 12px; border-radius: 12px; background: color-mix(in srgb, var(--tc) 10%, var(--app-card)); border: 1px solid color-mix(in srgb, var(--tc) 30%, var(--app-border)); }
+.wg-page .wg-by svg { color: var(--tc); }
+.wg-page .wg-sum { padding: 12px 14px; border-radius: 16px; color: var(--app-text); background: color-mix(in srgb, var(--tc) 10%, var(--app-card)); border: 1px solid color-mix(in srgb, var(--tc) 30%, var(--app-border)); }
+.wg-page .wg-sum > div { color: color-mix(in srgb, var(--tc) 80%, var(--app-text)); }
+html.dark .wg-page .wg-sum > div { color: color-mix(in srgb, var(--tc) 45%, #fff); }
+.wg-page .wg-item { display: flex; align-items: flex-start; gap: 9px; padding: 11px 12px; border-radius: 13px; color: var(--app-text); background: var(--app-card-secondary, var(--app-card)); border: 1px solid var(--app-border); border-inline-start: 4px solid var(--tc); }
+.wg-page .wg-item svg { color: var(--tc); }
+.wg-page .wg-tip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 16px; color: #fff; background-image: linear-gradient(135deg, #0b2230, #12395a); }
+.wg-page .wg-tip svg { color: #fbbf24; }
+.wg-page .wg-tip [class*='text-[#d97706]'] { color: #fbbf24; }
+.wg-page button.wg-nav { padding: 7px 14px; border-radius: 10px; font-size: 12px; font-weight: 800; cursor: pointer; color: #fff; }
+.wg-page button.wg-nav--prev { background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.28); }
+.wg-page button.wg-nav--next { background-image: linear-gradient(135deg, #1d4ed8, #2563eb); border: 1px solid #1d4ed8; }
+.wg-page button.wg-nav:disabled { opacity: .4; cursor: default; }
+.wg-page .wg-role { color: var(--app-text); }
+.wg-page .wg-faq { border-radius: 16px; overflow: hidden; border: 1px solid var(--app-border); }
+.wg-page button.wg-faq-q { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 13px 14px; text-align: right; font-size: 13px; font-weight: 800; cursor: pointer; color: var(--app-text); background: color-mix(in srgb, #7c3aed 8%, var(--app-card)); border: 0; }
+.wg-page .wg-faq-a { padding: 13px 14px; color: var(--app-text); background: var(--app-card); border-top: 1px solid var(--app-border); }
