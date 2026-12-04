@@ -136,7 +136,20 @@ export default defineConfig(() => {
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // استبعد مجلدات الفيديو/المعاينة/الصور من المراقبة — كانت بتسبب EBUSY
+      // وتعمل HMR مستمر أدى لتجميد التطبيق.
+      watch: process.env.DISABLE_HMR === 'true'
+        ? null
+        : {
+            ignored: [
+              '**/video-demo/**',
+              '**/preview/**',
+              '**/screenshots/**',
+              '**/*.png',
+              '**/*.jpg',
+              '**/*.jpeg',
+            ],
+          },
     },
     optimizeDeps: {
       include: ['react', 'react-dom', '@supabase/supabase-js'],
