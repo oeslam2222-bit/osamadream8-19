@@ -676,7 +676,10 @@ html:not(.dark) .ds-bottom__item[aria-current="page"] {
   align-items: center;
   justify-content: center;
   padding: 18px;
-  background: linear-gradient(160deg, var(--tg-navy-ink, #071726) 0%, var(--tg-navy-3, #081c26) 45%, var(--tg-navy-2, #0c2431) 100%);
+  background:
+    radial-gradient(1100px 620px at 85% -10%, rgba(37, 99, 235, 0.38), transparent 62%),
+    radial-gradient(900px 560px at -10% 110%, rgba(13, 148, 136, 0.26), transparent 60%),
+    linear-gradient(160deg, #1c2c42 0%, #26364d 48%, #1a2a3f 100%);
   color: #e2e8f0;
   position: relative;
   overflow: hidden;

@@ -1,0 +1,63 @@
+/* ==========================================================================
+   توحيد كروت الأرقام (tg-kpi و tg-kpi-big) على الموبايل والتاب والكمبيوتر
+   - نفس المقاسات لكل الكروت في كل الصفحات، عشان الأرقام والتسميات تبان متناسقة
+   - الملف ده آخر import في main.tsx عشان يغلب باقي التعديلات
+   ========================================================================== */
+
+/* موبايل (أقل من 768px) */
+@media (max-width: 767px) {
+  .tg-kpi:not(#_), .tg-kpi-big:not(#_):not(#__) {
+    min-height: 62px !important;
+    padding: 10px 12px !important;
+    border-radius: 14px !important;
+    gap: 8px !important;
+  }
+  .tg-kpi:not(#_) .tg-kpi__value,
+  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__value {
+    font-size: 16px !important;
+    line-height: 1.25 !important;
+    font-weight: 900 !important;
+  }
+  .tg-kpi:not(#_) .tg-kpi__label,
+  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__label {
+    font-size: 12px !important;
+    font-weight: 800 !important;
+  }
+  .tg-kpi:not(#_) .tg-kpi__icon,
+  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__icon {
+    width: 26px !important;
+    height: 26px !important;
+    border-radius: 8px !important;
+  }
+}
+
+/* تاب وكمبيوتر (768px وأكتر) */
+@media (min-width: 768px) {
+  .tg-kpi:not(#_), .tg-kpi-big:not(#_):not(#__) {
+    min-height: 80px !important;
+    padding: 14px 16px !important;
+    border-radius: 16px !important;
+  }
+  .tg-kpi:not(#_) .tg-kpi__value,
+  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__value {
+    font-size: 22px !important;
+    line-height: 1.2 !important;
+    font-weight: 900 !important;
+  }
+  .tg-kpi:not(#_) .tg-kpi__label,
+  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__label {
+    font-size: 12.5px !important;
+    font-weight: 800 !important;
+  }
+  .tg-kpi:not(#_) .tg-kpi__icon,
+  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__icon {
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 12px !important;
+  }
+}
+
+/* أعلى 10 عملاء عليهم مستحقات: مخفي على الموبايل بس (القائمة تحت بتعرض نفس البيانات) */
+@media (max-width: 767px) {
+  .cr-top10:not(#_) { display: none !important; }
+}

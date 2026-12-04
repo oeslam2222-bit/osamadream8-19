@@ -51,6 +51,8 @@
 }
 .app-main table:not(.ap-table):not(:is(.fb-table, .tm-dir, .ap-card) table) > thead tr {
   border-color: transparent !important;
+  /* صف الرأس لو عليه bg-slate-50 كان بيغطي الخلفية الزرقا، فالكلام الأبيض يبان على أبيض */
+  background: transparent !important;
 }
 .app-main table:not(.ap-table):not(:is(.fb-table, .tm-dir, .ap-card) table) > tbody > tr:hover {
   background-color: color-mix(in srgb, var(--kpi-sales, #2563eb) 7%, transparent);

@@ -270,6 +270,9 @@ html:not(.dark) .cr-card:not(#_):not(#__) .cr-row__hint { color: color-mix(in sr
   .ord-filters:not(#_) .tg-select,
   .ord-filters:not(#_) input { height: 38px !important; min-height: 0 !important; }
   .ord-filters:not(#_) .ord-tb--short { height: 32px !important; background: transparent !important; font-size: 11px !important; }
+  /* الخلفية شفافة هنا، فلون الكلام لازم يبقى غامق في النهاري (كان أبيض على أبيض) */
+  .ord-filters:not(#_) .ord-tb--short { color: #b45309 !important; border: 1px solid #fcd34d !important; }
+  html.dark .ord-filters:not(#_) .ord-tb--short { color: #fbbf24 !important; border-color: rgba(251,191,36,.45) !important; }
 
   /* مراحل الطلب: صف واحد بيتسحب بالعرض بدل 6 كروت كبيرة في صفين */
   .grid:has(> .tg-stage-card):not(#_) {
@@ -624,7 +627,8 @@ html:not(.dark) .fc-card:not(#_) .fc-num > b { color: color-mix(in srgb, var(--f
 .tgt-sec--table:not(#_){padding:12px !important}
 .tgt-sec--table:not(#_) .tgt-table table{font-size:11.5px !important}
 .tgt-sec--table:not(#_) .tgt-table th,.tgt-sec--table:not(#_) .tgt-table td{padding:7px 6px !important;white-space:nowrap}
-.tgt-sec--table:not(#_) .tgt-table th:first-child,.tgt-sec--table:not(#_) .tgt-table td:first-child{position:sticky;right:0;z-index:2;background:var(--app-surface,#0f1b33);box-shadow:-6px 0 8px -6px rgba(0,0,0,.45);max-width:128px;overflow:hidden;text-overflow:ellipsis}
+html.dark .tgt-sec--table:not(#_) .tgt-table th:first-child,html.dark .tgt-sec--table:not(#_) .tgt-table td:first-child{background:#0f1b33;box-shadow:-6px 0 8px -6px rgba(0,0,0,.45)}
+.tgt-sec--table:not(#_) .tgt-table th:first-child,.tgt-sec--table:not(#_) .tgt-table td:first-child{position:sticky;right:0;z-index:2;background:#ffffff;box-shadow:-6px 0 8px -6px rgba(15,23,42,.18);max-width:128px;overflow:hidden;text-overflow:ellipsis}
 .tgt-sec--table:not(#__) .tgt-table thead th:first-child{background:#1e40af !important;background-image:none !important;z-index:3}
 .tgt-sec--table:not(#_) .tgt-table td:first-child img{width:26px !important;height:26px !important}
 }
@@ -914,3 +918,23 @@ section.grid > .osk .font-mono.text-lg{font-size:15px !important;white-space:now
 .vcov__kpis{grid-template-columns:1fr 1fr}
 .vcov__list .vcov__list{margin-inline-start:6px;padding-inline-start:6px}
 }
+
+/* 35. رقم الترتيب في كروت «الأعلى» بمبيعات الأصناف: كان نفس لون الكارت (أصفر على أصفر فاتح) */
+.si-rkc__n:not(#_){color:color-mix(in srgb,var(--rc,#14b8a6) 70%,#0f172a)}
+html.dark .si-rkc__n:not(#_){color:color-mix(in srgb,var(--rc,#14b8a6) 75%,#ffffff)}
+
+/* 36. الوضع الليلي: حاجات كان لونها قريب من خلفيتها */
+/* زرار «عروض خصم خاص» في الكتالوج: خلفيته صفرا في الوضعين، فالكلام لازم يفضل غامق */
+html.dark .cat-fbar:not(#_) button.cat-fbtn--promo:not(.is-on){color:#5b2a06 !important}
+html.dark .cat-fbar:not(#_) button.cat-fbtn--promo:not(.is-on) *{color:inherit !important}
+/* أرقام الترتيب في جداول المبيعات: أزرق غامق على كحلي */
+html.dark .si-rk-n:not(#_):not(.ss-medal--1):not(.ss-medal--2):not(.ss-medal--3),
+html.dark .ss-medal:not(#_):not(.ss-medal--1):not(.ss-medal--2):not(.ss-medal--3){background:rgba(96,165,250,.14);color:#93c5fd;border-color:rgba(96,165,250,.3)}
+/* ميداليات الترتيب (فضي/دهبي/برونزي): خلفيتها فاتحة في الوضعين، فالرقم يفضل غامق */
+html.dark .bg-slate-300.text-slate-900:not(#_),
+html.dark .bg-amber-400.text-amber-950:not(#_),
+html.dark .bg-orange-300.text-orange-950:not(#_){color:#0f172a !important}
+
+/* 37. text-[var(--app-navy)]: في الليلي --app-navy لونه كحلي غامق (#17243A) لأنه معمول للخلفيات،
+   فأي كلام بالكلاس ده كان كحلي على كحلي (زي مبالغ لوحة المشرف «0 ج.م»). */
+html.dark .text-\[var\(--app-navy\)\]:not(#_){color:#e2e8f0}

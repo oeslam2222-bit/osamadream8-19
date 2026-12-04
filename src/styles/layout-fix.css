@@ -302,17 +302,20 @@ html.dark .tg-dash { background: transparent; }
       لون رمادي افتراضي (#6b6b6b في الوضع الداكن) وخط النظام بدل Cairo.
       ده اللي كان مخلّي أزرار الإشعارات («قراءة الكل»، ✓، ✕، صفوف العملاء)
       شكلها مربعات رمادي. أي زرار عليه كلاس لون (bg-… / border) بيغلب ده. */
-button,
-[type='button'],
-[type='reset'],
-[type='submit'] {
-  background-color: transparent;
-  background-image: none;
-  font: inherit;
-  color: inherit;
-  letter-spacing: inherit;
-  border-width: 0;
-  border-style: solid;
+/*    مهم: القاعدة دي جوه @layer base و :where (أولوية صفر)، علشان أي كلاس
+      (Tailwind أو كلاسات التطبيق زي tg-offers-banner) يغلبها. قبل كده كانت
+      [type='button'] بتغلب كلاسات زي بانر العروض وزرار «رفع شيت العروض»
+      وتمسح خلفيتهم، فيطلع كلام أبيض على خلفية بيضا. */
+@layer base {
+  :where(button, [type='button'], [type='reset'], [type='submit']) {
+    background-color: transparent;
+    background-image: none;
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+    border-width: 0;
+    border-style: solid;
+  }
 }
 
 /* المشروع شغال من غير preflight بتاع Tailwind، فالعناوين والفقرات كان ليها مسافات المتصفح الافتراضية

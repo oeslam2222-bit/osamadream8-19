@@ -113,6 +113,35 @@
   --kpi-visits: #7C3AED;
   --kpi-visits-a: #6D28D9;
   --kpi-visits-b: #A78BFA;
+
+  /* ----------------------------------------------------------
+     Legacy aliases — أسماء قديمة لسه مستخدمة في المكوّنات
+     (text-[var(--app-ink)] إلخ) لكن اتحذفت من الثيم. من غير
+     التعريف دي الـvar() بيرجّع فاضي = نص غير مرئي / خلفية شفافة.
+     كلها بتشير للتوكن الأساسي عشان تتبع الوضع الليلي تلقائيًا.
+     ---------------------------------------------------------- */
+  --app-ink: var(--app-text);
+  --app-muted: var(--app-text-muted);
+  --app-surface: var(--app-card);
+  --app-card-2: var(--app-card-secondary);
+  --text-primary: var(--app-text);
+  --bg-body: var(--app-bg);
+
+  --app-blue: #2563EB;
+  --brand-teal: #0D9488;
+  --tg-primary: var(--app-primary);
+  --tg-primary-soft: var(--app-primary-tint);
+  --tg-primary-line: var(--app-primary-border);
+  --app-accent-line: var(--app-primary-border);
+  --app-accent-tint: var(--app-primary-tint);
+  --app-accent-text: var(--app-primary-text);
+  --app-violet-line: var(--app-violet-border);
+
+  --app-radius: var(--app-radius-card);
+  --app-btn-radius: var(--app-radius-control);
+
+  --color-bg-navy-deep: #0F2B38;
+  --color-bg-navy-deep2: #0A1E27;
 }
 
 .dark {
