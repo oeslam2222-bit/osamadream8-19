@@ -74,6 +74,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
     selectedBranchFilter,
     invoices,
     customers,
+    customersBootLoading,
     visits,
     visibleVisits,
     targets,
@@ -88,7 +89,14 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
   } = useApp();
 
   const isAdminOrDev = currentUser?.role === 'admin' || currentUser?.role === 'developer';
+  const isSalesRep = currentUser?.role === 'sales_rep';
 
+  /**
+   * المندوب يشوف أرقامه هو بس — والفلترة الصارمة موجودة أصلًا في القاعدة:
+   * getVisibleCustomers → doesCustomerBelongToRep، getVisibleInvoices → roleScopedInvoices،
+   * getVisibleTargets → filterTargetsForUser (بيفهم كود/يوزرنيم/بريد)، visibleVisits → فلتر الدور.
+   * مبنضيفش فلتر تاني هنا عشان ما نسقطش سجلات شرعية بمطابقة اسم أضعف من القاعدة.
+   */
   // Admin / Developer always see both sectors separately on Home (filtered only by selected branch),
   // whereas role-restricted users stay strictly isolated to their RBAC scope.
   const scopedCustomers = useMemo(() => {
@@ -460,7 +468,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
 
   const [activeSection, setActiveSection] = useState<'today' | 'performance' | 'activity'>('today');
   const dashboardSections = [
-    { id: 'today' as const, label: 'ملخص اليوم', icon: CalendarCheck },
+    { id: 'today' as const, label: 'ملخص الأداء', icon: CalendarCheck },
     { id: 'performance' as const, label: 'الأداء والرسومات', icon: TrendingUp },
     { id: 'activity' as const, label: 'الأنشطة والاختصارات', icon: Activity },
   ];
@@ -469,7 +477,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
 
   return (
     <div className="tg-dash" dir="rtl">
-      {/* ---------- كارت مبيعات اليوم (موبايل) — منفصل حسب القطاع ---------- */}
+      {/* ---------- كارت مبيعات الشهر (موبايل) — من محقق التارجت، منفصل حسب القطاع ---------- */}
       <section className="tg-daycard lg:hidden">
         <span className="tg-daycard__glow" aria-hidden="true" />
         <div className="flex flex-col gap-2.5 relative z-10">
@@ -481,15 +489,15 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold opacity-90">
                   {sec.sector === 'home' ? <Home size={12} /> : <Zap size={12} />}
-                  <span>{sec.title} • مبيعات اليوم</span>
+                  <span>{sec.title} • مبيعات الشهر</span>
                 </div>
                 <div className="text-base font-black tg-num">
-                  {fmt(sec.totalSalesToday)} <span className="text-[11px] font-bold opacity-80">ج.م</span>
+                  {fmt(sec.monthSales)} <span className="text-[11px] font-bold opacity-80">ج.م</span>
                 </div>
               </div>
               <div className="text-left shrink-0">
                 <div className="text-[11px] font-black tg-num">تحقيق{' '}<bdi dir="ltr">{sec.salesPercent}%</bdi></div>
-                <div className="text-[10px] opacity-85 tg-num">تحصيل اليوم: {fmt(sec.totalCollectedToday)} ج.م</div>
+                <div className="text-[10px] opacity-85 tg-num">تحصيل الشهر: {fmt(sec.monthCollection)} ج.م</div>
               </div>
             </div>
           ))}
@@ -604,7 +612,12 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                       {sec.title}
                     </h3>
                     <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tg-num">
-                      {isLoaded ? (
+                      {customersBootLoading ? (
+                        <span className="inline-flex items-center gap-1.5 text-[var(--app-primary,#2563eb)] dark:text-sky-300">
+                          <span className="inline-block w-3 h-3 rounded-full border-2 border-current border-t-transparent animate-spin" aria-hidden="true" />
+                          جاري تحميل بيانات العملاء…
+                        </span>
+                      ) : isLoaded ? (
                         <>
                           <bdi>{fmt(sec.customersCount)}</bdi> عميل • <bdi>{fmt(sec.periodInvoicesCount)}</bdi> أمر بيع في {MONTHS_AR[latestPeriod.month - 1]}
                         </>
@@ -630,7 +643,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                     className="shrink-0 inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl text-xs font-black text-white bg-[var(--app-primary,#2563eb)] hover:opacity-90 transition cursor-pointer"
                   >
                     {isHome ? <Home size={14} /> : <Zap size={14} />}
-                    <span>اعرض {sec.title}</span>
+                    <span>تحميل بيانات {sec.title}</span>
                   </button>
                 </div>
               )}
@@ -643,7 +656,9 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                   label={<>مبيعات {MONTHS_AR[latestPeriod.month - 1]}</>}
                   value={<span className="tg-num">{fmt(sec.monthSales)}</span>}
                   unit="ج.م"
-                  meta={<>المستهدف: <span className="tg-num">{fmt(sec.monthSalesTarget)}</span></>}
+                  meta={sec.monthSalesTarget > 0
+                    ? <>من محقق التارجت • المستهدف: <span className="tg-num">{fmt(sec.monthSalesTarget)}</span></>
+                    : 'لا يوجد تارجت مسجّل لهذا الشهر'}
                   progress={sec.salesPercent}
                   icon={<ShoppingCart />}
                   badge={
@@ -658,7 +673,9 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                   label={<>تحصيل {MONTHS_AR[latestPeriod.month - 1]}</>}
                   value={<span className="tg-num">{fmt(sec.monthCollection)}</span>}
                   unit="ج.م"
-                  meta={<>المستهدف: <span className="tg-num">{fmt(sec.monthCollectionTarget)}</span></>}
+                  meta={sec.monthCollectionTarget > 0
+                    ? <>من محقق التارجت • المستهدف: <span className="tg-num">{fmt(sec.monthCollectionTarget)}</span></>
+                    : 'لا يوجد تارجت تحصيل مسجّل لهذا الشهر'}
                   progress={sec.collectionPercent}
                   icon={<Wallet />}
                   badge={
@@ -670,20 +687,20 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
 
                 <KpiCard
                   tone="debt"
-                  label={<>مديونيات العملاء ({sec.title})</>}
+                  label={isSalesRep ? 'مديونيات عملائك' : <>مديونيات العملاء ({sec.title})</>}
                   value={<span className="tg-num">{fmt(sec.totalDebt)}</span>}
                   unit="ج.م"
-                  meta="إجمالي الرصيد القائم على عملاء القطاع"
+                  meta={isSalesRep ? 'إجمالي الرصيد القائم على عملائك' : 'إجمالي الرصيد القائم على عملاء القطاع'}
                   icon={<CreditCard />}
                   badge="يحتاج متابعة"
                 />
 
                 <KpiCard
                   tone="due"
-                  label={<>مستحقات العملاء ({sec.title})</>}
+                  label={isSalesRep ? 'مستحقات عملائك' : <>مستحقات العملاء ({sec.title})</>}
                   value={<span className="tg-num">{fmt(sec.totalDues)}</span>}
                   unit="ج.م"
-                  meta="إجمالي المستحقات الفعلية لعملاء القطاع"
+                  meta={isSalesRep ? 'إجمالي المستحقات الفعلية لعملائك' : 'إجمالي المستحقات الفعلية لعملاء القطاع'}
                   icon={<Coins />}
                   badge="مستحق التحصيل"
                 />
@@ -763,7 +780,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
         })}
       </div>
 
-      {/* ---------- ملخص اليوم لكل قطاع بشكل مستقل ---------- */}
+      {/* ---------- ملخص الأداء لكل قطاع: مبيعات/تحصيل الشهر من محقق التارجت ---------- */}
       {activeSection === 'today' && (
         <section className={`grid gap-4 ${visibleSectorCards.length > 1 ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'}`}>
           {visibleSectorCards.map((sec) => (
@@ -771,29 +788,35 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
               <div className="tg-card__head">
                 <span className="tg-card__title flex items-center gap-1.5">
                   {sec.sector === 'home' ? <Home size={16} className="text-blue-500" /> : <Zap size={16} className="text-amber-500" />}
-                  ملخص اليوم — {sec.title}
+                  ملخص الأداء — {sec.title}
                 </span>
-                <span className="text-[11px] font-bold text-[var(--app-text-muted)] tg-num">{todayKey}</span>
+                <span className="text-[11px] font-bold text-[var(--app-text-muted)] tg-num">{MONTHS_AR[latestPeriod.month - 1]} {latestPeriod.year}</span>
               </div>
               <p className="text-[11px] font-bold text-[var(--app-text-muted)] mt-1 -mb-1">
-                حركة اليوم ضمن شهر {MONTHS_AR[latestPeriod.month - 1]} {latestPeriod.year}
+                المبيعات والتحصيل من محقق التارجت لهذا الشهر • الزيارات والمرتجعات حركة اليوم
               </p>
               <div className="kpi-cards">
                 <KpiCard
                   tone="sales"
-                  label="مبيعات اليوم"
-                  value={<span className="tg-num">{fmt(sec.totalSalesToday)}</span>}
+                  label="مبيعات الشهر"
+                  value={<span className="tg-num">{fmt(sec.monthSales)}</span>}
                   unit="ج.م"
-                  meta={`${fmt(sec.ordersTodayCount)} طلبية`}
+                  meta={sec.monthSalesTarget > 0
+                    ? <>من محقق التارجت • المستهدف: <span className="tg-num">{fmt(sec.monthSalesTarget)}</span></>
+                    : 'لا يوجد تارجت مسجّل لهذا الشهر'}
                   icon={<ShoppingCart />}
+                  badge={<><span className="tg-num">{sec.salesPercent}%</span> ({pctBadgeLabel(sec.salesPercent)})</>}
                 />
                 <KpiCard
                   tone="collection"
-                  label="تحصيل اليوم"
-                  value={<span className="tg-num">{fmt(sec.totalCollectedToday)}</span>}
+                  label="تحصيل الشهر"
+                  value={<span className="tg-num">{fmt(sec.monthCollection)}</span>}
                   unit="ج.م"
-                  meta="تحصيل ميداني"
+                  meta={sec.monthCollectionTarget > 0
+                    ? <>من محقق التارجت • المستهدف: <span className="tg-num">{fmt(sec.monthCollectionTarget)}</span></>
+                    : 'لا يوجد تارجت تحصيل مسجّل لهذا الشهر'}
                   icon={<Wallet />}
+                  badge={<><span className="tg-num">{sec.collectionPercent}%</span> ({pctBadgeLabel(sec.collectionPercent)})</>}
                 />
                 <KpiCard
                   tone="visits"

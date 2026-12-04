@@ -15,6 +15,7 @@ import { Customer, CustomerVisit, Invoice, TargetRecord } from '../types';
 import { IconBadge } from './ui/IconBadge';
 const DEFAULT_EXECUTIVE_AVATAR = '/assets/rep-avatar-v2.jpg';
 import { LiveClock } from './LiveClock';
+import { SalesOrderSystemNotice } from './SalesOrderSystemNotice';
 import { KPICard } from './KPICard';
 import { MiniGauge } from './ui/PerformanceGauge';
 import { TargetGaugeSummary } from './home/TargetGaugeSummary';
@@ -274,7 +275,9 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
 
     return (
       <div className={`bg-white dark:bg-[#111C2E] border border-slate-200 dark:border-[#26364D] rounded-3xl p-4 sm:p-5 shadow-xs space-y-4 ${isMobileView ? '' : 'my-4'}`}>
-        
+
+        <SalesOrderSystemNotice />
+
         {/* Panel Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-3">

@@ -1259,7 +1259,7 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
                   {repAnalytics.top10.map((rep, i) => {
                     const leaderSales = repAnalytics.top10[0].salesAchieved;
                     const w = leaderSales > 0 ? Math.max(6, Math.round((rep.salesAchieved / leaderSales) * 100)) : 0;
-                    const medal = i === 0 ? 'bg-amber-400 text-white' : i === 1 ? 'bg-slate-300 text-slate-900' : i === 2 ? 'bg-orange-300 text-orange-950' : 'bg-slate-100 text-slate-700';
+                    const medal = i === 0 ? 'bg-amber-400 text-amber-950' : i === 1 ? 'bg-slate-300 text-slate-900' : i === 2 ? 'bg-orange-300 text-orange-950' : 'bg-slate-100 text-slate-700';
                     return (
                       <div
                         key={rep.repKey}

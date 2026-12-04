@@ -33,7 +33,10 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { processOrderReturn } = useApp();
+  const { processOrderReturn, markReturnDoneInDynamics, currentUser } = useApp();
+  const canMarkDynamicsReturn = ['admin', 'developer', 'branch_manager'].includes(String(currentUser?.role || ''));
+  const [dynamicsRefDrafts, setDynamicsRefDrafts] = useState<Record<string, string>>({});
+  const [dynamicsMarkNotice, setDynamicsMarkNotice] = useState<string | null>(null);
 
   const [returnMode, setReturnMode] = useState<'partial' | 'full'>('partial');
   const [returnReason, setReturnReason] = useState<string>('مرتجع بطلب العميل واسترجاع البضاعة للمخزن');
@@ -408,11 +411,60 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
                           بواسطة: {rec.handledBy} • السبب: {rec.reason}
                         </div>
                       </div>
-                      <div className="font-black text-[var(--app-navy-text)] bg-[var(--app-navy-tint)] px-2.5 py-1 rounded-lg">
-                        {formatCurrency(rec.totalRefundAmount)} ({rec.totalReturnedCartons} كرتونة)
+                      <div className="flex flex-col items-start sm:items-end gap-1.5">
+                        <div className="font-black text-[var(--app-navy-text)] bg-[var(--app-navy-tint)] px-2.5 py-1 rounded-lg">
+                          {formatCurrency(rec.totalRefundAmount)} ({rec.totalReturnedCartons} كرتونة)
+                        </div>
+                        {rec.dynamicsReturnStatus === 'done' && (
+                          <span className="text-[11px] font-bold text-[var(--app-ok-text,#047857)]">
+                            ✅ اتسجّل في Dynamics — مرجع {rec.dynamicsReturnRef}
+                          </span>
+                        )}
+                        {(rec.dynamicsReturnStatus === 'pending' ||
+                          (!rec.dynamicsReturnStatus && invoice.dynamicsOrderNo)) && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-bold text-[var(--app-warn-text)]">
+                              ⚠️ لازم يتسجّل في Dynamics يدوياً
+                            </span>
+                            {canMarkDynamicsReturn && (
+                              <>
+                                <input
+                                  type="text"
+                                  dir="ltr"
+                                  placeholder="رقم المرتجع في Dynamics"
+                                  value={dynamicsRefDrafts[rec.id] || ''}
+                                  onChange={(e) =>
+                                    setDynamicsRefDrafts((prev) => ({ ...prev, [rec.id]: e.target.value }))
+                                  }
+                                  className="w-40 p-1 border rounded-lg text-[11px] font-mono"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const res = markReturnDoneInDynamics(
+                                      invoice.id,
+                                      rec.id,
+                                      dynamicsRefDrafts[rec.id] || ''
+                                    );
+                                    setDynamicsMarkNotice(res.message);
+                                    setTimeout(() => setDynamicsMarkNotice(null), 4000);
+                                  }}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-black bg-[var(--app-navy-tint)] text-[var(--app-navy-text)] border border-[var(--app-navy-line)]"
+                                >
+                                  اتسجّل في Dynamics
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
+                  {dynamicsMarkNotice && (
+                    <div className="text-[11px] font-bold text-[var(--app-navy-text)]" role="status">
+                      {dynamicsMarkNotice}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -455,6 +507,18 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
                       condition: 'good_condition',
                       reason: '',
                     };
+                    // الحد بالقطع: المباع − المرتجع قبل كده. القطع السايبة ممكن تكون من
+                    // كرتونة مباعة، بس المجموع ما يعديش اللي اتباع فعلاً.
+                    const packQty = item.cartonQuantity || 1;
+                    const remainingTotalPieces = Math.max(
+                      0,
+                      item.cartonCount * packQty + (item.pieceCount || 0) - (prev.cartons * packQty + prev.pieces)
+                    );
+                    const maxCartonsNow = Math.min(remainingCartons, Math.floor(remainingTotalPieces / packQty));
+                    const maxPiecesNow = Math.max(
+                      0,
+                      remainingTotalPieces - (Number(currentReturn.returnCartons) || 0) * packQty
+                    );
 
                     const isFullyReturnedPreviously = remainingCartons === 0 && remainingPieces === 0;
                     const pricePerCarton = item.pricePerCarton || item.appliedPrice || 0;
@@ -517,14 +581,14 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
                           <input
                             type="number"
                             min={0}
-                            max={remainingCartons}
+                            max={maxCartonsNow}
                             disabled={isFullyReturnedPreviously}
                             value={currentReturn.returnCartons || 0}
                             onChange={(e) =>
                               handleCartonCountChange(
                                 item.productId,
                                 parseInt(e.target.value) || 0,
-                                remainingCartons
+                                maxCartonsNow
                               )
                             }
                             className={`w-16 p-1.5 border rounded-lg text-center font-black text-xs focus:ring-2 focus:ring-[var(--app-warn)] ${
@@ -540,14 +604,14 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
                           <input
                             type="number"
                             min={0}
-                            max={remainingPieces || item.cartonQuantity}
+                            max={maxPiecesNow}
                             disabled={isFullyReturnedPreviously}
                             value={currentReturn.returnPieces || 0}
                             onChange={(e) =>
                               handlePieceCountChange(
                                 item.productId,
                                 parseInt(e.target.value) || 0,
-                                remainingPieces || item.cartonQuantity
+                                maxPiecesNow
                               )
                             }
                             className={`w-16 p-1.5 border rounded-lg text-center font-black text-xs focus:ring-2 focus:ring-[var(--app-warn)] ${

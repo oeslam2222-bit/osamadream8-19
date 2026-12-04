@@ -356,7 +356,8 @@ export const ProductCodeInspectorModal: React.FC<ProductCodeInspectorModalProps>
               {matchingItems.map((prod, index) => {
                 const colorVal = extractColorInfo(prod);
                 const sizeVal = extractSizeInfo(prod);
-                const unifiedVal = prod.unifiedCode || prod.barcode || '---';
+                // الباركود سري ولا يصل للمتصفح — الكود الموحد فقط للعرض.
+                const unifiedVal = prod.unifiedCode || '---';
                 const branchStock = getBranchStockForProduct(prod, activeBranchName);
                 const octoberStock = prod.mainWarehouseActual || 0;
                 const totalStock = branchStock + octoberStock;

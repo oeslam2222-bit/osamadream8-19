@@ -97,6 +97,7 @@ export const InventoryStockView: React.FC = () => {
     category: 'بسكويت وويفر',
     status: 'متاح',
     cartonQuantity: 24,
+    saleUnit: 'كرتونة',
     size: '',
     color: '',
     branchStockActual: 100,
@@ -265,6 +266,7 @@ export const InventoryStockView: React.FC = () => {
         category: formData.category || 'عام',
         status: formData.status || 'متاح',
         cartonQuantity: Number(formData.cartonQuantity) || 12,
+        saleUnit: formData.saleUnit || 'كرتونة',
         size: formData.size || 'قياسي',
         color: formData.color || 'افتراضي',
         branchStockActual: Number(formData.branchStockActual) || 0,
@@ -544,6 +546,7 @@ export const InventoryStockView: React.FC = () => {
                         category: 'بسكويت وويفر',
                         status: 'متاح',
                         cartonQuantity: 24,
+                        saleUnit: 'كرتونة',
                         size: '',
                         color: '',
                         branchStockActual: 100,
@@ -1415,6 +1418,24 @@ export const InventoryStockView: React.FC = () => {
                     onChange={(e) => setFormData({ ...formData, cartonQuantity: parseInt(e.target.value) || 1 })}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                   />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">وحدة البيع</label>
+                  <select
+                    value={formData.saleUnit || 'كرتونة'}
+                    onChange={(e) =>
+                      setFormData({ ...formData, saleUnit: e.target.value as Product['saleUnit'] })
+                    }
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  >
+                    <option value="كرتونة">كرتونة</option>
+                    <option value="قطعة">قطعة</option>
+                    <option value="طقم">طقم</option>
+                  </select>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    سعر القطعة × الشدة = سعر {formData.saleUnit || 'كرتونة'}
+                  </p>
                 </div>
 
                 <div>

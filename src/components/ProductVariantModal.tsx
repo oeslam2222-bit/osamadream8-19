@@ -27,6 +27,8 @@ import { ParentProduct, ProductVariant } from '../types';
 import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
 import { formatCurrency } from '../services/invoiceService';
+import { normalizeSaleUnit, saleUnitLabel } from '../services/productPricing';
+import { describeCartQty } from '../context/appContextHelpers';
 import { getHighResVariantImageUrl } from '../services/productVariantService';
 import { getBranchStockForProduct } from '../services/arabicMatchingService';
 import { ProductImage } from './ProductImage';
@@ -175,7 +177,9 @@ export const ProductVariantModal: React.FC<ProductVariantModalProps> = ({
     );
 
     if (res.success) {
-      const qDesc = orderType === 'carton' ? `${quantity} كرتونة` : `${quantity} قطعة`;
+      const qDesc = orderType === 'carton'
+        ? `${quantity} ${saleUnitLabel(normalizeSaleUnit(rawProd?.saleUnit) ?? 'carton')}`
+        : `${quantity} قطعة`;
       setSuccessNotice(`تمت إضافة (${activeVariant.name} - ${qDesc}) إلى السلة بنجاح!`);
       setTimeout(() => setSuccessNotice(null), 3500);
     } else {
@@ -891,6 +895,11 @@ export const ProductVariantModal: React.FC<ProductVariantModalProps> = ({
                       const inCart = cart.find((i) => i.product.id === v.rawProduct.id);
                       const isCurr = activeVariant.id === v.id;
                       const vTotal = (v.branchStockActual || 0) + (v.mainWarehouseActual || 0);
+                      // حالة السلة: الوصف الكامل للكمية — لو الوحدة "قطعة" الحزمة
+                      // كرتونة (شدة) وليست قطعة، فعرض "1 قطعة" كان مُضلّل لكرتونة فيها 12 قطعة.
+                      const inCartQtyLabel = inCart
+                        ? describeCartQty(inCart.cartonCount || 0, inCart.pieceCount || 0, inCart.product?.saleUnit)
+                        : '';
 
                       return (
                         <tr
@@ -935,7 +944,7 @@ export const ProductVariantModal: React.FC<ProductVariantModalProps> = ({
                           <td className="p-2.5 text-center">
                             {inCart ? (
                               <span className="bg-[var(--app-ok-tint)] text-[var(--app-ok-text)] text-[10px] font-black px-2 py-0.5 rounded-full">
-                                {inCart.cartonCount} كرتونة
+                                {inCartQtyLabel}
                               </span>
                             ) : (
                               <span className="text-slate-400 text-[10px]">---</span>

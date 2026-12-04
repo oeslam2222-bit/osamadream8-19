@@ -3,6 +3,7 @@ import { Package } from 'lucide-react';
 import '../styles/invoice-items.css';
 import { Invoice, InvoiceItem } from '../types';
 import { formatCurrency } from '../services/invoiceService';
+import { normalizeSaleUnit, saleUnitLabel } from '../services/productPricing';
 import { cleanProductCode } from '../services/excelService';
 
 interface InvoiceItemsTableProps {
@@ -17,8 +18,13 @@ const itemTotalValue = (item: InvoiceItem): number =>
 const itemQuantityLabel = (item: InvoiceItem): string => {
   const cartons = Number(item.cartonCount || 0);
   const pieces = Number(item.pieceCount || 0);
+  // اسم الوحدة من عمود "الوحدة" (طقم / كرتونة / قطعة) — الافتراضي كرتونة.
+  const norm = normalizeSaleUnit(item.saleUnit) ?? 'carton';
+  // لو الوحدة "قطعة" فالحزمة نفسها كرتونة (شدة) فيها عدة قطع — تسميتها "قطعة"
+  // كانت بتطلع "1 قطعة + 8 قطعة" لصنف هو كرتونة + 8 قطع، والصحيح "1 كرتونة + 8 قطعة".
+  const unit = norm === 'piece' ? 'كرتونة' : saleUnitLabel(norm);
   const label = [
-    cartons > 0 ? `${cartons} كرتونة` : null,
+    cartons > 0 ? `${cartons} ${unit}` : null,
     pieces > 0 ? `${pieces} قطعة` : null,
   ].filter(Boolean).join(' + ');
   return label || item.quantityDescription || '—';

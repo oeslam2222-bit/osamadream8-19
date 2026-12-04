@@ -811,7 +811,7 @@ export const CollectionRecoveryDashboard: React.FC = () => {
           <div className="p-4 sm:p-5 space-y-4">
             {/* أعلى 10 عملاء عليهم مستحقات - بروفايل سريع */}
             {!search && overdueCustomers.length > 0 && (
-              <div className="rounded-2xl border border-amber-200 bg-gradient-to-l from-amber-50/70 to-white p-3.5 sm:p-4">
+              <div className="cr-top10 rounded-2xl border border-amber-200 bg-gradient-to-l from-amber-50/70 to-white p-3.5 sm:p-4">
                 <div className="cr-tophead flex items-center justify-between gap-2 mb-3">
                   <div className="flex items-center gap-2">
                     <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 text-amber-700"><Star className="h-4 w-4" /></span>

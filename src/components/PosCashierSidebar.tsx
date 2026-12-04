@@ -27,6 +27,7 @@ import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
 import { Customer, Invoice, PaymentMethod } from '../types';
 import { formatCurrency } from '../services/invoiceService';
+import { normalizeSaleUnit, saleUnitLabel } from '../services/productPricing';
 import { exportElectronicInvoiceToExcel, downloadInvoiceBoth } from '../services/excelService';
 import { ProductImage } from './ProductImage';
 import { CustomerFinancialSummaryCard } from './CustomerFinancialSummaryCard';
@@ -481,6 +482,11 @@ export const PosCashierSidebar: React.FC<PosCashierSidebarProps> = ({
             cart.map((item, index) => {
               const prod = item.product;
               const lineTotal = item.totalPrice;
+              // وحدة البيع من عمود "الوحدة" (طقم / قطعة / كرتونة) — الافتراضي كرتونة.
+              const unitLabel = saleUnitLabel(normalizeSaleUnit(prod.saleUnit) ?? 'carton');
+              const isPieceUnit = unitLabel === 'قطعة';
+              const unitFactor = Number(prod.cartonQuantity || prod.factor || 1) || 1;
+              const totalPieceUnits = (item.cartonCount || 0) * unitFactor + (item.pieceCount || 0);
 
               return (
                 <div key={`${item.product.id}-${index}`} className="pt-2 first:pt-0 space-y-1.5">
@@ -508,40 +514,54 @@ export const PosCashierSidebar: React.FC<PosCashierSidebarProps> = ({
 
                   {/* Carton & Piece Controls */}
                   <div className="flex items-center justify-between gap-2 bg-white p-1.5 rounded-xl border border-slate-200 text-xs">
-                    {/* Cartons */}
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] text-slate-500 font-bold">كرتونة:</span>
-                      <button
-                        onClick={() => updateCartItem(item.product.id, { cartonCount: Math.max(0, item.cartonCount - 1) })}
-                        className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer transition active:scale-95"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="font-black text-[var(--app-warn-text)] text-xs w-6 text-center">
-                        {item.cartonCount}
-                      </span>
-                      <button
-                        onClick={() => updateCartItem(item.product.id, { cartonCount: item.cartonCount + 1 })}
-                        className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer transition active:scale-95"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    {/* Cartons / Sets — الاسم من عمود "الوحدة" */}
+                    {!isPieceUnit && (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-slate-500 font-bold">{unitLabel}:</span>
+                        <button
+                          onClick={() => updateCartItem(item.product.id, { cartonCount: Math.max(0, item.cartonCount - 1) })}
+                          className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer transition active:scale-95"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="font-black text-[var(--app-warn-text)] text-xs w-6 text-center">
+                          {item.cartonCount}
+                        </span>
+                        <button
+                          onClick={() => updateCartItem(item.product.id, { cartonCount: item.cartonCount + 1 })}
+                          className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer transition active:scale-95"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
 
-                    {/* Pieces */}
-                    <div className="flex items-center gap-1.5">
+                    {/* Pieces — ولو الوحدة "قطعة" ده العدّاد الوحيد وبيعدّ إجمالي القطع */}
+                    <div className={`flex items-center gap-1.5 ${isPieceUnit ? 'w-full justify-between' : ''}`}>
                       <span className="text-[11px] text-slate-500 font-bold">قطعة:</span>
                       <button
-                        onClick={() => updateCartItem(item.product.id, { pieceCount: Math.max(0, item.pieceCount - 1) })}
+                        onClick={() => {
+                          if (isPieceUnit) {
+                            updateCartItem(item.product.id, { cartonCount: 0, pieceCount: Math.max(0, totalPieceUnits - 1) });
+                          } else {
+                            updateCartItem(item.product.id, { pieceCount: Math.max(0, item.pieceCount - 1) });
+                          }
+                        }}
                         className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer transition active:scale-95"
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
                       <span className="font-black text-[var(--app-navy-text)] text-xs w-6 text-center">
-                        {item.pieceCount}
+                        {isPieceUnit ? totalPieceUnits : item.pieceCount}
                       </span>
                       <button
-                        onClick={() => updateCartItem(item.product.id, { pieceCount: item.pieceCount + 1 })}
+                        onClick={() => {
+                          if (isPieceUnit) {
+                            updateCartItem(item.product.id, { cartonCount: 0, pieceCount: totalPieceUnits + 1 });
+                          } else {
+                            updateCartItem(item.product.id, { pieceCount: item.pieceCount + 1 });
+                          }
+                        }}
                         className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer transition active:scale-95"
                       >
                         <Plus className="w-3.5 h-3.5" />

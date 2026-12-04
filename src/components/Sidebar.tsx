@@ -44,7 +44,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'returns', label: 'المرتجعات', icon: RotateCcw },
     { id: 'targets', label: 'التارجت', icon: Target },
     ...(canViewReps ? [{ id: 'users', label: 'إدارة المستخدمين', icon: UserCheck }] : []),
-    { id: 'legal_advisor', label: 'المستشار القانوني', icon: ShieldCheck },
+    { id: 'legal_advisor', label: 'القانوني', icon: ShieldCheck },
     { id: 'excel', label: 'الإكسل والمزامنة', icon: FileSpreadsheet },
   ];
 

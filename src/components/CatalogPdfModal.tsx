@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FileText, Loader2, X, Share2, Download } from 'lucide-react';
 import type { Product } from '../types';
 import type { CatalogPdfFile, CatalogPdfProgress } from '../services/catalogPdfService';
+import { resolveSellingUnit } from '../services/productPricing';
 import '../styles/catalog-pdf.css';
 
 type Sector = 'home' | 'electrical' | 'all';
@@ -99,7 +100,7 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
   }, [available, dept, brand, deptOf, brandOf]);
 
   const pages = Math.ceil(selected.length / perPage) + 1;
-  const estMb = Math.max(0.3, pages * 0.3);
+  const estMb = Math.max(0.4, pages * 0.4);
 
   useEffect(() => {
     if (!open) return;
@@ -128,15 +129,25 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
     cancelRef.current = false;
     try {
       const { buildCatalogPdf } = await import('../services/catalogPdfService');
-      const items = selected.map((p) => ({
-        id: p.id,
-        name: p.name,
-        code: p.code,
-        unifiedCode: p.unifiedCode,
-        brand: brandOf(p) || undefined,
-        imageUrl: getImageUrl(p) || p.imageUrl || '',
-        price: Number(p.cartonPrice || 0),
-      }));
+      const items = selected.map((p) => {
+        // سعر الوحدة اللي بتتباع (طقم/قطعة/كرتونة) — نفس قاعدة السلة والفاتورة.
+        const selling = resolveSellingUnit({
+          saleUnit: p.saleUnit,
+          piecePrice: p.piecePrice,
+          cartonPrice: p.cartonPrice,
+          factor: p.cartonQuantity,
+        });
+        return {
+          id: p.id,
+          name: p.name,
+          code: p.code,
+          unifiedCode: p.unifiedCode,
+          brand: brandOf(p) || undefined,
+          imageUrl: getImageUrl(p) || p.imageUrl || '',
+          price: selling.unitPrice,
+          unitLabel: selling.unitLabel,
+        };
+      });
       const res = await buildCatalogPdf(items, {
         sector,
         perPage,

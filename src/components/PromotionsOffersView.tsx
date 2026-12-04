@@ -927,7 +927,7 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
 
                 {/* 8-Branch Stock Availability Grid */}
                 {promo.branchStocks && Object.keys(promo.branchStocks).length > 0 && (
-                  <div className="grid grid-cols-4 gap-1 text-[9.5px] bg-slate-50/90 border border-slate-200 rounded-xl p-2">
+                  <div className="grid grid-cols-4 gap-1 text-[9.5px] bg-slate-50/90 border border-slate-200 rounded-xl p-2 dark:bg-slate-900/60 dark:border-slate-700">
                     {OFFER_BRANCH_STOCK_COLUMNS.map((bCol) => {
                       const qty = promo.branchStocks?.[bCol] ?? 0;
                       const available = qty > 0;
@@ -936,8 +936,8 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
                           key={bCol}
                           className={`rounded-lg px-1.5 py-1 text-center border ${
                             available
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900 font-black'
-                              : 'bg-white border-slate-200/80 text-slate-400 font-semibold'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900 font-black dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-200'
+                              : 'bg-white border-slate-200/80 text-slate-400 font-semibold dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
                           }`}
                         >
                           <div className="truncate">{bCol.replace('متاح ', '')}</div>

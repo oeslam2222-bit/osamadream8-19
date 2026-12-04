@@ -31,6 +31,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
     piecePrice: product.piecePrice ?? product.salesPrice,
     cartonPrice: product.cartonPrice,
     factor: product.factor ?? product.cartonQuantity,
+    saleUnit: product.saleUnit,
   });
   const displayName = stripPlaceholderText(product.name);
 

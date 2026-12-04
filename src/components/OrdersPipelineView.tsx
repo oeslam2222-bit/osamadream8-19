@@ -27,7 +27,24 @@ import { useApp } from '../context/AppContext';
 import { formatArabicDate, formatCurrency } from '../services/invoiceService';
 import { buildShortageReport, downloadShortageReport } from '../services/shortageReportService';
 import { fetchInvoiceRowById } from '../services/supabaseService';
+import { lifecycleOfInvoice } from '../services/microsoftSyncService';
+import {
+  ORDER_LIFECYCLE,
+  canEditOrder,
+  type EditCheck,
+  type OrderLifecycleState,
+} from '../services/orderLifecycle';
+import {
+  approvalStageLabel,
+  dynamicsStatusMeta,
+  hasManagementStage,
+  hasSupervisorStage,
+} from '../services/orderIntegrationPersistence';
+import { describeD365OrderStatus } from '../services/d365OrderStatus';
 import { InvoiceItemsTable } from './InvoiceItemsTable';
+import { buildPreliminaryOrderCopy, buildFinalOrderCopy } from '../services/preliminaryOrderCopy';
+import { downloadOrderCopyPDF } from '../services/pdfService';
+import { downloadSimpleInvoiceExcel } from '../services/excelService';
 import type { Invoice, OrderStatus } from '../types';
 import '../styles/orders-card.css';
 import '../styles/orders-osama.css';
@@ -74,8 +91,8 @@ const STAGE_TONE: Record<StageKey, string> = {
 };
 
 const STAGES: { key: StageKey; title: string; desc: string }[] = [
-  { key: 'supervisor', title: 'اعتماد المشرف', desc: 'مراجعة أولى واعتماد/إرجاع' },
-  { key: 'admin', title: 'اعتماد الإدارة', desc: 'اعتماد نهائي والبت في الاستثناء' },
+  { key: 'supervisor', title: 'اعتماد المشرف/الفرع', desc: 'المشرف أو مدير الفرع يراجع ويحيل للإدارة' },
+  { key: 'admin', title: 'اعتماد الإدارة', desc: 'اعتماد نهائي وصرف المخزون' },
   { key: 'prep', title: 'تجهيز الطلبية', desc: 'تحضير الأصناف ومعالجة النواقص/التوريد' },
   { key: 'delivery', title: 'توصيل', desc: 'الطلب في الطريق للتسليم' },
   { key: 'closed', title: 'استلام وإغلاق', desc: 'تم التسليم وإقفال الطلب' },
@@ -87,8 +104,9 @@ function getStage(inv: Invoice): StageKey {
   if (['مرفوضة / ملغاة', 'ملغاة'].includes(s)) return 'cancelled';
   if (['تم التسليم', 'إغلاق الطلبية'].includes(s)) return 'closed';
   if (['قيد التوصيل'].includes(s)) return 'delivery';
-  if (['جاري التجهيز', 'جاري تحضير المنتجات', 'تم وصول المنتجات', 'معتمدة', 'معتمدة ومصرفة من المخزن'].includes(s)) return 'prep';
+  if (['جاري التجهيز', 'جاري تحضير المنتجات', 'تم وصول المنتجات', 'معتمدة', 'معتمدة ومصروفة من المخزن'].includes(s)) return 'prep';
   if (['في انتظار اعتماد الإدارة'].includes(s)) return 'admin';
+  // المرحلة الأولى بيقوم بيها المشرف أو مدير الفرع — الحالتين نفس المرحلة.
   if (['قيد مراجعة المشرف', 'معلقة بانتظار اعتماد الفرع', 'قيد المراجعة', 'مسودة'].includes(s)) return 'supervisor';
   // fallback
   if (['مرتجع', 'مرتجع جزئي'].includes(s)) return 'closed';
@@ -96,6 +114,69 @@ function getStage(inv: Invoice): StageKey {
 }
 
 const canActApprove = (role?: string) => ['supervisor', 'branch_manager', 'admin', 'developer'].includes(role || '');
+
+/* ── شارات الحالة (دورة الحياة / الاعتماد / Dynamics) ──────────────────────
+ * أربع درجات لونية واحدة لكل الشارات — القواعد جاهزة من خدمات الدورة،
+ * فمفيش نصوص حالة مكررة ولا لون لكل شاشة على حدة. */
+type ChipTone = 'ok' | 'warn' | 'risk' | 'muted';
+
+const CHIP_CLS: Record<ChipTone, string> = {
+  ok: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-400/30',
+  warn: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:border-amber-400/40',
+  risk: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-300 dark:border-red-400/30',
+  muted: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-500/10 dark:text-slate-300 dark:border-slate-400/30',
+};
+
+/** لون الحالة الفعلية لدورة الحياة — من ORDER_LIFECYCLE (مش نص مكتوب يدويًا). */
+/** InvoiceItem → MinimalItem لبناء نسخة العميل. */
+function orderItemToCopyInput(it: Invoice['items'][number]) {
+  return {
+    productCode: it.productCode,
+    productName: it.productName,
+    saleUnit: it.saleUnit,
+    cartonCount: it.cartonCount,
+    pieceCount: it.pieceCount,
+    totalUnits: it.totalUnits,
+    totalPieces: it.totalPieces,
+    quantityDescription: it.quantityDescription,
+    unitPrice: it.unitPrice,
+    appliedPrice: it.appliedPrice,
+    pricePerCarton: it.pricePerCarton,
+    pricePerPiece: it.pricePerPiece,
+    totalBeforeTax: it.totalBeforeTax,
+    discountAmount: it.discountAmount,
+    taxAmount: it.taxAmount,
+    netTotal: it.netTotal,
+    totalPrice: it.totalPrice,
+    barcode: it.barcode,
+    product: it.product ? { code: it.product.code, barcode: it.product.barcode, saleUnit: it.product.saleUnit, name: it.product.name } : undefined,
+  };
+}
+
+function lifecycleTone(state: OrderLifecycleState): ChipTone {
+  switch (state) {
+    case 'Rejected':
+    case 'Cancelled':
+    case 'SyncFailed':
+      return 'risk';
+    case 'Submitted':
+    case 'PendingSupervisorApproval':
+    case 'PendingManagementApproval':
+    case 'CheckingInventory':
+    case 'WaitingForStock':
+    case 'PartiallyAvailable':
+    case 'InvoicePending':
+      return 'warn';
+    case 'ManagementApproved':
+    case 'StockReserved':
+    case 'D365OrderCreated':
+    case 'Invoiced':
+    case 'Completed':
+      return 'ok';
+    default:
+      return 'muted';
+  }
+}
 const canAdminFinal = (role?: string) => ['admin', 'developer'].includes(role || '');
 const canOperate = (role?: string) => ['supervisor', 'branch_manager', 'admin', 'developer', 'warehouse_keeper'].includes(role || '');
 
@@ -111,6 +192,7 @@ export const OrdersPipelineView: React.FC<{
     approveOrder,
     updateOrderStatus,
     rejectOrder,
+    dispatchOrderToMicrosoft,
     refreshInvoicesNow,
     isOffline,
     offlineQueueCount,
@@ -252,6 +334,12 @@ export const OrdersPipelineView: React.FC<{
     say(res?.message || (res?.success ? 'تم الاعتماد' : 'تعذر الاعتماد'));
   });
 
+  // زرار اختبار للمطور فقط: يبعت طلب موجود للنظام (Dynamics) من غير إنشاء أمر جديد.
+  const doSendToDynamics = (inv: Invoice) => run(inv.id, async () => {
+    const res = await dispatchOrderToMicrosoft?.(inv.id);
+    say(res?.message || (res?.success ? 'تم إرسال الطلبية إلى النظام' : 'تعذر إرسال الطلبية'));
+  });
+
   const doReject = (inv: Invoice, reason: string) => run(inv.id, async () => {
     if (typeof rejectOrder === 'function') {
       const res = await rejectOrder(inv.id, reason || 'مرفوض');
@@ -268,7 +356,14 @@ export const OrdersPipelineView: React.FC<{
   });
 
   const role = currentUser?.role as string | undefined;
+  // إنشاء الطلبات مسموح للمندوب ومدير الفرع والمشرف (والإدارة صاحبة الصلاحية الكاملة).
+  // أمين المخزن دوره الصرف والتجهيز فقط — ما يشوفش زرار «أمر جديد».
+  const canCreateOrder = ['sales_rep', 'branch_manager', 'supervisor', 'admin', 'developer'].includes(role || '');
   const openCount = base.length - counts.closed - counts.cancelled;
+  // «بانتظار اعتمادي» بحسب الدور — المشرف/مدير الفرع/الإدارة لكل واحد مرحلته.
+  const myPendingCount =
+    role === 'admin' || role === 'developer' ? counts.admin
+    : counts.supervisor; // المشرف ومدير الفرع يتقاسموا المرحلة الأولى
 
   const hasPendingShortage = (inv: Invoice) => Boolean((inv.hasOctoberShortages || inv.hasShortageSplit) && !inv.octoberSupplyDispatched);
   // 1B: الإلغاء مسموح حتى ما قبل الاستلام والإغلاق (يُمنع فقط بعد إغلاق الطلبية نهائيًا)
@@ -298,6 +393,190 @@ export const OrdersPipelineView: React.FC<{
     return tags;
   };
 
+  /* ── بوابة التعديل الموحّد ──────────────────────────────────────────────
+   * نفس قواعد `services/orderLifecycle.canEditOrder` — مش قرار الواجهة:
+   *   • قبل الاعتماد النهائي: المالك (المندوب) والمشرف/الإدارة.
+   *   • بعد الاعتماد النهائي: الإدارة بإذن صريح (مشتق من الدور هنا).
+   *   • أمر منفَّذ في Dynamics: المطور فقط + إعادة مزامنة.
+   *   • فاتورة صادرة/مستلمة: لا تعديل إطلاقًا (أمر تعديل من النظام المالي). */
+  const editGate = (inv: Invoice): EditCheck => {
+    const lc = lifecycleOfInvoice(inv);
+    const isOwner =
+      role === 'sales_rep' &&
+      ((inv as any).repId === currentUser?.id ||
+        (!(inv as any).repId && (inv.repName || '').trim() === (currentUser?.name || '').trim()));
+    return canEditOrder(lc, role, {
+      isOwner,
+      canEditFinalApproved: role === 'admin' || role === 'developer',
+      canEditExecutedOrders: role === 'developer',
+    });
+  };
+
+  /** زر التعديل: مقفول بوضوح والضغط عليه يعرض سبب الرفض بالعربي (مش زر معطّل صامت). */
+  const editButton = (inv: Invoice) => {
+    if (!onEditInvoice) return null;
+    const gate = editGate(inv);
+    if (gate.allowed) {
+      return (
+        <button type="button" disabled={busy === inv.id} onClick={() => { void openEdit(inv); }} className="ord-btn ord-btn--ghost">
+          <ClipboardCheck size={13} />تعديل
+        </button>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => say(gate.reason)}
+        title={gate.reason}
+        aria-disabled="true"
+        className="ord-btn ord-btn--ghost opacity-60 cursor-not-allowed"
+      >
+        <ClipboardCheck size={13} />تعديل
+      </button>
+    );
+  };
+
+  /** نسخة مبدئية للعميل (PDF غير-فاتورة، أسعار متزامنة، قبل اعتماد الإدارة). */
+  const printPreliminaryCopy = async (inv: Invoice) => {
+    try {
+      const copy = buildPreliminaryOrderCopy({
+        customerName: inv.customerName || '',
+        customerCode: (inv as any).customerCode,
+        orderNumber: inv.invoiceNumber || '',
+        items: (inv.items || []).map(orderItemToCopyInput),
+        awaitingAdminApproval: true,
+      });
+      await downloadOrderCopyPDF(copy);
+    } catch (e) { say(`تعذّر توليد PDF المبدئي: ${(e as Error)?.message || e}`); }
+  };
+
+  /** النسخة النهائية المعتمدة بعد مراجعة Dynamics (ليست فاتورة رسمية). */
+  const printFinalCopy = async (inv: Invoice) => {
+    try {
+      const preliminary = buildPreliminaryOrderCopy({
+        customerName: inv.customerName || '', orderNumber: inv.invoiceNumber || '',
+        items: (inv.items || []).map(orderItemToCopyInput), awaitingAdminApproval: false,
+      });
+      const lines = (inv.items || []).map((it) => ({
+        itemNumber: it.productCode, quantity: it.totalUnits ?? it.totalPieces ?? (it.cartonCount + (it.pieceCount || 0)),
+        salesUnit: it.saleUnit, salesPrice: it.unitPrice ?? it.appliedPrice ?? it.pricePerCarton ?? it.pricePerPiece ?? 0,
+        lineAmount: it.netTotal ?? it.totalPrice ?? it.totalBeforeTax ?? 0, lineDescription: it.productName, currencyCode: 'EGP',
+      }));
+      const copy = buildFinalOrderCopy({
+        preliminary, customerName: inv.customerName || '', orderNumber: inv.invoiceNumber || '',
+        salesOrderNumber: inv.dynamicsOrderNo, lines,
+        totalAmount: (inv as any).dynamicsGrandTotal ?? inv.estimatedGrandTotal ?? inv.totalAmount,
+        // الباركود لا يُطبع على نسخة العميل إطلاقًا (لا للعميل ولا للمندوب).
+        showBarcode: false,
+      });
+      await downloadOrderCopyPDF(copy);
+    } catch (e) { say(`تعذّر توليد PDF النهائي: ${(e as Error)?.message || e}`); }
+  };
+
+  /** شارت الحالة الدائم: دورة الحياة + الاعتماد (1/2 و2/2) + حالة Dynamics. */
+  const statusChips = (inv: Invoice) => {
+    const lc = lifecycleOfInvoice(inv);
+    const meta = ORDER_LIFECYCLE[lc];
+    const isDraft = lc === 'Draft';
+    const sup = hasSupervisorStage(inv);
+    const mgmt = hasManagementStage(inv);
+    const dyn = dynamicsStatusMeta(inv.dynamicsStatus);
+    const liveD365 = describeD365OrderStatus(inv.d365Status);
+    const dynLabel = liveD365 ? liveD365.label : dyn.label;
+    const dynTone: ChipTone = !liveD365
+      ? dyn.tone === 'ok' ? 'ok' : dyn.tone === 'warn' ? 'warn' : dyn.tone === 'risk' ? 'risk' : 'muted'
+      : liveD365.tone === 'ok' ? 'ok' : liveD365.tone === 'warn' ? 'warn' : liveD365.tone === 'risk' ? 'risk' : 'muted';
+    const pill = (key: string, text: string, tone: ChipTone, title?: string) => (
+      <span
+        key={key}
+        title={title}
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-extrabold leading-snug ${CHIP_CLS[tone]}`}
+      >
+        {text}
+      </span>
+    );
+    return (
+      <div className="flex flex-wrap gap-1.5 px-1 pb-0.5" aria-label="حالة الاعتماد والتكامل">
+        {pill('lc', meta.label, lifecycleTone(lc), meta.hint)}
+        {pill('sup', `المشرف: ${approvalStageLabel(sup, { isDraft })}`, sup ? 'ok' : 'muted', 'المرحلة 1/2 — المشرف أو مدير الفرع')}
+        {pill('mgmt', `الإدارة: ${approvalStageLabel(mgmt, { isDraft })}`, mgmt ? 'ok' : 'muted', 'المرحلة 2/2 — الإدارة (admin/developer)')}
+        {pill('dyn', dynLabel, dynTone, inv.dynamicsError || liveD365?.hint || dyn.label)}
+        {inv.dynamicsOrderNo && pill('sno', `تم الرفع على Dynamics · ${inv.dynamicsOrderNo}`, 'ok', 'رقم أمر البيع داخل Dynamics 365')}
+      </div>
+    );
+  };
+
+  /** تفاصيل الاعتماد والفحص والحجز وDynamics داخل كارت التفاصيل الموسّع. */
+  const integrationInfo = (inv: Invoice) => {
+    const lc = lifecycleOfInvoice(inv);
+    const liveD365 = describeD365OrderStatus(inv.d365Status);
+    const sup = hasSupervisorStage(inv);
+    const mgmt = hasManagementStage(inv);
+    const resv = inv.reservationStatus;
+    const resvLabel =
+      resv === 'reserved' ? 'محجوز فعلاً في Dynamics'
+      : resv === 'failed' ? 'فشل الحجز'
+      : resv === 'released' ? 'حُرّر الحجز'
+      : 'لم يبدأ الحجز';
+    const stockLabel =
+      inv.stockCheckStatus === 'ok' ? 'تم الفحص ✅'
+      : inv.stockCheckStatus === 'checking' ? 'جاري الفحص'
+      : inv.stockCheckStatus === 'partial' ? 'توفر جزئي'
+      : inv.stockCheckStatus === 'waiting' ? 'بانتظار التوفر'
+      : '—';
+    return (
+      <>
+        <div>دورة الحياة: <b className="text-[var(--tg-ink)]">{ORDER_LIFECYCLE[lc].label}</b></div>
+        <div>
+          اعتماد المشرف: <b className={sup ? 'text-emerald-700 dark:text-emerald-300' : 'text-[var(--tg-ink)]'}>{approvalStageLabel(sup)}</b>
+          {sup && inv.supervisorApprovedByName ? ` — ${inv.supervisorApprovedByName}` : ''}
+        </div>
+        <div>
+          اعتماد الإدارة: <b className={mgmt ? 'text-emerald-700 dark:text-emerald-300' : 'text-[var(--tg-ink)]'}>{approvalStageLabel(mgmt)}</b>
+          {mgmt && inv.managementApprovedByName ? ` — ${inv.managementApprovedByName}` : ''}
+        </div>
+        <div>فحص المخزون: <b className="text-[var(--tg-ink)]">{stockLabel}</b></div>
+        <div>
+          حجز المخزون: <b className={resv === 'reserved' ? 'text-emerald-700 dark:text-emerald-300' : resv === 'failed' ? 'text-rose-700 dark:text-rose-300' : 'text-[var(--tg-ink)]'}>{resvLabel}</b>
+          {inv.reservationNo ? ` — ${inv.reservationNo}` : ''}
+          {typeof inv.reservationQty === 'number' ? ` (${inv.reservationQty})` : ''}
+          {inv.reservationWarehouse ? ` • مخزن: ${inv.reservationWarehouse}` : ''}
+        </div>
+        {inv.dynamicsOrderNo && (
+          <div>
+            الرفع: <b className="text-[var(--tg-ink)]">تم الرفع على Dynamics · <span dir="ltr">{inv.dynamicsOrderNo}</span></b>
+            {liveD365 && <span className="text-[var(--tg-muted)]"> • {liveD365.label}</span>}
+          </div>
+        )}
+        {typeof inv.dynamicsGrandTotal === 'number' && inv.dynamicsGrandTotal > 0 && (
+          <div>إجمالي Dynamics (المصدر النهائي): <b className="text-[var(--tg-ink)]">{formatCurrency(inv.dynamicsGrandTotal)}</b></div>
+        )}
+        {inv.dynamicsInvoiceNo && (
+          <div>
+            فاتورة Dynamics: <b className="text-[var(--tg-ink)]">{inv.dynamicsInvoiceNo}</b>
+            {inv.dynamicsInvoiceDate ? ` • ${inv.dynamicsInvoiceDate}` : ''}
+            {typeof inv.dynamicsInvoiceAmount === 'number' ? ` • ${formatCurrency(inv.dynamicsInvoiceAmount)}` : ''}
+          </div>
+        )}
+        {inv.dynamicsInvoicePdfUrl && (
+          <div>
+            <a
+              href={inv.dynamicsInvoicePdfUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-extrabold text-[var(--tg-primary)] underline"
+            >
+              فتح فاتورة PDF
+            </a>
+          </div>
+        )}
+        {inv.dynamicsError && (
+          <div className="text-rose-700 dark:text-rose-300">آخر خطأ إرسال: <b>{inv.dynamicsError}</b></div>
+        )}
+      </>
+    );
+  };
+
   const actionArea = (inv: Invoice) => {
     const st = getStage(inv);
     const b = (label: string, onClick: () => void, cls: string, icon?: React.ReactNode, disabled?: boolean) => (
@@ -318,17 +597,20 @@ export const OrdersPipelineView: React.FC<{
 
     if (st === 'supervisor') {
       return <div className="flex flex-wrap gap-2">
-        {canActApprove(role) && b('اعتماد المشرف', () => doApprove(inv), 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700', <BadgeCheck size={14}/>)}
+        {canActApprove(role) && b('اعتماد المرحلة الأولى (1/2)', () => doApprove(inv), 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700', <BadgeCheck size={14}/>)}
         {cancelBtn()}
         {repCancelBtn()}
-        {onEditInvoice && b('تعديل', () => { void openEdit(inv); }, 'bg-[var(--app-card)] text-[var(--tg-ink)] border-[var(--tg-line)] hover:bg-[var(--app-card-hover)]')}
+        {editButton(inv)}
         {onViewInvoice && b('عرض', () => { void openView(inv); }, 'bg-[var(--app-card)] text-[var(--tg-ink)] border-[var(--tg-line)] hover:bg-[var(--app-card-hover)]', <Eye size={14}/>)}
       </div>;
     }
     if (st === 'admin') {
       return <div className="flex flex-wrap gap-2">
-        {canAdminFinal(role) ? b('اعتماد الإدارة', () => doApprove(inv), 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700', <ShieldCheck size={14}/>)
-          : <span className="text-xs font-extrabold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">بانتظار اعتماد الإدارة</span>}
+        {role === 'developer'
+          ? b('اعتماد المطور وإرسال لـ Dynamics', () => doApprove(inv), 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700', <ShieldCheck size={14}/>)
+          : canAdminFinal(role)
+            ? b('اعتماد الإدارة (2/2)', () => doApprove(inv), 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700', <ShieldCheck size={14}/>)
+            : <span className="text-xs font-extrabold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">بانتظار اعتماد الإدارة</span>}
         {canAdminFinal(role) && cancelBtn()}
         {onViewInvoice && b('عرض', () => { void openView(inv); }, 'bg-[var(--app-card)] text-[var(--tg-ink)] border-[var(--tg-line)] hover:bg-[var(--app-card-hover)]', <Eye size={14}/>)}
       </div>;
@@ -407,7 +689,7 @@ export const OrdersPipelineView: React.FC<{
               <div className="min-w-0">
                 <h1 className="text-lg sm:text-2xl font-black text-white leading-tight">أوامر البيع والاعتمادات</h1>
                 <p className="ds-pagehead__hint text-xs mt-0.5 max-w-2xl leading-relaxed">
-                  المسار: مشرف ← إدارة ← تجهيز ← توصيل ← إغلاق.
+                  المسار: المشرف أو مدير الفرع ← الإدارة ← تجهيز ← توصيل ← إغلاق.
                 </p>
               </div>
             </div>
@@ -429,7 +711,7 @@ export const OrdersPipelineView: React.FC<{
           </div>
           <div className="ord-hk ord-hk--warn rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5">
             <div className="text-[10px] font-bold text-[#a9c8e4] leading-tight">بانتظار اعتمادي</div>
-            <div className="text-[13px] sm:text-xl font-black text-[#f3d59a] leading-tight tabular-nums">{counts.supervisor + counts.admin}</div>
+            <div className="text-[13px] sm:text-xl font-black text-[#f3d59a] leading-tight tabular-nums">{myPendingCount}</div>
           </div>
         </div>
       </section>
@@ -483,7 +765,7 @@ export const OrdersPipelineView: React.FC<{
               {STAGES.map(s => <option key={s.key} value={s.key}>{s.title} ({counts[s.key]})</option>)}
             </select>
           </div>
-          {onOpenNewOrder && <button onClick={onOpenNewOrder} className="ord-tb ord-tb--new col-start-2 row-start-2 sm:order-4 shrink-0 inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-xl bg-[#102b4e] text-white text-xs font-extrabold hover:bg-[#16365f]"><FileText size={15}/>أمر جديد</button>}
+          {canCreateOrder && onOpenNewOrder && <button onClick={onOpenNewOrder} className="ord-tb ord-tb--new col-start-2 row-start-2 sm:order-4 shrink-0 inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-xl bg-[#102b4e] text-white text-xs font-extrabold hover:bg-[#16365f]"><FileText size={15}/>أمر جديد</button>}
         </div>
       </div>
 
@@ -549,6 +831,7 @@ export const OrdersPipelineView: React.FC<{
                   <span><CalendarDays size={13} aria-hidden="true" />{inv.date ? formatArabicDate(inv.date) : '—'}</span>
                   {alerts(inv)}
                 </div>
+                {statusChips(inv)}
               </div>
 
               <div className="ord-bd">
@@ -563,6 +846,21 @@ export const OrdersPipelineView: React.FC<{
 
               {flowSteps(inv)}
               <div>{actionArea(inv)}</div>
+
+              {(role === 'admin' || role === 'developer') && (
+                <div className="mt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => doSendToDynamics(inv)}
+                    disabled={busy === inv.id}
+                    className="ord-btn ord-btn--primary disabled:opacity-50"
+                    title="إرسال هذه الطلبية إلى Microsoft Dynamics 365 عبر Power Automate — للإدارة/المطورين فقط، بعد اعتماد المشرف + مدير الفرع + الإدارة. يُنشئ أمر بيع فعلي."
+                  >
+                    <ShieldCheck size={14} />
+                    إرسال الطلبية للنظام
+                  </button>
+                </div>
+              )}
 
               {/* جدول الأصناف والمنتجات — يُحمّل عند التوسيع لتقليل تحميل القوائم */}
               {isOpen ? (
@@ -610,6 +908,7 @@ export const OrdersPipelineView: React.FC<{
                       <div>الدفع: <b className="text-[var(--tg-ink)]">{inv.paymentMethod || '—'}</b></div>
                       <div>ملاحظات: <b className="text-[var(--tg-ink)]">{inv.notes || '—'}</b></div>
                       {inv.cancellationReason && <div className="text-rose-700 dark:text-rose-300">سبب الإلغاء: <b>{inv.cancellationReason}</b></div>}
+                      {integrationInfo(inv)}
                     </div>
                     <div className="ord-info ord-info--credit">
                       <div className="ord-info__title">الائتمان/النواقص</div>
@@ -621,7 +920,18 @@ export const OrdersPipelineView: React.FC<{
                       <div className="ord-info__title">إجراءات</div>
                       <div className="flex flex-wrap gap-2">
                         {onViewInvoice && <button onClick={()=>{ void openView(inv); }} className="ord-btn ord-btn--ghost"><Eye size={13}/>عرض التفاصيل</button>}
-                        {onEditInvoice && getStage(inv)==='supervisor' && <button onClick={()=>{ void openEdit(inv); }} className="ord-btn ord-btn--ghost"><ClipboardCheck size={13}/>تعديل</button>}
+                        {editButton(inv)}
+                        <button type="button" onClick={()=>{ void printPreliminaryCopy(inv); }} className="ord-btn ord-btn--ghost" title="نسخة مبدئية للعميل — ليست فاتورة ضريبية ولا سعرًا نهائيًا ملزمًا">
+                          <FileText size={13}/>تأكيد طلب مبدئي (PDF)
+                        </button>
+                        {inv.dynamicsOrderNo && (
+                          <button type="button" onClick={()=>{ void printFinalCopy(inv); }} className="ord-btn ord-btn--ghost" title="النسخة النهائية المعتمدة بعد مراجعة Dynamics — ليست فاتورة رسمية">
+                            <FileText size={13}/>النسخة النهائية المعتمدة (PDF)
+                          </button>
+                        )}
+                        <button type="button" onClick={()=>{ downloadSimpleInvoiceExcel(inv); }} className="ord-btn ord-btn--ghost" title="فاتورة Invoice Excel مبسطة: وحدة/عدد/مبلغ قطعة/مبلغ شدة/إجمالي — بلا باركود وبلا تنسيق فخم">
+                          <FileSpreadsheet size={13}/>Excel مبسط
+                        </button>
                         {/* تصدير PDF/إكسل مش هنا: موجود في شاشة معاينة الفاتورة اللي بتفتح من «عرض التفاصيل» — أمر واحد في مكان واحد. */}
                       </div>
                       <div className="text-[11px] text-[var(--tg-muted)] mt-1">الاعتماد والتجهيز والتسليم والإغلاق متاحة حسب الصلاحية والحالة.</div>

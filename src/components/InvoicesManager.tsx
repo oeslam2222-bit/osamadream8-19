@@ -114,6 +114,8 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
   const [overrideConfirmInvoice, setOverrideConfirmInvoice] = useState<Invoice | null>(null);
 
   const isAdminOrDev = currentUser?.role === 'admin' || currentUser?.role === 'developer';
+  // إنشاء الطلبة: مندوب / مدير فرع / مشرف (والإدارة). أمين المخزن بيصرف ويجهّز بس.
+  const canCreateOrder = ['sales_rep', 'branch_manager', 'supervisor', 'admin', 'developer'].includes(currentUser?.role || '');
 
   const ORDER_STATUS_OPTIONS: OrderStatus[] = [
     'مسودة',
@@ -341,7 +343,7 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
   const statusStyles: Record<string, { variant: 'gray' | 'warn' | 'ok' | 'blue' | 'emerald' | 'risk'; label?: string }> = {
     'مسودة': { variant: 'gray', label: 'مسودة' },
     'قيد مراجعة المشرف': { variant: 'warn', label: 'قيد مراجعة المشرف' },
-    'معلقة بانتظار اعتماد الفرع': { variant: 'warn', label: 'بانتظار مدير الفرع' },
+    'معلقة بانتظار اعتماد الفرع': { variant: 'warn', label: 'بانتظار المشرف/الفرع' },
     'قيد المراجعة': { variant: 'warn', label: 'قيد المراجعة' },
     'في انتظار اعتماد الإدارة': { variant: 'warn', label: 'في انتظار الإدارة' },
     'معتمدة ومصروفة من المخزن': { variant: 'ok', label: 'معتمدة ومصروفة' },
@@ -354,30 +356,24 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
     'ملغاة': { variant: 'risk', label: 'ملغاة' },
   };
 
+  // المرحلة الأولى: المشرف أو مدير الفرع (أي واحد منهم) بيحيل الطلب للإدارة.
+  // مفيش مرحلة مخزن منفصلة لحد ما يتم التنسيق مع المخازن.
   const handleSupervisorApprove = (invoiceId: string) => {
-    const res = updateOrderStatus(invoiceId, 'معلقة بانتظار اعتماد الفرع', `اعتماد المشرف (${currentUser?.name || 'المشرف'}) - تم توجيه الطلبية للاعتماد الثاني لمدير الفرع.`);
+    const res = approveOrder(invoiceId, `اعتماد المرحلة الأولى (${currentUser?.name || 'المشرف/مدير الفرع'}) - تم إحالة الطلبية للإدارة.`);
     if (res.success) {
-      setSuccessToast(`تم اعتماد المشرف (1/3) بنجاح وتوجيه الطلبية لمدير الفرع.`);
+      setSuccessToast(`تم اعتماد المرحلة الأولى (1/2) وإحالة الطلبية للإدارة.`);
       setTimeout(() => setSuccessToast(null), 4000);
     } else {
       notifyError(res.message);
     }
   };
 
-  const handleBranchManagerApprove = (invoiceId: string) => {
-    const res = updateOrderStatus(invoiceId, 'في انتظار اعتماد الإدارة', `اعتماد مدير الفرع (${currentUser?.name || 'مدير الفرع'}) - تم توجيه الطلبية للاعتماد النهائي للإدارة.`);
-    if (res.success) {
-      setSuccessToast(`تم اعتماد مدير الفرع (2/3) بنجاح وتوجيه الطلبية للإدارة العامة.`);
-      setTimeout(() => setSuccessToast(null), 4000);
-    } else {
-      notifyError(res.message);
-    }
-  };
+  const handleBranchManagerApprove = (invoiceId: string) => handleSupervisorApprove(invoiceId);
 
   const handleAdminFinalApprove = (invoiceId: string) => {
     const res = approveOrder(invoiceId, `الاعتماد النهائي للإدارة العامة (${currentUser?.name || 'الإدارة'}) وصرف المخزون.`);
     if (res.success) {
-      setSuccessToast(`تم الاعتماد النهائي للإدارة (3/3) بنجاح واكتمال الفاتورة رسمياً!`);
+      setSuccessToast(`تم الاعتماد النهائي للإدارة (2/2) بنجاح واكتمال الفاتورة رسمياً!`);
       setTimeout(() => setSuccessToast(null), 4000);
     } else {
       notifyError(res.message);
@@ -435,12 +431,10 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
   const handleApproveClick = (invoiceId: string) => {
     const inv = invoices.find((i) => i.id === invoiceId);
     if (!inv) return;
-    if (inv.status === 'قيد مراجعة المشرف') {
-      handleSupervisorApprove(invoiceId);
-    } else if (inv.status === 'معلقة بانتظار اعتماد الفرع') {
-      handleBranchManagerApprove(invoiceId);
+    if (['قيد مراجعة المشرف', 'معلقة بانتظار اعتماد الفرع', 'قيد المراجعة', 'مسودة'].includes(inv.status)) {
+      handleSupervisorApprove(invoiceId); // المشرف أو مدير الفرع — مرحلة أولى
     } else {
-      handleAdminFinalApprove(invoiceId);
+      handleAdminFinalApprove(invoiceId); // الإدارة — اعتماد نهائي
     }
   };
 
@@ -550,13 +544,15 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
               <span className="hidden sm:inline">{isRefreshing ? 'جاري التحديث...' : 'تحديث'}</span>
             </button>
 
-            <button
-              onClick={onOpenNewOrder}
-              className="flex items-center gap-1.5 bg-gradient-to-br from-blue-600 to-blue-500 text-white font-black px-4 h-10 rounded-xl shadow-lg shadow-blue-500/25 hover:from-blue-500 hover:to-blue-600 transition active:scale-95 shadow-sm"
-            >
-              <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">فاتورة جديدة</span>
-            </button>
+            {canCreateOrder && (
+              <button
+                onClick={onOpenNewOrder}
+                className="flex items-center gap-1.5 bg-gradient-to-br from-blue-600 to-blue-500 text-white font-black px-4 h-10 rounded-xl shadow-lg shadow-blue-500/25 hover:from-blue-500 hover:to-blue-600 transition active:scale-95 shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                <span className="hidden sm:inline">فاتورة جديدة</span>
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -828,16 +824,20 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
             </div>
             <h3 className="tg-empty-state__title">لا توجد أوامر بيع</h3>
             <p className="tg-empty-state__sub">
-              يمكنك إنشاء أمر بيع جديد للعميل عبر الضغط على زر "فاتورة جديدة" بالأعلى.
+              {canCreateOrder
+                ? 'يمكنك إنشاء أمر بيع جديد للعميل عبر الضغط على زر "فاتورة جديدة" بالأعلى.'
+                : 'هذه الأوامر للمراجعة والتجهيز والصرف فقط — إنشاء الطلبات من صلاحيات المندوب أو مدير الفرع أو المشرف.'}
             </p>
-            <button
-              type="button"
-              onClick={onOpenNewOrder}
-              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-gradient-to-br from-blue-600 to-blue-500 text-white font-black px-4 py-2.5 shadow-lg shadow-blue-500/25 hover:from-blue-500 hover:to-blue-600 transition shadow-sm cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>إنشاء أمر بيع جديد</span>
-            </button>
+            {canCreateOrder && (
+              <button
+                type="button"
+                onClick={onOpenNewOrder}
+                className="mt-6 inline-flex items-center gap-2 rounded-xl bg-gradient-to-br from-blue-600 to-blue-500 text-white font-black px-4 py-2.5 shadow-lg shadow-blue-500/25 hover:from-blue-500 hover:to-blue-600 transition shadow-sm cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>إنشاء أمر بيع جديد</span>
+              </button>
+            )}
           </div>
         ) : (
           <>

@@ -39,9 +39,23 @@ import { fetchInvoiceRowById } from '../services/supabaseService';
 import { exportElectronicInvoiceToExcel, exportInvoiceForERP, downloadInvoiceBoth } from '../services/excelService';
 import { formatArabicDate, formatCurrency } from '../services/invoiceService';
 import { downloadInvoicePDF } from '../services/pdfService';
+import { invoiceIssueGate } from '../services/invoiceIssueGate';
 import { isArabicNameMatch, resolveCustomerFinancials } from '../services/arabicMatchingService';
 import { Invoice } from '../types';
 import { supabase } from '../services/supabaseService';
+import {
+  confirmResendInvoice,
+  enqueueInvoiceDispatch,
+  fetchInvoiceDispatchStatus,
+  lookupInvoiceOrder,
+  type DispatchStatusRow,
+} from '../services/d365PushQueueService';
+import { describeDispatchStatus, formatPriceDifference } from '../services/d365DispatchStatus';
+import {
+  describeD365OrderStatus,
+  formatDynamicsUploadLine,
+  isUploadedToDynamics,
+} from '../services/d365OrderStatus';
 import { CompanySettingsModal } from './CompanySettingsModal';
 import { CreditAuditModal } from './CreditAuditModal';
 import { OrderReturnModal } from './OrderReturnModal';
@@ -123,6 +137,10 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
   const [isSendingDynamics, setIsSendingDynamics] = useState<boolean>(false);
   const [dynamicsSuccessToast, setDynamicsSuccessToast] = useState<string | null>(null);
   const [dynamicsErrorToast, setDynamicsErrorToast] = useState<string | null>(null);
+  // صف d365_push_status (بلا باركود) — polling كل 5 ثواني
+  const [queueRow, setQueueRow] = useState<DispatchStatusRow | null>(null);
+  // حالة أمر البيع في Dynamics بعد الرفع — يكتبها فلو مجدول، والتطبيق يعرض بس.
+  const [d365Status, setD365Status] = useState<string | null>(null);
 
   // Strictly check logged-in user's role in the `profiles` table ('admin' or 'developer')
   useEffect(() => {
@@ -161,11 +179,20 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
   const fetchOrderDynamicsState = async () => {
     if (!currentInv?.id) return;
     try {
-      const { data, error } = await supabase
+      let res: any = await supabase
         .from('orders')
-        .select('dynamics_status, dynamics_order_no, dynamics_error')
+        .select('dynamics_status, dynamics_order_no, dynamics_error, d365_status')
         .eq('id', currentInv.id)
         .maybeSingle();
+      // العمود الجديد لسه ما اتنفذش (supabase/add_d365_status_tracking.sql).
+      if (res.error) {
+        res = await supabase
+          .from('orders')
+          .select('dynamics_status, dynamics_order_no, dynamics_error')
+          .eq('id', currentInv.id)
+          .maybeSingle();
+      }
+      const { data, error } = res;
 
       if (!error && data) {
         if (data.dynamics_status) {
@@ -177,6 +204,9 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
         if (data.dynamics_error) {
           setDynamicsError(data.dynamics_error);
         }
+        if (data.d365_status) {
+          setD365Status(data.d365_status);
+        }
       }
     } catch (err) {
       console.warn('Could not read dynamics state from orders table:', err);
@@ -186,6 +216,95 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
   useEffect(() => {
     fetchOrderDynamicsState();
   }, [currentInv?.id]);
+
+  // حالة الإرسال من الطابور: بانتظار الاعتماد / جاري الإرسال / تم SOxxxx /
+  // فشل / غير متوفر / يحتاج مراجعة — كل 5 ثواني (بلا أي باركود).
+  const refreshQueueRow = async () => {
+    if (!currentInv?.id) return;
+    setQueueRow(await fetchInvoiceDispatchStatus(currentInv.id));
+  };
+
+  useEffect(() => {
+    if (!isOpen || !currentInv?.id) return;
+    let cancelled = false;
+    const load = async () => {
+      const row = await fetchInvoiceDispatchStatus(currentInv.id);
+      if (!cancelled) setQueueRow(row);
+    };
+    load();
+    const timer = setInterval(load, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isOpen, currentInv?.id]);
+
+  const handleLookupOrder = async () => {
+    if (!currentInv?.id) return;
+    const res = await lookupInvoiceOrder(currentInv.id);
+    if (res.foundInDynamics === false) {
+      setDynamicsErrorToast('لا يوجد أوردر في Dynamics بالرقم ده — يمكنك تأكيد إعادة الإرسال.');
+    } else {
+      setDynamicsSuccessToast(res.message);
+    }
+    setTimeout(() => {
+      setDynamicsSuccessToast(null);
+      setDynamicsErrorToast(null);
+    }, 7000);
+    await refreshQueueRow();
+  };
+
+  const handleConfirmResend = async () => {
+    if (!currentInv?.id) return;
+    const ok = window.confirm('تأكيد أن الأوردر غير موجود في Dynamics وإعادة الإرسال مرة واحدة؟');
+    if (!ok) return;
+    const res = await confirmResendInvoice(currentInv.id);
+    if (res.state === 'sent') setDynamicsSuccessToast(res.message);
+    else if (res.state !== 'sending') setDynamicsErrorToast(res.message);
+    setTimeout(() => {
+      setDynamicsSuccessToast(null);
+      setDynamicsErrorToast(null);
+    }, 7000);
+    await refreshQueueRow();
+  };
+
+  const issueGate = invoiceIssueGate(currentInv);
+
+  const dispatchView = describeDispatchStatus({
+    queueStatus: queueRow?.status,
+    salesOrder: queueRow?.sales_order ?? dynamicsOrderNo,
+    invoiceApproved:
+      ['معتمدة', 'معتمدة ومصروفة من المخزن', 'تم التسليم', 'إغلاق الطلبية'].includes(
+        String(currentInv?.status || ''),
+      ) || Boolean(currentInv?.managementApprovedAt),
+    stockUnavailable:
+      currentInv?.reservationStatus === 'failed' || currentInv?.stockCheckStatus === 'waiting',
+    d365Status: queueRow?.d365_status ?? d365Status,
+    errorMessage: queueRow?.last_error ?? dynamicsError,
+    orderTotal: queueRow?.order_total ?? null,
+    estimatedTotal: currentInv?.estimatedGrandTotal ?? null,
+  });
+
+  // الرفع إلى Dynamics ثبت — السطر ده بيفضل ظاهر على الفاتورة.
+  const uploadedOrderNo = queueRow?.sales_order ?? dynamicsOrderNo;
+  const liveD365View = describeD365OrderStatus(queueRow?.d365_status ?? d365Status);
+  const uploadedToDynamics = isUploadedToDynamics({
+    dynamicsOrderNo: uploadedOrderNo,
+    d365Status: queueRow?.d365_status ?? d365Status,
+  });
+  const priceDiffText = formatPriceDifference(dispatchView.priceDifference);
+  const dispatchToneClass: Record<string, string> = {
+    ok: 'xls-note-ok',
+    warn: 'xls-note-warn',
+    risk: 'xls-note-risk',
+    muted: 'bg-slate-800 text-slate-300 border border-slate-700',
+  };
+  const dispatchDotClass: Record<string, string> = {
+    ok: 'bg-[var(--app-ok)]',
+    warn: 'bg-[var(--app-warn)]',
+    risk: 'bg-[var(--app-risk)]',
+    muted: 'bg-slate-400',
+  };
 
   const handleSendToDynamics = async () => {
     if (!currentInv?.id || isSendingDynamics) return;
@@ -198,21 +317,19 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
     setDynamicsErrorToast(null);
 
     try {
-      const { data, error } = await supabase.functions.invoke('send-order-to-dynamics', {
-        body: { order_id: currentInv.id },
-      });
+      // المرحلة 2: الطلبية تدخل طابور السيرفر (`d365-push`) — المتصفح
+      // ما بيلمسش رابط Power Automate ولا الباركود.
+      const outcome = await enqueueInvoiceDispatch(currentInv.id);
 
-      if (error) {
-        const msg = error.message || 'فشل الاتصال بدالة Dynamics';
-        setDynamicsStatus('failed');
-        setDynamicsError(msg);
-        setDynamicsErrorToast(`حدث خطأ أثناء إرسال الأمر إلى Dynamics: ${msg}`);
-        setTimeout(() => setDynamicsErrorToast(null), 7000);
+      if (outcome.state === 'sending') {
+        setDynamicsStatus('sending');
+        setDynamicsSuccessToast(outcome.message);
+        setTimeout(() => setDynamicsSuccessToast(null), 7000);
         return;
       }
 
-      if (data && data.error) {
-        const msg = data.error || 'فشل إرسال الطلبية إلى Dynamics';
+      if (outcome.state !== 'sent') {
+        const msg = outcome.errors[0] || outcome.message || 'فشل إرسال الطلبية إلى Dynamics';
         setDynamicsStatus('failed');
         setDynamicsError(msg);
         setDynamicsErrorToast(`فشل إرسال الأمر: ${msg}`);
@@ -220,11 +337,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
         return;
       }
 
-      const returnedOrderNo =
-        data?.dynamics_order_no ||
-        data?.order_no ||
-        data?.dynamicsOrderNo ||
-        '';
+      const returnedOrderNo = outcome.salesOrder || '';
 
       setDynamicsStatus('sent');
       if (returnedOrderNo) {
@@ -322,6 +435,8 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
           currentUser?.role === 'branch_manager' ||
           currentUser?.role === 'admin' ||
           currentUser?.role === 'developer') &&
+        // أمر بيع مرفوع على Dynamics ممنوع يتلغى من التطبيق — الإلغاء في Dynamics بس.
+        !uploadedToDynamics &&
         currentInv.status !== 'تم التسليم' &&
         currentInv.status !== 'إغلاق الطلبية' &&
         currentInv.status !== 'مرتجع' &&
@@ -423,6 +538,12 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
   };
 
   const handleAccountingSync = async () => {
+    // الترحيل للمحاسبة = فاتورة مالية: ممنوع قبل الاعتماد النهائي + الحجز.
+    if (!issueGate.allowed) {
+      setDownloadNotice(`لا يمكن الترحيل للمحاسبة: ${issueGate.reason}`);
+      setTimeout(() => setDownloadNotice(null), 4500);
+      return;
+    }
     setIsSyncing(true);
     const success = await syncToAccounting(invoice.id);
     setIsSyncing(false);
@@ -540,6 +661,68 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
             </div>
           )}
         </header>
+
+        {/* حالة الإرسال إلى Dynamics — تُقرأ من d365_push_status كل 5 ثواني.
+            بلا باركود ولا رابط فلو: العرض الآمن فقط. */}
+        <div
+          className="ein-head--sub px-3.5 sm:px-4 py-2 flex flex-wrap items-center gap-2 text-xs print:hidden"
+          dir="rtl"
+        >
+          <span className="text-slate-400 font-bold inline-flex items-center gap-1.5">
+            <Server className="w-3.5 h-3.5 text-[#60a5fa]" aria-hidden="true" />
+            <span>حالة الإرسال:</span>
+          </span>
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black shadow-xs ${
+              dispatchToneClass[dispatchView.tone] || dispatchToneClass.muted
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${dispatchDotClass[dispatchView.tone] || dispatchDotClass.muted}`} />
+            <span>{dispatchView.label}</span>
+          </span>
+          {uploadedOrderNo && (
+            <span
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black xls-note-ok"
+              title="رقم أمر البيع داخل Dynamics — بيتحفظ على الطلبية ويفضل ظاهر"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span dir="ltr" className="font-mono">{uploadedOrderNo}</span>
+            </span>
+          )}
+          {priceDiffText && (
+            <span
+              className="text-[11px] font-bold text-[var(--app-warn)]"
+              title="فرق إجمالي Dynamics عن السعر التقديري للمندوب"
+            >
+              فرق السعر: {priceDiffText}
+            </span>
+          )}
+          {dispatchView.detail && (
+            <span className="text-[11px] text-slate-400 max-w-md truncate" title={dispatchView.detail}>
+              {dispatchView.detail}
+            </span>
+          )}
+          {isAuthorizedRole && queueRow?.status === 'needs_review' && (
+            <span className="inline-flex items-center gap-1.5 mr-auto">
+              <button
+                type="button"
+                onClick={handleLookupOrder}
+                className="ein-tool"
+                title="اسأل Dynamics عن أوردر بنفس رقم الطلبية (CustomersOrderReference)"
+              >
+                فحص في Dynamics
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmResend}
+                className="ein-tool"
+                title="بعد التأكد أن الأوردر غير موجود في Dynamics"
+              >
+                تأكيد إعادة الإرسال
+              </button>
+            </span>
+          )}
+        </div>
 
         {/* Dynamics 365 Integration Status & Action Bar (Hidden for all except Developer) */}
         {/* مخفي بقرار الإدارة: لا يظهر زر/حالة Dynamics لأي دور */}
@@ -716,8 +899,11 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
               {/* Left: Official Invoice Tag & Stamp Badge */}
               <div className="flex items-center gap-3">
                 <div className="text-center sm:text-left">
-                  <div className="inline-block bg-slate-900 text-[#d97706] font-black text-xs px-3.5 py-1 rounded-lg shadow-xs">
-                    فاتورة مبيعات معتمدة
+                  <div
+                    className="inline-block bg-slate-900 text-[#d97706] font-black text-xs px-3.5 py-1 rounded-lg shadow-xs"
+                    title={issueGate.allowed ? undefined : issueGate.reason}
+                  >
+                    {issueGate.allowed ? 'فاتورة مبيعات معتمدة' : 'أمر بيع مبدئي — ليس فاتورة معتمدة'}
                   </div>
                   <div className="text-base font-black text-[var(--einv-ink-strong)] mt-1 font-mono tracking-wider">
                     {invoice.invoiceNumber}
@@ -829,7 +1015,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
                 {dynamicsStatus === 'sent' ? (
                   <span className="app-badge ok">
                     <span className="w-1.5 h-1.5 rounded-full bg-[var(--app-ok)]"></span>
-                    <span>تم الإرسال</span>
+                    <span>تم الرفع على Dynamics</span>
                     {dynamicsOrderNo && <span className="font-mono text-[10px]">({dynamicsOrderNo})</span>}
                   </span>
                 ) : dynamicsStatus === 'sending' ? (
@@ -849,6 +1035,21 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
                   <span className="app-badge neutral">
                     <span className="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
                     <span>لم يُرسل</span>
+                  </span>
+                )}
+                {liveD365View && (
+                  <span
+                    className={`app-badge mr-1 mt-0.5 ${
+                      liveD365View.tone === 'risk' ? 'risk' : liveD365View.tone === 'ok' ? 'ok' : liveD365View.tone === 'warn' ? 'warn' : 'neutral'
+                    }`}
+                    title={liveD365View.hint}
+                  >
+                    {liveD365View.label}
+                  </span>
+                )}
+                {uploadedOrderNo && (
+                  <span className="block mt-0.5 text-[10px] font-bold text-[var(--einv-soft)]">
+                    {formatDynamicsUploadLine(uploadedOrderNo)}
                   </span>
                 )}
               </div>
@@ -1243,6 +1444,11 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
                 <XCircle aria-hidden="true" />
                 إلغاء الطلبية
               </button>
+            )}
+            {uploadedToDynamics && liveD365View?.key !== 'canceled' && (
+              <span className="text-[11px] font-bold text-[var(--app-text-muted)] px-2 max-w-xs">
+                الإلغاء يتم في Dynamics فقط — الطلبية مرفوعة على {uploadedOrderNo || 'Dynamics'}.
+              </span>
             )}
             <button type="button" onClick={onClose} className="ein-footbtn ein-footbtn--primary">
               إغلاق المعاينة

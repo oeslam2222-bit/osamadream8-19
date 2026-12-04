@@ -22,11 +22,16 @@ import {
 import { useApp } from '../context/AppContext';
 import { useTheme } from '../context/themeContext';
 import { changeOwnPassword } from '../services/authService';
+import {
+  getMicrosoftWebhookUrl,
+  setMicrosoftWebhookUrl,
+  testMicrosoftWebhookConnection
+} from '../services/microsoftSyncService';
 import { CANONICAL_BRANCHES } from '../services/branchDirectory';
 import '../styles/settings-center.css';
 import '../styles/settings-polish.css';
 
-type SettingsTab = 'profile' | 'appearance' | 'notifications' | 'branches' | 'data';
+type SettingsTab = 'profile' | 'appearance' | 'notifications' | 'branches' | 'data' | 'integrations';
 
 interface SettingsCenterViewProps {
   onNavigate?: (tab: string) => void;
@@ -81,17 +86,31 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: React.ElementType }> =
   { id: 'appearance', label: 'المظهر والواجهة', icon: Palette },
   { id: 'notifications', label: 'الإشعارات', icon: Bell },
   { id: 'branches', label: 'الفروع', icon: Building2 },
-  { id: 'data', label: 'البيانات والصلاحيات', icon: Database }
+  { id: 'data', label: 'البيانات والصلاحيات', icon: Database },
+  { id: 'integrations', label: 'التكاملات', icon: Sparkles }
 ];
 
 export const SettingsCenterView: React.FC<SettingsCenterViewProps> = ({ onNavigate, canOpenGuide = false }) => {
   const { currentUser } = useApp();
   const { isDark, setTheme } = useTheme();
   const [tab, setTab] = useState<SettingsTab>('profile');
+  const [powerAutomateUrl, setPowerAutomateUrl] = useState(() => getMicrosoftWebhookUrl());
+  const [integrationSaved, setIntegrationSaved] = useState(false);
+  const [integrationTesting, setIntegrationTesting] = useState(false);
+  const [integrationTestResult, setIntegrationTestResult] = useState<
+    { ok: boolean; text: string } | null
+  >(null);
   // المندوب: ملف شخصي + مظهر + إشعارات فقط (بدون الفروع والبيانات والصلاحيات)
   // الفروع والبيانات والصلاحيات للأدمن/المطور بس. باقي الأدوار (مدير فرع، مشرف، مندوب، كهرباء...) ملف + مظهر + إشعارات
   const isRepUser = currentUser?.role !== 'admin' && currentUser?.role !== 'developer';
-  const visibleTabs = isRepUser ? TABS.filter((t) => t.id === 'profile' || t.id === 'appearance' || t.id === 'notifications') : TABS;
+  const visibleTabs = isRepUser
+    ? TABS.filter((t) => t.id === 'profile' || t.id === 'appearance' || t.id === 'notifications')
+    : TABS.filter(
+        (t) =>
+          t.id !== 'integrations' ||
+          currentUser?.role === 'developer' ||
+          currentUser?.role === 'admin'
+      );
   const [notify, setNotify] = useState<NotifySettings>(readNotify);
 
   const [currentPassword, setCurrentPassword] = useState('');
@@ -674,6 +693,85 @@ export const SettingsCenterView: React.FC<SettingsCenterViewProps> = ({ onNaviga
                   فتح
                 </button>
               )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {tab === 'integrations' &&
+        (currentUser?.role === 'developer' || currentUser?.role === 'admin') && (
+        <div className="sc-grid">
+          <section className="sc-card sc-card--teal">
+            <div className="sc-card__head">
+              <span className="sc-card__title">
+                <Sparkles size={14} />
+                Microsoft Dynamics / Power Automate
+              </span>
+            </div>
+            <div className="sc-row">
+              <div className="sc-row__icon sc-row__icon--teal">
+                <Shield size={15} />
+              </div>
+              <div className="sc-row__body">
+                <div className="sc-row__title">رابط إشعارات مايكروسوفت</div>
+                <div className="sc-row__sub">
+                  يُحفظ على هذا الجهاز فقط • يُرفع الطلب تلقائيًا بعد اعتماد الإدارة
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-[var(--app-text-muted)]">
+                  دليل التركيب خطوة بخطوة: <code dir="ltr">docs/dynamics-365/sales-order-flow.md</code>
+                </p>
+                <input
+                  type="password"
+                  value={powerAutomateUrl}
+                  onChange={(e) => setPowerAutomateUrl(e.target.value)}
+                  placeholder="https://...powerplatform.com/...&sig=..."
+                  dir="ltr"
+                  className="mt-2 w-full rounded-xl border border-[var(--app-border)] bg-[var(--app-card)] px-3 py-2 text-xs font-mono text-[var(--app-text)] focus:outline-none focus:border-[var(--app-warn)]"
+                />
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className="sc-btn sc-btn--teal"
+                    onClick={() => {
+                      setMicrosoftWebhookUrl(powerAutomateUrl);
+                      setIntegrationSaved(true);
+                      setTimeout(() => setIntegrationSaved(false), 3000);
+                    }}
+                  >
+                    {integrationSaved ? 'تم الحفظ على هذا الجهاز ✓' : 'حفظ الرابط'}
+                  </button>
+                  <button
+                    type="button"
+                    className="sc-btn sc-btn--ghost"
+                    disabled={integrationTesting}
+                    onClick={async () => {
+                      // احفظ الرابط أولاً عشان الاختبار يقرأ نفس القيمة اللي في الخانة
+                      setMicrosoftWebhookUrl(powerAutomateUrl);
+                      setIntegrationTestResult(null);
+                      setIntegrationTesting(true);
+                      try {
+                        const res = await testMicrosoftWebhookConnection();
+                        setIntegrationTestResult({
+                          ok: res.success,
+                          text: res.success ? res.message : `${res.message}${res.error ? ` — ${res.error}` : ''}`
+                        });
+                      } finally {
+                        setIntegrationTesting(false);
+                      }
+                    }}
+                  >
+                    {integrationTesting ? 'جارٍ الاختبار...' : 'اختبار الاتصال'}
+                  </button>
+                </div>
+                {integrationTestResult && (
+                  <p
+                    className="mt-2 text-[11px] leading-relaxed"
+                    style={{ color: integrationTestResult.ok ? 'var(--app-success-text, #059669)' : 'var(--app-risk-text, #dc2626)' }}
+                  >
+                    {integrationTestResult.text}
+                  </p>
+                )}
+              </div>
             </div>
           </section>
         </div>

@@ -71,21 +71,20 @@ export const SystemWorkflowGuide: React.FC<SystemWorkflowGuideProps> = ({ onNavi
     {
       step: 2,
       id: 'step-approved',
-      title: '2. الاعتماد والصرف المخزني (معتمدة ومصروفة)',
-      subtitle: 'موافقة المشرف وتأكيد الخصم المباشر من المخزن',
-      executedBy: 'مشرف القطاع / مدير الفرع / الأدمن',
-      badge: 'معتمدة ومصروفة',
+      title: '2. الاعتماد (مرحلتان)',
+      subtitle: 'المشرف أو مدير الفرع ← الإدارة',
+      executedBy: 'مشرف القطاع أو مدير الفرع، ثم الإدارة',
+      badge: 'معتمدة ومصروفة من المخزن',
       badgeColor: 'bg-[var(--app-ok-tint)] text-[var(--app-ok-text)] border-[var(--app-ok-line)]',
       icon: CheckCircle2,
       iconBg: 'bg-[var(--app-ok)] text-white',
-      summary: 'يراجع المشرف تفاصيل الطلبية وأسعار الأصناف وحد الائتمان للعميل ثم يضغط زر "اعتماد وصرف المخزون".',
+      summary: 'يراجع المشرف أو مدير الفرع الطلبية ويحيلها للإدارة (في انتظار اعتماد الإدارة)، ثم تعتمدها الإدارة نهائياً فتصبح (معتمدة ومصروفة من المخزن). لسه مفيش تنسيق منفصل مع المخازن في المرحلة ده.',
       whatHappens: [
-        'يتم خصم الكميات نهائياً من رصيد المخزن الفعلي في الفرع وتحديث الكميات المتاحة لحظياً.',
-        'تتحول حالة الفاتورة رسمياً إلى (معتمدة ومصروفة) وتدخل في حسابات مبيعات اليومية.',
-        'يصدر النظام باركود ورمز QR المعتمد ورقم الفاتورة الضريبي.',
-        'يتم توثيق اسم المشرف المنفذ وتوقيت العملية بالثانية في سجل التدقيق (Audit Log).'
+        'المرحلة 1 — المشرف أو مدير الفرع (أي منهما): مراجعة الطلبية وإحالتها للإدارة.',
+        'المرحلة 2 — الإدارة: الاعتماد النهائي → «معتمدة ومصروفة من المخزن».',
+        'بعد الاعتماد النهائي تُخصم الكميات ويُوثّق اسم المعتمد وتوقيت الاعتماد في سجل التدقيق.'
       ],
-      tip: 'يمكن للمشرف اعتماد الفواتير مفردة أو بالجملة (Bulk Approval) بضغطة واحدة.'
+      tip: 'مشرف أو مدير الفرع بيحرّك الطلب ويتابعه في المرحلة الأولى، والإدارة بتعتمد بعده — من غير مرحلة مخزن منفصلة لحد ما يتم التنسيق مع المخازن.'
     },
     {
       step: 3,
@@ -248,7 +247,7 @@ export const SystemWorkflowGuide: React.FC<SystemWorkflowGuideProps> = ({ onNavi
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-slate-300 mt-1">
-                شرح تفصيلي لدورة حياة الفاتورة من إنشاء المندوب إلى اعتماد وصرف المشرف والتسليم أو الإلغاء واسترجاع المخزون.
+                شرح تفصيلي لدورة حياة الفاتورة من إنشاء المندوب إلى مرحلتي الاعتماد (مشرف أو مدير فرع ← إدارة) ثم الصرف والتسليم أو الإلغاء واسترجاع المخزون.
               </p>
             </div>
           </div>
@@ -421,11 +420,11 @@ export const SystemWorkflowGuide: React.FC<SystemWorkflowGuideProps> = ({ onNavi
             <div className="w-10 h-10 rounded-xl bg-[var(--app-ok-tint)] text-[var(--app-ok-text)] mx-auto flex items-center justify-center font-black">
               2
             </div>
-            <div className="font-black text-xs text-slate-900">اعتماد المشرف</div>
+            <div className="font-black text-xs text-slate-900">مرحلتان للاعتماد</div>
             <span className="text-[10px] px-2 py-0.5 bg-[var(--app-ok-tint)] text-[var(--app-ok-text)] rounded font-bold">
-              معتمدة ومصروفة
+              معتمدة ومصروفة من المخزن
             </span>
-            <p className="text-[11px] text-slate-500">خصم نهائي وتوليد الفاتورة</p>
+            <p className="text-[11px] text-slate-500">مشرف أو مدير فرع ← إدارة</p>
           </div>
 
           {/* Box 3 */}

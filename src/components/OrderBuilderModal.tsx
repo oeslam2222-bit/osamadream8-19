@@ -41,6 +41,12 @@ import { Customer, Invoice, PaymentMethod, Product } from '../types';
 import { ProductImage } from './ProductImage';
 import { CustomerSearchSelect } from './CustomerSearchSelect';
 import { formatCurrency } from '../services/invoiceService';
+import {
+  normalizeSaleUnit,
+  resolveSellingUnit,
+  saleUnitLabel,
+  sellingFactor,
+} from '../services/productPricing';
 import { findCustomerMatch, getBranchStockForProduct } from '../services/arabicMatchingService';
 import { getDepartmentMeta } from '../data/departmentMeta';
 import { resolveCustomerDuesValue } from '../services/customerDues';
@@ -258,9 +264,12 @@ const CatalogQuickPicker: React.FC<{
                   ) : (
                     <span className="text-slate-600 dark:text-slate-300 font-bold whitespace-nowrap">
                       ({formatCurrency(
-                        p.piecePrice && p.piecePrice > 0
-                          ? Math.round(p.piecePrice * (p.cartonQuantity || 1) * 100) / 100
-                          : p.cartonPrice
+                        resolveSellingUnit({
+                          saleUnit: p.saleUnit,
+                          piecePrice: p.piecePrice,
+                          cartonPrice: p.cartonPrice,
+                          factor: p.cartonQuantity,
+                        }).unitPrice
                       )})
                     </span>
                   )}
@@ -315,6 +324,8 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
     currentUser,
     cloudinaryConfig,
     updateCustomer,
+    editingInvoiceId,
+    cancelOrderEditing,
   } = useApp();
   const { cart, updateCartItem, removeFromCart, clearCart, getCartSummary, addToCart } = useCart();
 
@@ -331,6 +342,9 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
   }, [rawProducts, rawPromotions, getVisibleProducts]);
 
   // 1-step-at-a-time Stepper: Step 1 (Products & Cart) -> Step 2 (Customer & Financials) -> Step 3 (Review & Save)
+  // السلة اللي كانت فاضلة من قبل ما الشاشة تتفتح (مش اللي اتضافت دلوقتي)
+  const [openedWithStaleCart] = useState<boolean>(() => cart.length > 0);
+  const [staleCartDismissed, setStaleCartDismissed] = useState<boolean>(false);
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(() => {
     if (initialCustomer && cart.length > 0) return 2;
     return 1;
@@ -426,10 +440,11 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
     let discountedItemsCount = 0;
     cart.forEach((item) => {
       const info = resolveProductPromotion(item.product, promotions);
-      const factor =
-        item.cartonQuantity && item.cartonQuantity > 0
-          ? item.cartonQuantity
-          : item.product.cartonQuantity || 1;
+      // طقم: الكمية عدد الأطقم (بدون شدة) — كرتونة/قطعة: الكمية × الشدة.
+      const factor = sellingFactor(
+        item.product.saleUnit,
+        item.cartonQuantity && item.cartonQuantity > 0 ? item.cartonQuantity : item.product.cartonQuantity || 1,
+      );
       const qty = (item.cartonCount || 0) * factor + (item.pieceCount || 0);
       const origUnitPiece =
         info.originalPiecePrice > 0
@@ -516,7 +531,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
       setFeedbackError(res.message || 'تعذر إضافة الصنف.');
       setTimeout(() => setFeedbackError(null), 4000);
     } else {
-      setFeedbackSuccess(`تمت إضافة ${count} ${orderType === 'carton' ? 'كرتونة' : 'قطعة'} من (${product.name})`);
+      setFeedbackSuccess(`تمت إضافة ${count} ${orderType === 'carton' ? saleUnitLabel(normalizeSaleUnit(product.saleUnit) ?? 'carton') : 'قطعة'} من (${product.name})`);
       setTimeout(() => setFeedbackSuccess(null), 2000);
     }
   };
@@ -635,6 +650,14 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
     }
   };
 
+  // إغلاق من غير حفظ: لو الشاشة اتفتحت من "تعديل طلبية" (الأصناف اتحمّلت في
+  // السلة من الفاتورة)، نرجّع السلة اللي كانت قبل التعديل — وإلا الأصناف
+  // كانت بتفضل في السلة والكتالوج بعد الإغلاق.
+  const handleClose = () => {
+    if (editingInvoiceId) cancelOrderEditing();
+    onClose();
+  };
+
   const balBefore = Number(activeCustomer?.currentBalance ?? activeCustomer?.balance ?? 0);
   const balAfter = balBefore + summary.grandTotal;
   const overdueBal = resolveCustomerDuesValue(activeCustomer);
@@ -659,9 +682,9 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                   <Receipt className="w-5 h-5 text-teal-300" />
                 </div>
                 <div>
-                  <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+                  <h2 className="text-sm sm:text-lg font-black text-white flex items-center gap-2 whitespace-nowrap">
                     <span className="text-white">شاشة كاشير الفاتورة</span>
-                    <span className="bg-teal-500/20 text-teal-300 border border-teal-400/40 text-[10px] px-2 py-0.5 rounded-full font-black">
+                    <span className="hidden sm:inline-block bg-teal-500/20 text-teal-300 border border-teal-400/40 text-[10px] px-2 py-0.5 rounded-full font-black">
                       خطوة {currentStep} من 3
                     </span>
                   </h2>
@@ -672,7 +695,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
               </div>
 
               <button
-                onClick={onClose}
+                onClick={handleClose}
                 className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer"
                 title="إغلاق"
               >
@@ -801,6 +824,34 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
           {currentStep === 1 && (
             <div className="space-y-4 ord-main">
               
+              {/* تنبيه: السلة فيها مسودة محفوظة من جلسة سابقة.
+                  الحفظ بين الجلسات مقصود (عشان المندوب ما يخسرش شغله لو التطبيق اتقفل)،
+                  فالصياغة بتوضّح إنها **مسودة شغلك** مش "بيانات قديمة" — وزرين واضحين:
+                  تكمل بيهم أو تبدأ أمر جديد بضغطة واحدة. */}
+              {openedWithStaleCart && !staleCartDismissed && cart.length > 0 && !initialCustomer && (
+                <div className="rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-700 p-3 flex items-center justify-between gap-2 flex-wrap">
+                  <div className="text-xs font-black text-amber-900 dark:text-amber-200">
+                    مسودة محفوظة: عندك {cart.length} أصناف بقيمة {formatCurrency(summary.grandTotal)} متسجّلين من قبل ولم يُصدر عليهم أمر بعد. تكمّل بيهم ولا تبدأ أمر جديد؟
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setStaleCartDismissed(true)}
+                      className="h-9 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black cursor-pointer transition active:scale-95"
+                    >
+                      أكمّل بيهم
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { clearCart(); setStaleCartDismissed(true); }}
+                      className="h-9 px-3 rounded-xl bg-white dark:bg-slate-800 border border-amber-400 text-amber-900 dark:text-amber-200 text-xs font-bold cursor-pointer hover:bg-amber-100"
+                    >
+                      ابدأ أمر جديد
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Cart Summary Header Banner */}
               <div className="osama-card osama-card--after bg-[var(--app-card-secondary)] border border-[var(--app-border)] rounded-2xl p-3.5 flex items-center justify-between flex-wrap gap-2 text-xs">
                 <div>
@@ -855,7 +906,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsCatalogPickerOpen((prev) => !prev)}
-                      className="app-link osama-pill flex items-center gap-1 cursor-pointer"
+                      className="app-link flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>{isCatalogPickerOpen ? 'إخفاء كتالوج الإضافة' : 'إضافة أصناف أخرى'}</span>
@@ -867,6 +918,14 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                       const branchStock = getBranchStockForProduct(item.product, activeBranch);
                       const octoberStock = item.product.mainWarehouseActual || 0;
                       const itemPromo = resolveProductPromotion(item.product, promotions);
+                      // وحدة البيع من عمود "الوحدة" (طقم / قطعة / كرتونة) — الافتراضي كرتونة.
+                      // لو الوحدة "قطعة" العدّاد بيبقى واحد بالقطع (بدون عدّاد كرتونة منفصل).
+                      const unitLabel = saleUnitLabel(normalizeSaleUnit(item.product.saleUnit) ?? 'carton');
+                      const isPieceUnit = unitLabel === 'قطعة';
+                      const unitFactor = Number(item.product.cartonQuantity || item.product.factor || 1) || 1;
+                      // إجمالي القطع المعبأة + المفردة — ده اللي بيظهر في عدّاد القطعة
+                      // لما تكون الوحدة "قطعة" (الكرتونة المغلّفة بتتحسب قطع).
+                      const totalPieceUnits = (item.cartonCount || 0) * unitFactor + (item.pieceCount || 0);
 
                       return (
                         <div key={idx} className={`ord-card p-3 sm:p-3.5 space-y-2.5 ${itemPromo.hasPromo ? 'ring-1 ring-amber-400/70' : ''}`}>
@@ -957,41 +1016,50 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                             {/* Carton & Piece Controls */}
                             <div className="flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap justify-between w-full sm:w-auto">
                               <div className="flex items-center gap-2">
-                                {/* Cartons Counter */}
-                                <div className="ord-stepper">
-                                  <span className="text-[10px] t-muted font-bold px-1.5 self-center">كرتونة:</span>
-                                  <button
-                                    type="button"
-                                    aria-label="تقليل الكراتين"
-                                    onClick={() => updateCartItem(item.product.id, { cartonCount: Math.max(0, item.cartonCount - 1) })}
-                                    className="ord-step-btn cursor-pointer"
-                                  >
-                                    -
-                                  </button>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    value={item.cartonCount}
-                                    onChange={(e) => updateCartItem(item.product.id, { cartonCount: Math.max(0, parseInt(e.target.value) || 0) })}
-                                    className="ord-step-val"
-                                  />
-                                  <button
-                                    type="button"
-                                    aria-label="زيادة الكراتين"
-                                    onClick={() => updateCartItem(item.product.id, { cartonCount: item.cartonCount + 1 })}
-                                    className="ord-step-btn cursor-pointer"
-                                  >
-                                    +
-                                  </button>
-                                </div>
+                                {/* Cartons / Sets Counter — الاسم من عمود "الوحدة" (طقم / كرتونة) */}
+                                {!isPieceUnit && (
+                                  <div className="ord-stepper">
+                                    <span className="text-[10px] t-muted font-bold px-1.5 self-center">{unitLabel}:</span>
+                                    <button
+                                      type="button"
+                                      aria-label={`تقليل ${unitLabel}`}
+                                      onClick={() => updateCartItem(item.product.id, { cartonCount: Math.max(0, item.cartonCount - 1) })}
+                                      className="ord-step-btn cursor-pointer"
+                                    >
+                                      -
+                                    </button>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      value={item.cartonCount}
+                                      onChange={(e) => updateCartItem(item.product.id, { cartonCount: Math.max(0, parseInt(e.target.value) || 0) })}
+                                      className="ord-step-val"
+                                    />
+                                    <button
+                                      type="button"
+                                      aria-label={`زيادة ${unitLabel}`}
+                                      onClick={() => updateCartItem(item.product.id, { cartonCount: item.cartonCount + 1 })}
+                                      className="ord-step-btn cursor-pointer"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+                                )}
 
-                                {/* Pieces Counter */}
+                                {/* Pieces Counter — عدّاد القطع دايمًا موجود، ولو الوحدة "قطعة"
+                                    بيبقى هو العدّاد الوحيد وبيعدّ إجمالي القطع (المغلّفة + المفردة) */}
                                 <div className="ord-stepper">
                                   <span className="text-[10px] t-muted font-bold px-1.5 self-center">قطعة:</span>
                                   <button
                                     type="button"
                                     aria-label="تقليل القطع"
-                                    onClick={() => updateCartItem(item.product.id, { pieceCount: Math.max(0, item.pieceCount - 1) })}
+                                    onClick={() => {
+                                      if (isPieceUnit) {
+                                        updateCartItem(item.product.id, { cartonCount: 0, pieceCount: Math.max(0, totalPieceUnits - 1) });
+                                      } else {
+                                        updateCartItem(item.product.id, { pieceCount: Math.max(0, item.pieceCount - 1) });
+                                      }
+                                    }}
                                     className="ord-step-btn cursor-pointer"
                                   >
                                     -
@@ -999,14 +1067,28 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                                   <input
                                     type="number"
                                     min="0"
-                                    value={item.pieceCount}
-                                    onChange={(e) => updateCartItem(item.product.id, { pieceCount: Math.max(0, parseInt(e.target.value) || 0) })}
+                                    value={isPieceUnit ? totalPieceUnits : item.pieceCount}
+                                    onChange={(e) => {
+                                      const value = Math.max(0, parseInt(e.target.value) || 0);
+                                      if (isPieceUnit) {
+                                        // الوحدة "قطعة": الإدخال بالقطع — updateCartItem بيلفّ الزايد لكراتين تلقائيًا.
+                                        updateCartItem(item.product.id, { cartonCount: 0, pieceCount: value });
+                                      } else {
+                                        updateCartItem(item.product.id, { pieceCount: value });
+                                      }
+                                    }}
                                     className="ord-step-val"
                                   />
                                   <button
                                     type="button"
                                     aria-label="زيادة القطع"
-                                    onClick={() => updateCartItem(item.product.id, { pieceCount: item.pieceCount + 1 })}
+                                    onClick={() => {
+                                      if (isPieceUnit) {
+                                        updateCartItem(item.product.id, { cartonCount: 0, pieceCount: totalPieceUnits + 1 });
+                                      } else {
+                                        updateCartItem(item.product.id, { pieceCount: item.pieceCount + 1 });
+                                      }
+                                    }}
                                     className="ord-step-btn cursor-pointer"
                                   >
                                     +
@@ -1228,7 +1310,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                       <div className="dream-amt t-navy text-sm sm:text-base mt-0.5">
                         {creditLimitVal > 0 ? formatCurrency(creditLimitVal) : 'بدون سقف'}
                       </div>
-                      <div className={`text-[9px] font-bold mt-0.5 ${isCreditExceeded ? 't-risk' : 't-ok'}`}>
+                      <div className={`text-[10px] sm:text-[11px] font-bold mt-0.5 ${isCreditExceeded ? 't-risk' : 't-ok'}`}>
                         {creditLimitVal > 0 ? `المتبقي: ${formatCurrency(remainingCredit)}` : 'غير محدود'}
                       </div>
                     </div>

@@ -321,13 +321,13 @@ export const MobileRepDashboard: React.FC<MobileRepDashboardProps> = ({
         action: () => onNavigate('visits'),
       });
     }
-    // تحصيل اليوم
-    if (stats.collectedToday > 0) {
+    // تحصيل الشهر — من محقق التارجت (مش تحصيل اليوم)
+    if (targetSummary.collectionAchieved > 0) {
       list.push({
-        id: 'collected-today',
+        id: 'collected-month',
         kind: 'success',
-        title: `تحصيل اليوم: ${formatCurrency(stats.collectedToday)}`,
-        detail: 'أحسنت! استمر في تحصيل المستحقات',
+        title: `تحصيل الشهر: ${formatCurrency(targetSummary.collectionAchieved)}`,
+        detail: `من محقق التارجت • المستهدف ${formatCurrency(targetSummary.collectionTarget)}`,
         icon: CheckCircle2,
       });
     }

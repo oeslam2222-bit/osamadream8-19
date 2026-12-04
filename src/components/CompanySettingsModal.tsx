@@ -49,7 +49,11 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
     currentUser,
   } = useApp();
 
+  // إعدادات الربط والتكاملات (رابط Power Automate اللي فيه sig سري) للمطور فقط حاليًا.
+  // لما نضيف صلاحية منفصلة، نبدّل الشرط هنا بس.
   const isMasterAdmin = currentUser?.role === 'admin' || currentUser?.role === 'developer';
+  const canManageIntegrations =
+    currentUser?.role === 'developer' || currentUser?.role === 'admin';
 
   const [powerAutomateUrl, setPowerAutomateUrl] = useState<string>(() => getMicrosoftWebhookUrl());
   const [powerAutomateSaved, setPowerAutomateSaved] = useState(false);
@@ -605,7 +609,7 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
             token, so a master admin configures it per device instead of it being
             compiled into the public bundle.
           */}
-          {isMasterAdmin && (
+          {canManageIntegrations && (
             <div className="mt-4 border border-[var(--app-border)] rounded-2xl p-4 bg-[var(--app-card-secondary)]">
               <div className="flex items-start gap-2 mb-3">
                 <ShieldCheck className="w-4 h-4 text-[var(--app-text-muted)] mt-0.5" />
