@@ -4,7 +4,7 @@ import { COMPANY_INFO, INITIAL_AUDIT_LOGS, INITIAL_BRANCHES, INITIAL_USERS } fro
 import { inferCustomerSector, BRANCHES } from '../data/branchDefinitions';
 import { DEFAULT_CLOUDINARY_CONFIG, normalizeCloudinaryConfig } from '../services/cloudinaryService';
 import { clearCachedImages } from '../services/imageCacheService';
-import { idbClear, idbDelete, idbGet, idbSet, debouncedIdbSet, safeLocalStorageSet, isStorageQuotaExceeded } from '../services/storageService';
+import { idbClear, idbDelete, idbGet, idbSet, debouncedIdbSet, cancelPendingIdbWrite, safeLocalStorageSet, isStorageQuotaExceeded } from '../services/storageService';
 import { appendAuditLog, clearAuditLogsStorage, createAuditLog, getAuditLogs } from '../services/auditLogService';
 import {
   doesCustomerBelongToBranch,
@@ -33,6 +33,7 @@ import {
   fetchCustomerContentStamp,
   fetchInvoicesFromSupabase,
   fetchInvoiceRowsByIds,
+  fetchInvoiceRowById,
   INVOICE_SIGNAL_ID,
   fetchInvoiceContentStamp,
   fetchProductsFromSupabase,
@@ -78,6 +79,8 @@ import {
   replaceCustomersInSupabase,
   saveInvoiceToSupabase,
   saveInvoicesToSupabase,
+  fetchServerInvoiceNumbers,
+  fetchLatestInvoiceNumberForPrefix,
   saveCustomerToSupabase,
   deleteCustomerFromSupabase,
   saveProductsToSupabase,
@@ -102,7 +105,25 @@ import {
   savePromotions,
 } from '../services/promotionService';
 import { currentMonthKey } from '../services/forecastService';
-import { sendOrderToMicrosoft365 } from '../services/microsoftSyncService';
+import {
+  getMicrosoftWebhookUrl,
+  formatDynamicsReceipt,
+  lifecycleOfInvoice,
+  type MicrosoftSyncResponse,
+} from '../services/microsoftSyncService';
+import { enqueueInvoiceDispatch } from '../services/d365PushQueueService';
+import {
+  appendApprovalEvent,
+  buildRequestId,
+  canApprove,
+  canRejectOrder,
+  canReachManagementApproved,
+  requiredApprovalStage,
+  type ApprovalEvent,
+} from '../services/orderLifecycle';
+import { applyDispatchOutcome } from '../services/orderIntegrationPersistence';
+import { isProductOrderable } from '../services/barcodeGuard';
+import { resolveSellingUnit, sellingFactor } from '../services/productPricing';
 import { sendInvoiceToPowerAutomate } from '../services/powerAutomateService';
 import {
   fetchTargetsFromGoogleSheetUrl,
@@ -187,7 +208,10 @@ import {
   deduplicateCustomersArray,
   deduplicateTargetRecords,
   normalizeVariantCodeKey,
+  normalizeProductCodeKey,
   makeStableProductId,
+  findProductByIdentity,
+  describeCartQty,
   sanitizeCustomers,
 } from './appContextHelpers';
 import { useUiPreferences } from './useUiPreferences';
@@ -1836,6 +1860,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [customers, setCustomers] = useState<Customer[]>(() => {
     return [];
   });
+  const [customersBootLoading, setCustomersBootLoading] = useState(false);
 
   // Ref mirrors so long-lived sync heartbeats and async event listeners always see
   // the hydrated local data without capturing empty closure states (preventing egress leaks).
@@ -1894,6 +1919,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // فكان بيشوف سلة قديمة (فاضية) ويرفض الحفظ بـ «سلة الطلبية فارغة». بنقرا السلة الحالية من ref.
   const cartRef = useRef<CartItem[]>(cart);
   cartRef.current = cart;
+  /**
+   * وضع "تعديل طلبية": `editPendingOrder` بيستبدل السلة بأصناف الفاتورة،
+   * فبنحفظ السلة اللي كانت قبل التعديل + علم بالمودال المفتوح — لو المستخدم
+   * قفل من غير حفظ نرجّع السلة القديمة بدل ما أصناف الفاتورة تفضل في السلة.
+   */
+  const [editingInvoiceId, setEditingInvoiceId] = useState<string | null>(null);
+  const cartBeforeEditRef = useRef<CartItem[] | null>(null);
+  /**
+   * الفاتورة اللي اتشالت من القائمة أثناء "تعديل طلبية".
+   *
+   * `editPendingOrder` بيمسح الفاتورة من `invoices` (علشان ما تتعدّش مرتين
+   * وهي مفتوحة للتعديل)، وده بينحفظ في IndexedDB تلقائيًا. لكن الإلغاء كان
+   * بيرجّع **السلة بس** — فالطلبية كانت بتضيع نهائيًا لو المستخدم قفل الشاشة
+   * من غير حفظ. بنحفظها هنا ونرجّعها في `cancelOrderEditing`.
+   */
+  const invoiceBeforeEditRef = useRef<Invoice | null>(null);
 
   const [cloudinaryConfig, setCloudinaryConfig] = useState<CloudinaryConfig>(() => {
     try {
@@ -2179,7 +2220,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         invoicesRef.current = cleanInvoices;
         setInvoices(cleanInvoices);
 
-        if (Array.isArray(savedCart)) setCart(savedCart);
+        // السلة بتتخزن عالميًا (مش لكل قطاع) وبيتم استرجاعها عند كل إقلاع/تبديل قطاع.
+        // الشرط ده مهم: لو في سلة في الذاكرة (تفريغها لسه مكتبش أو المستخدم شغال)،
+        // القراءة القديمة من التخزين ما تمسحش حالة الذاكرة الأحدث.
+        if (Array.isArray(savedCart) && cartRef.current.length === 0) setCart(savedCart);
 
         const cleanTargets = Array.isArray(savedTargets)
           ? savedTargets.filter((r: any) => r && !String(r.id).startsWith('sample-trg'))
@@ -2379,6 +2423,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (batchResult.success) {
         await idbSet(STORAGE_KEYS.PENDING_INVOICES, []);
         setPendingInvoicesCount(0);
+        // الطلبيات اللي اتعملت أوفلاين هي الأكتر عرضة لرقم متكرر — ناخد رقم السيرفر.
+        adoptServerInvoiceNumbers(await fetchServerInvoiceNumbers(queued));
         return { success: true, syncedCount: queued.length };
       } else {
         setPendingInvoicesCount(queued.length);
@@ -2391,6 +2437,88 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  /**
+   * ترقيم الطلبيات: DRM-<سنة>-<المندوب>-<مسلسل>. المسلسل كان بيتحسب من الطلبيات
+   * المتحمّلة على الموبايل بس، فموبايل جديد أو كاش اتمسح كان بيبدأ من الأول ويكرر
+   * أرقام. دلوقتي المسلسل = أعلى رقم من: الطلبيات المحلية + آخر رقم استخدمه الجهاز
+   * ده (localStorage) + أعلى رقم للمندوب على السيرفر (بيتجاب وقت الدخول).
+   * والسيرفر نفسه بيمنع التكرار نهائياً (fix_unique_order_numbers.sql).
+   */
+  const INVOICE_SEQ_STORAGE_KEY = 'dream_dist_invoice_seq_v1';
+  const readInvoiceSeqStore = (): Record<string, number> => {
+    try {
+      const raw = localStorage.getItem(INVOICE_SEQ_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  };
+  const rememberInvoiceSeq = (invoiceNumber: string) => {
+    const match = String(invoiceNumber || '').match(/^(.*-)(\d+)$/);
+    if (!match) return;
+    const [, prefix, digits] = match;
+    const seq = parseInt(digits, 10);
+    if (!Number.isFinite(seq)) return;
+    const store = readInvoiceSeqStore();
+    if ((store[prefix] || 0) >= seq) return;
+    store[prefix] = seq;
+    try {
+      localStorage.setItem(INVOICE_SEQ_STORAGE_KEY, JSON.stringify(store));
+    } catch {
+      // storage مقفول — السيرفر لسه بيمنع التكرار
+    }
+  };
+  const buildInvoiceNumberPrefix = (user: User | null | undefined): string => {
+    const currentYear = new Date().getFullYear();
+    const repIdText = String(user?.id || 'x');
+    const repDigits = (repIdText.match(/(\d+)\D*$/) || [])[1];
+    let repTag = repDigits ? repDigits.slice(-4).padStart(4, '0') : '';
+    if (!repTag) {
+      let h = 0;
+      for (let i = 0; i < repIdText.length; i++) h = (h * 31 + repIdText.charCodeAt(i)) % 10000;
+      repTag = String(h).padStart(4, '0');
+    }
+    return `DRM-${currentYear}-${repTag}-`;
+  };
+
+  // وقت الدخول: نعرف آخر رقم للمندوب ده على السيرفر.
+  useEffect(() => {
+    if (!currentUser?.id || !isSupabaseConfigured) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    let cancelled = false;
+    fetchLatestInvoiceNumberForPrefix(buildInvoiceNumberPrefix(currentUser))
+      .then((latest) => {
+        if (!cancelled && latest) rememberInvoiceSeq(latest);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id]);
+
+  /**
+   * السيرفر بيدّي رقم جديد لأي طلبية وصلت برقم مستخدم (fix_unique_order_numbers.sql).
+   * بنحدّث النسخة المحلية عشان المندوب يشوف ويطبع نفس الرقم اللي رايح Dynamics.
+   */
+  const adoptServerInvoiceNumbers = (changed: Map<string, string>) => {
+    if (!changed || changed.size === 0) return;
+    const next = invoicesRef.current.map((inv) => {
+      const serverNumber = changed.get(inv.id);
+      if (!serverNumber || serverNumber === inv.invoiceNumber) return inv;
+      return {
+        ...inv,
+        invoiceNumber: serverNumber,
+        notes: `${inv.notes ? inv.notes + ' | ' : ''}رقم الطلبية اتعدّل من ${inv.invoiceNumber} إلى ${serverNumber} (الرقم القديم كان مستخدم)`,
+      };
+    });
+    invoicesRef.current = next;
+    setInvoices(next);
+    idbSet(getInvoicesCacheKey(), next).catch(() => {});
+    changed.forEach((serverNumber) => rememberInvoiceSeq(serverNumber));
+  };
+
   const saveInvoiceWithQueue = async (invoice: Invoice) => {
     if (!navigator.onLine) {
       // Instant offline queuing without hanging or waiting for network failure
@@ -2399,6 +2527,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const result = await saveInvoiceToSupabase(invoice);
     if (!result.success) await queueInvoiceForSync(invoice);
+    if (result.success && result.serverInvoiceNumber) {
+      adoptServerInvoiceNumbers(new Map([[invoice.id, result.serverInvoiceNumber]]));
+    }
     return result;
   };
 
@@ -2407,6 +2538,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const productsRef = useRef<Product[]>(products);
   const targetsRef = useRef<TargetRecord[]>(targets);
   useEffect(() => { productsRef.current = products; }, [products]);
+
+  // الأصناف اللي رصيدها اتعدّل يدويًا على الجهاز ده ولسه ما اترفعش. الحفظ على
+  // السيرفر بيكتب رصيد الأصناف دي بس؛ باقي الكتالوج بيترفع من غير أعمدة الرصيد
+  // عشان نسخة قديمة على الموبايل ما ترجّعش أرصدة قديمة. محفوظة في localStorage
+  // عشان تعديل اتعمل أوفلاين ما يضيعش لو التطبيق اتقفل قبل الرفع.
+  const STOCK_DIRTY_STORAGE_KEY = 'dream_dist_stock_dirty_ids_v1';
+  const stockDirtyIdsRef = useRef<Set<string>>(
+    (() => {
+      try {
+        const raw = localStorage.getItem(STOCK_DIRTY_STORAGE_KEY);
+        const ids = raw ? JSON.parse(raw) : [];
+        return new Set<string>(Array.isArray(ids) ? ids.map(String) : []);
+      } catch {
+        return new Set<string>();
+      }
+    })()
+  );
+  const persistStockDirtyIds = () => {
+    try {
+      localStorage.setItem(STOCK_DIRTY_STORAGE_KEY, JSON.stringify(Array.from(stockDirtyIdsRef.current)));
+    } catch {
+      // storage غير متاح — التعديل لسه في الذاكرة لحد الرفع
+    }
+  };
+  const markStockDirty = (...ids: string[]) => {
+    ids.filter(Boolean).forEach((id) => stockDirtyIdsRef.current.add(String(id)));
+    persistStockDirtyIds();
+  };
+  /** يرفع الكتالوج مع رصيد الأصناف المعدّلة بس، وبعد النجاح يشيلها من القائمة. */
+  const saveProductsWithDirtyStock = async () => {
+    const sentIds: string[] = Array.from(stockDirtyIdsRef.current as Set<string>);
+    const res = await saveProductsToSupabase(productsRef.current, { stockIds: sentIds });
+    if (res.success && sentIds.length > 0) {
+      sentIds.forEach((id) => stockDirtyIdsRef.current.delete(id));
+      persistStockDirtyIds();
+    }
+    return res;
+  };
   useEffect(() => { targetsRef.current = targets; }, [targets]);
 
   const refreshOfflineQueueCount = async () => {
@@ -2858,7 +3027,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     // early render, where the state variables would still be empty.
     const productReplaces = group('products', 'replace');
     if (productReplaces.length > 0 && productsRef.current.length > 0) {
-      const res = await saveProductsToSupabase(productsRef.current);
+      const res = await saveProductsWithDirtyStock();
       (res.success ? done : failed).push(...productReplaces.map((i) => i.id));
     }
 
@@ -2948,7 +3117,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     if (productSyncTimer.current) clearTimeout(productSyncTimer.current);
     productSyncTimer.current = setTimeout(() => {
       syncOrQueue('products', 'replace', 'catalog', undefined, () =>
-        saveProductsToSupabase(productsRef.current)
+        saveProductsWithDirtyStock()
       ).then((delivered) => {
         if (delivered) {
           publishDataVersionUpdate({
@@ -3266,7 +3435,16 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         }
         if (products.length > 0) {
           // مزامنة يدوية كاملة → الجدول الغني + snapshot محدث (مقبول هنا لأنها نادرة).
-          const productsResult = await saveProductsToSupabase(products, { snapshot: true });
+          // الدفع اليدوي مش مصدر رصيد: بيرفع رصيد الأصناف المعدّلة على الجهاز ده بس.
+          const dirtyStockIds: string[] = Array.from(stockDirtyIdsRef.current as Set<string>);
+          const productsResult = await saveProductsToSupabase(products, {
+            snapshot: true,
+            stockIds: dirtyStockIds,
+          });
+          if (productsResult.success && dirtyStockIds.length > 0) {
+            dirtyStockIds.forEach((id) => stockDirtyIdsRef.current.delete(id));
+            persistStockDirtyIds();
+          }
           if (productsResult.success) {
             await publishNewDataVersion({
               scope: 'products',
@@ -4176,8 +4354,39 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         let bootCancelled = false;
 
         bootJitterWait.then(() => {
-        checkAndSyncDataVersion(false).then((syncRes) => {
+          // حماية ذاتية للأجهزة الجديدة/بعد مسح الكاش:
+          // بنبدأ تنزيل العملاء فورًا بالتوازي مع فحص الإصدار (مش بعده) — البوت
+          // ما بيستنيش فحص كل الجداول عشان يظهر أول رقم للمندوب/مدير الفرع.
+          // لو مفيش عملاء لا في الذاكرة ولا في IndexedDB، أي ختم أو مؤشر قديم
+          // بيخلّي مزامنة الإصدار تفتكر إن الداتا محدثة فتعمل تنزيل تدريجي فاضي.
+          if ((customersRef.current?.length || 0) === 0 && navigator.onLine !== false) {
+            setCustomersBootLoading(true);
+            void idbGet<Customer[]>(custKey)
+              .then((cached) => {
+                if (bootCancelled || (cached && cached.length > 0)) {
+                  setCustomersBootLoading(false);
+                  return undefined;
+                }
+                return fetchCustomersFromSupabase(customerFetchScope).then((cRes) => {
+                  if (bootCancelled || !cRes.success || !cRes.customers?.length) {
+                    setCustomersBootLoading(false);
+                    return;
+                  }
+                  const linked = linkCustomersToUsers(sanitizeCustomers(cRes.customers), usersRef.current);
+                  const valid = deduplicateCustomersArray(linked);
+                  customersRef.current = valid;
+                  setCustomers(valid);
+                  idbSet(custKey, valid).catch(() => {});
+                  saveLocalCustomersFingerprint(valid, ctxSnap.userId, ctxSnap.sector);
+                  setCustomersBootLoading(false);
+                });
+              })
+              .catch(() => { setCustomersBootLoading(false); });
+          }
+
+          checkAndSyncDataVersion(false).then((syncRes) => {
           if (bootCancelled) return;
+
           if (!syncRes.updated) {
             if (productsRef.current.length === 0) {
               if (isGoogleSheetsReadMode()) {
@@ -5975,6 +6184,25 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     saveUsersToSupabase(nextUsers).catch((e) => console.warn('Supabase supervisor assignment failed:', e));
   };
 
+  /**
+   * مطابقة صنف الفاتورة/المرتجع **بالهوية مش بالـid**: بعد رفع شيت جديد id الصنف
+   * ممكن يتغيّر (صيغة اللون/المقاس) والفاتورة بتمسك الـid القديم → كان بيظهر
+   * "الصنف غير موجود" أو الحجز/الإرجاع كان بيتخطى بصمت والصنف موجود أصلًا.
+   * الترتيب: id → كود → كود موحد → اسم (نفس ترتيب findProductByIdentity).
+   */
+  const findInvoiceProduct = (item: {
+    productId: string;
+    productCode?: string;
+    unifiedCode?: string;
+    productName?: string;
+  }): Product | undefined =>
+    findProductByIdentity(products, {
+      id: item.productId,
+      code: item.productCode,
+      unifiedCode: item.unifiedCode,
+      name: item.productName,
+    } as Product);
+
   // --- Inventory & Stock Real-time Audit Helper ---
   const recordInventoryTransaction = (_tx: Omit<InventoryTransaction, 'id' | 'timestamp' | 'date'>) => {
     // Inventory logs disabled as requested by user to keep the app ultra-clean and lightweight
@@ -6026,8 +6254,29 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     count: number = 1,
     piecesCount: number = 0
   ): { success: boolean; message?: string } => {
-    const latestProd = products.find((p) => p.id === product.id) || product;
+    // مطابقة بالهوية: id القديم ممكن ما يبقاش موجود بعد رفع شيت جديد.
+    const latestProd = products.find((p) => p.id === product.id) || findProductByIdentity(products, product) || product;
+
+    // بوابة الباركود المعتمد (للمندوب): صنف بلا باركود معتمد ما يدخل السلة
+    // أصلاً — ممنوع يتبني طلب يقع بعدين في بوابة الإرسال قبل Dynamics.
+    // الرفض المبكر برسالة عربية واضحة أحسن من فشل مفاجئ عند الإرسال.
+    if (currentUser?.role === 'sales_rep') {
+      const orderability = isProductOrderable(latestProd);
+      if (!orderability.orderable) {
+        return { success: false, message: `⚠️ ${orderability.reason}\nالصنف: ${latestProd.name}` };
+      }
+    }
+
     const cartonQty = latestProd.cartonQuantity && latestProd.cartonQuantity > 0 ? latestProd.cartonQuantity : 1;
+    // الوحدة اللي بتتباع بيها: طقم/قطعة = الوحدة نفسها (الشدة مش بتضرب الكمية)،
+    // كرتونة = الكرتونة فيها الشدة وحدة.
+    const selling = resolveSellingUnit({
+      saleUnit: latestProd.saleUnit,
+      piecePrice: latestProd.piecePrice,
+      cartonPrice: latestProd.cartonPrice,
+      factor: cartonQty,
+    });
+    const salesFactor = selling.quantityFactor;
 
     let cartonsToAdd = 0;
     let piecesToAdd = 0;
@@ -6035,22 +6284,22 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     if (orderType === 'piece') {
       // User entered total pieces -> automatically convert to cartons + pieces!
       const totalPiecesInput = Math.max(1, count);
-      cartonsToAdd = Math.floor(totalPiecesInput / cartonQty);
-      piecesToAdd = totalPiecesInput % cartonQty;
+      cartonsToAdd = Math.floor(totalPiecesInput / salesFactor);
+      piecesToAdd = totalPiecesInput % salesFactor;
     } else if (orderType === 'carton') {
       cartonsToAdd = Math.max(0, count);
       piecesToAdd = Math.max(0, piecesCount);
-      // Auto-wrap overflow pieces to cartons if >= cartonQty
-      if (piecesToAdd >= cartonQty) {
-        cartonsToAdd += Math.floor(piecesToAdd / cartonQty);
-        piecesToAdd = piecesToAdd % cartonQty;
+      // Auto-wrap overflow pieces to cartons if >= salesFactor
+      if (piecesToAdd >= salesFactor) {
+        cartonsToAdd += Math.floor(piecesToAdd / salesFactor);
+        piecesToAdd = piecesToAdd % salesFactor;
       }
     } else {
       cartonsToAdd = Math.max(0, count);
       piecesToAdd = Math.max(0, piecesCount);
-      if (piecesToAdd >= cartonQty) {
-        cartonsToAdd += Math.floor(piecesToAdd / cartonQty);
-        piecesToAdd = piecesToAdd % cartonQty;
+      if (piecesToAdd >= salesFactor) {
+        cartonsToAdd += Math.floor(piecesToAdd / salesFactor);
+        piecesToAdd = piecesToAdd % salesFactor;
       }
     }
 
@@ -6058,7 +6307,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       cartonsToAdd = 1;
     }
 
-    const totalRequiredCartonFraction = cartonsToAdd + (piecesToAdd / cartonQty);
+    const totalRequiredCartonFraction = cartonsToAdd + (piecesToAdd / salesFactor);
 
     const branchActual = latestProd.branchStockActual || 0;
     const availableInBranch = typeof latestProd.branchStockReserved === 'number'
@@ -6100,21 +6349,24 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     const scopedPromos = filterPromotionsForUser(promotionsRef.current, currentUserRef.current, products);
     const promoInfo = resolveProductPromotion(latestProd, scopedPromos);
     const effectivePiecePrice = Number(latestProd.piecePrice || latestProd.salesPrice || 0);
-    let calculatedCartonPrice = Number(latestProd.cartonPrice || 0);
-    if (effectivePiecePrice > 0) {
-      calculatedCartonPrice = Math.round(effectivePiecePrice * cartonQty * 100) / 100;
-    }
+    // سعر الوحدة اللي بتتباع: طقم/قطعة = سعر الوحدة، كرتونة = الشدة × سعر القطعة/الطقم.
+    const calculatedCartonPrice =
+      selling.unitPrice > 0
+        ? selling.unitPrice
+        : effectivePiecePrice > 0
+          ? Math.round(effectivePiecePrice * salesFactor * 100) / 100
+          : Number(latestProd.cartonPrice || 0);
 
     const appliedCartonPrice =
       promoInfo.hasPromo && promoInfo.promoCartonPrice > 0
         ? promoInfo.promoCartonPrice
         : calculatedCartonPrice;
-    const piecePrice =
-      promoInfo.hasPromo && promoInfo.promoPiecePrice > 0
-        ? promoInfo.promoPiecePrice
-        : effectivePiecePrice > 0
-          ? effectivePiecePrice
-          : (cartonQty > 0 ? Math.round((appliedCartonPrice / cartonQty) * 100) / 100 : appliedCartonPrice);
+            const piecePrice =
+          promoInfo.hasPromo && promoInfo.promoPiecePrice > 0
+            ? promoInfo.promoPiecePrice
+            : effectivePiecePrice > 0
+              ? effectivePiecePrice
+              : (salesFactor > 0 ? Math.round((appliedCartonPrice / salesFactor) * 100) / 100 : appliedCartonPrice);
 
     const enrichedProd: Product = promoInfo.hasPromo
       ? {
@@ -6128,18 +6380,30 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       : latestProd;
 
     setCart((prev) => {
-      const existingInCart = prev.find((item) => item.product.id === latestProd.id);
+      // دمج بالهوية مش بالـid: بعد رفع شيت جديد id الصنف ممكن يتغيّر والسلة
+      // بتمسك الـid القديم → كان بيتنشأ سطر مكرر بدل دمج الكمية في نفس السطر.
+      // المطابقة بإضافة id → كود → كود موحد (الكود هو مفتاح التفرد الحقيقي).
+      const isSameLine = (item: CartItem): boolean => {
+        if (item.product.id === latestProd.id) return true;
+        const a = normalizeProductCodeKey(item.product.code);
+        const b = normalizeProductCodeKey(latestProd.code);
+        if (a && b) return a === b;
+        const ua = normalizeProductCodeKey(item.product.unifiedCode);
+        const ub = normalizeProductCodeKey(latestProd.unifiedCode);
+        return Boolean(ua && ub && ua === ub);
+      };
+      const existingInCart = prev.find(isSameLine);
 
       if (existingInCart) {
         let newCartonCount = existingInCart.cartonCount + cartonsToAdd;
         let newPieceCount = (existingInCart.pieceCount || 0) + piecesToAdd;
-        if (newPieceCount >= cartonQty) {
-          newCartonCount += Math.floor(newPieceCount / cartonQty);
-          newPieceCount = newPieceCount % cartonQty;
+        if (newPieceCount >= salesFactor) {
+          newCartonCount += Math.floor(newPieceCount / salesFactor);
+          newPieceCount = newPieceCount % salesFactor;
         }
 
         const totalPrice = (newCartonCount * appliedCartonPrice) + (newPieceCount * piecePrice);
-        const totalUnits = (newCartonCount * cartonQty) + newPieceCount;
+        const totalUnits = (newCartonCount * salesFactor) + newPieceCount;
 
         return prev.map((item) =>
           item.product.id === latestProd.id
@@ -6154,16 +6418,16 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
                 pricePerPiece: piecePrice,
                 totalPrice,
                 orderType: 'carton',
-                quantityDescription: newCartonCount > 0 && newPieceCount > 0 ? `${newCartonCount} كرتونة و ${newPieceCount} قطعة` : newCartonCount > 0 ? `${newCartonCount} كرتونة` : `${newPieceCount} قطعة`,
+                quantityDescription: describeCartQty(newCartonCount, newPieceCount, enrichedProd.saleUnit),
                 fulfillFromMainWarehouse:
-                  availableInBranch < newCartonCount + newPieceCount / cartonQty &&
+                  availableInBranch < newCartonCount + newPieceCount / salesFactor &&
                   availableInWarehouse > 0,
               }
             : item
         );
       } else {
         const totalPrice = (cartonsToAdd * appliedCartonPrice) + (piecesToAdd * piecePrice);
-        const totalUnits = (cartonsToAdd * cartonQty) + piecesToAdd;
+        const totalUnits = (cartonsToAdd * salesFactor) + piecesToAdd;
 
         return [
           ...prev,
@@ -6177,7 +6441,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
             unitPrice: appliedCartonPrice,
             pricePerPiece: piecePrice,
             totalPrice,
-            quantityDescription: cartonsToAdd > 0 && piecesToAdd > 0 ? `${cartonsToAdd} كرتونة و ${piecesToAdd} قطعة` : cartonsToAdd > 0 ? `${cartonsToAdd} كرتونة` : `${piecesToAdd} قطعة`,
+            quantityDescription: describeCartQty(cartonsToAdd, piecesToAdd, enrichedProd.saleUnit),
             fulfillFromMainWarehouse:
               availableInBranch < totalRequiredCartonFraction && availableInWarehouse > 0,
           },
@@ -6196,24 +6460,33 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         const cartonQty = merged.product.cartonQuantity && merged.product.cartonQuantity > 0 ? merged.product.cartonQuantity : 1;
         const scopedPromos = filterPromotionsForUser(promotionsRef.current, currentUserRef.current, products);
         const promoInfo = resolveProductPromotion(merged.product, scopedPromos);
+        // سعر الوحدة اللي بتتباع (طقم/قطعة = سعر الوحدة، كرتونة = الشدة × السعر).
+        const selling = resolveSellingUnit({
+          saleUnit: merged.product.saleUnit,
+          piecePrice: merged.product.piecePrice,
+          cartonPrice: merged.product.cartonPrice,
+          factor: cartonQty,
+        });
         const appliedCartonPrice =
           promoInfo.hasPromo && promoInfo.promoCartonPrice > 0
             ? promoInfo.promoCartonPrice
-            : merged.product.cartonPrice;
+            : selling.unitPrice;
         const piecePrice =
           promoInfo.hasPromo && promoInfo.promoPiecePrice > 0
             ? promoInfo.promoPiecePrice
             : merged.product.piecePrice && merged.product.piecePrice > 0
               ? merged.product.piecePrice
-              : (cartonQty > 0 ? Math.round((appliedCartonPrice / cartonQty) * 100) / 100 : appliedCartonPrice);
+              : (selling.quantityFactor > 0
+                  ? Math.round((appliedCartonPrice / selling.quantityFactor) * 100) / 100
+                  : appliedCartonPrice);
 
         let safeCartonCount = Math.max(0, merged.cartonCount ?? 0);
         let safePieceCount = Math.max(0, merged.pieceCount ?? 0);
 
         // Auto-wrap overflow pieces into cartons
-        if (safePieceCount >= cartonQty) {
-          safeCartonCount += Math.floor(safePieceCount / cartonQty);
-          safePieceCount = safePieceCount % cartonQty;
+        if (safePieceCount >= selling.quantityFactor) {
+          safeCartonCount += Math.floor(safePieceCount / selling.quantityFactor);
+          safePieceCount = safePieceCount % selling.quantityFactor;
         }
 
         if (safeCartonCount === 0 && safePieceCount === 0) {
@@ -6221,13 +6494,9 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         }
 
         const totalPrice = (safeCartonCount * appliedCartonPrice) + (safePieceCount * piecePrice);
-        const totalUnits = (safeCartonCount * cartonQty) + safePieceCount;
+        const totalUnits = (safeCartonCount * selling.quantityFactor) + safePieceCount;
 
-        const desc = safeCartonCount > 0 && safePieceCount > 0 
-          ? `${safeCartonCount} كرتونة و ${safePieceCount} قطعة` 
-          : safeCartonCount > 0 
-          ? `${safeCartonCount} كرتونة` 
-          : `${safePieceCount} قطعة`;
+        const desc = describeCartQty(safeCartonCount, safePieceCount, merged.product.saleUnit);
 
         return {
           ...merged,
@@ -6249,7 +6518,36 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     setCart((prev) => prev.filter((item) => item.product.id !== productId));
   };
 
-  const clearCart = () => setCart([]);
+  const clearCart = () => {
+    setCart([]);
+    // التفريغ لازم يوصل التخزين **فورًا** مش بعد debounce + idle callback:
+    // لو التطبيق اتقفل/اتعمل reload قبل الكتابة المؤجلة، السلة القديمة كانت
+    // بترجع في الجلسة الجاية والمستخدم بيشوف "منتجات في السلة" بعد عمل الطلبية.
+    cancelPendingIdbWrite(STORAGE_KEYS.CART);
+    idbSet(STORAGE_KEYS.CART, []).catch(() => {});
+  };
+
+  /**
+   * إلغاء وضع تعديل طلبية (المودال اتقفل من غير حفظ): نرجّع السلة اللي كانت
+   * قبل التعديل — أصناف الفاتورة اللي اتحمّلت للتعديل ما تفضلش في السلة
+   * والكتالوج بعد ما المستخدم يقفل الشاشة.
+   */
+  const cancelOrderEditing = () => {
+    const before = cartBeforeEditRef.current ?? [];
+    cartBeforeEditRef.current = null;
+    setEditingInvoiceId(null);
+    setCart(before);
+    cancelPendingIdbWrite(STORAGE_KEYS.CART);
+    idbSet(STORAGE_KEYS.CART, before).catch(() => {});
+
+    // رجوع الفاتورة اللي اتشالت من القائمة: من غيرها الطلبية كانت بتضيع
+    // نهائيًا (محليًا + IndexedDB) لو المستخدم قفل الشاشة من غير حفظ.
+    const removed = invoiceBeforeEditRef.current;
+    invoiceBeforeEditRef.current = null;
+    if (removed) {
+      setInvoices((prev) => (prev.some((i) => i.id === removed.id) ? prev : [removed, ...prev]));
+    }
+  };
 
   const getCartSummary = (customDiscountPercent?: number) => {
     let totalCartons = 0;
@@ -6258,8 +6556,10 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
     cart.forEach((item) => {
       const cQty = item.product.cartonQuantity || 1;
+      // الطقم: عدد الأطقم بدون ضرب في الشدة؛ الكرتونة/القطعة: الكمية × الشدة.
+      const factor = sellingFactor(item.product.saleUnit, cQty);
       totalCartons += item.cartonCount;
-      totalPieces += (item.cartonCount * cQty) + (item.pieceCount || 0);
+      totalPieces += (item.cartonCount * factor) + (item.pieceCount || 0);
       subtotal += item.totalPrice;
     });
 
@@ -6297,11 +6597,21 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       userRole: currentUser?.role || 'admin',
       notes: 'إضافة صنف جديد للكتالوج مع رصيد افتتاحي'
     });
+    markStockDirty(sanitized.id);
     scheduleProductSync();
   };
 
   const updateProduct = (updated: Product) => {
     const sanitized = sanitizeProducts([updated])[0];
+    const before = productsRef.current.find((p: Product) => p.id === sanitized.id);
+    const stockChanged =
+      !before ||
+      before.branchStockActual !== sanitized.branchStockActual ||
+      before.branchStockReserved !== sanitized.branchStockReserved ||
+      before.mainWarehouseActual !== sanitized.mainWarehouseActual ||
+      before.mainWarehouseReserved !== sanitized.mainWarehouseReserved ||
+      JSON.stringify(before.branchStocks ?? {}) !== JSON.stringify(sanitized.branchStocks ?? {});
+    if (stockChanged) markStockDirty(sanitized.id);
     setProducts((prev) => prev.map((p) => (p.id === sanitized.id ? sanitized : p)));
     scheduleProductSync();
   };
@@ -6463,6 +6773,8 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           : [];
       saveResult = await saveProductsToSupabase(finalUpdated, {
         snapshot: true,
+        // الشيت المستورد هو مصدر الرصيد.
+        stockIds: 'all',
         // Delta: نرفع الصفوف اللي اتغيّرت فقط بدل الـ6,650 صف كل مرة.
         // ده بيقلّل شغل الناطقة الرئيسي أثناء رفع الشيت بشكل كبير
         // (كان بيبني payload ضخم وبيعمل JSON.stringify للكتالوج كله مع كل رفع).
@@ -6547,6 +6859,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         details: `تعديل الفرع: ${branchChange > 0 ? `+${branchChange}` : branchChange} قطعة • تعديل أكتوبر: ${mainWarehouseChange > 0 ? `+${mainWarehouseChange}` : mainWarehouseChange} قطعة • السبب: ${reason || 'تسوية جردية'}`,
         badgeType: 'warning',
       });
+      markStockDirty(productId);
       scheduleProductSync();
     }
   };
@@ -6567,34 +6880,30 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
     // Submitting a request does not check, reserve, transfer, or deduct stock.
     // Stock availability is validated only after an authorized supervisor/manager clicks approval.
+    // مطابقة بالهوية مش بالـid: بعد رفع شيت جديد id الصنف ممكن يتغيّر (اللون/المقاس)
+    // والسلة بتمسك الـid القديم → كان بيرمي «أحد الأصناف لم يعد موجوداً» والصنف موجود.
+    const resolvedFromCart = new Map<string, Product>();
     for (const item of cart) {
-      const currentProd = products.find((p) => p.id === item.product.id);
+      const currentProd = findProductByIdentity(products, item.product);
       if (!currentProd) {
-        return { success: false, message: 'أحد الأصناف لم يعد موجوداً في النظام.' };
+        return { success: false, message: `أحد الأصناف لم يعد موجوداً في النظام (${item.product?.name || item.product?.code || ''}).` };
       }
+      resolvedFromCart.set(item.product.id, currentProd);
     }
 
 
     // Per-rep invoice numbering: DRM-<year>-<repTag>-<seq>. Numbers are computed on each device
     // (offline-first), so a per-rep tag prevents two reps from creating the same number.
-    const currentYear = new Date().getFullYear();
-    const repIdText = String(currentUser?.id || 'x');
-    const repDigits = (repIdText.match(/(\d+)\D*$/) || [])[1];
-    let repTag = repDigits ? repDigits.slice(-4).padStart(4, '0') : '';
-    if (!repTag) {
-      let h = 0;
-      for (let i = 0; i < repIdText.length; i++) h = (h * 31 + repIdText.charCodeAt(i)) % 10000;
-      repTag = String(h).padStart(4, '0');
-    }
-    const numberPrefix = `DRM-${currentYear}-${repTag}-`;
-    let maxInvoiceSeq = 0;
-    invoices.forEach((inv) => {
+    const numberPrefix = buildInvoiceNumberPrefix(currentUser);
+    let maxInvoiceSeq = readInvoiceSeqStore()[numberPrefix] || 0;
+    invoicesRef.current.forEach((inv) => {
       if (inv.invoiceNumber && inv.invoiceNumber.startsWith(numberPrefix)) {
         const n = parseInt(inv.invoiceNumber.slice(numberPrefix.length), 10);
         if (!isNaN(n) && n > maxInvoiceSeq) maxInvoiceSeq = n;
       }
     });
     const newInvoiceNumber = `${numberPrefix}${String(maxInvoiceSeq + 1).padStart(4, '0')}`;
+    rememberInvoiceSeq(newInvoiceNumber);
     const now = new Date();
     const formattedDate = now.toISOString().slice(0, 10);
     const formattedTime = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: true });
@@ -6624,17 +6933,27 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
     const buildInvoiceItems = (items: typeof cart) => {
       return items.map((item) => {
-        const currentProd = products.find((p) => p.id === item.product.id) || item.product;
+        const currentProd =
+          resolvedFromCart.get(item.product.id) ||
+          findProductByIdentity(products, item.product) ||
+          item.product;
         const cartonQty = currentProd.cartonQuantity || item.product.cartonQuantity || 1;
-        const appliedCartonPrice = currentProd.promoPrice && currentProd.promoPrice > 0 ? currentProd.promoPrice : currentProd.cartonPrice;
-        const piecePrice = currentProd.piecePrice && currentProd.piecePrice > 0 ? currentProd.piecePrice : (cartonQty > 0 ? Math.round((appliedCartonPrice / cartonQty) * 100) / 100 : appliedCartonPrice);
+        // سعر ومعامل الوحدة اللي بتتباع — نفس قاعدة السلة والكتالوج.
+        const selling = resolveSellingUnit({
+          saleUnit: currentProd.saleUnit,
+          piecePrice: currentProd.piecePrice,
+          cartonPrice: currentProd.cartonPrice,
+          factor: cartonQty,
+        });
+        const appliedCartonPrice = currentProd.promoPrice && currentProd.promoPrice > 0 ? currentProd.promoPrice : selling.unitPrice;
+        const piecePrice = currentProd.piecePrice && currentProd.piecePrice > 0 ? currentProd.piecePrice : (selling.quantityFactor > 0 ? Math.round((appliedCartonPrice / selling.quantityFactor) * 100) / 100 : appliedCartonPrice);
         
         const cCount = item.cartonCount || 0;
         const pCount = item.pieceCount || 0;
         const itemSubtotal = (cCount * appliedCartonPrice) + (pCount * piecePrice);
         const itemDiscount = itemSubtotal * (orderDiscountPercent / 100);
         const itemTax = 0;
-        const totalUnits = (cCount * cartonQty) + pCount;
+        const totalUnits = (cCount * selling.quantityFactor) + pCount;
 
         // Stock availability in active branch vs. October central warehouse
         const bStock = getBranchStockForProduct(currentProd, orderBranch);
@@ -6646,11 +6965,8 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           ? (oStock > 0 ? 'مطلوب توريده من أكتوبر' : 'عجز بالمخازن')
           : 'متوفر بالفرع';
 
-        const smartDesc = cCount > 0 && pCount > 0 
-          ? `${cCount} كرتونة و ${pCount} قطعة` 
-          : cCount > 0 
-          ? `${cCount} كرتونة` 
-          : `${pCount} قطعة`;
+        // الوحدة اللي بيتباع بيها الصنف: طقم / قطعة / كرتونة (الافتراضي كرتونة).
+        const smartDesc = describeCartQty(cCount, pCount, currentProd.saleUnit);
 
         return {
           productId: currentProd.id,
@@ -6658,6 +6974,8 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           unifiedCode: item.unifiedCode || currentProd.unifiedCode,
           color: currentProd.color,
           productName: currentProd.name,
+          // وحدة بيع الصنف (طقم / قطعة / كرتونة) — بتتبعت لـDynamics.
+          saleUnit: currentProd.saleUnit || 'كرتونة',
           cartonCount: cCount,
           pieceCount: pCount,
           cartonQuantity: cartonQty,
@@ -6855,8 +7173,15 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     // Reserve stock immediately to prevent double-booking by multiple sales reps.
     // Physical actual stock is deducted only upon supervisor/manager approval.
     setProducts((prev) => {
+      // مطابقة السلة بالهوية مش بالـid: بعد رفع شيت جديد id الصنف ممكن يتغيّر
+      // والسلة بتمسك الـid القديم → الحجز كان بيتخطى بصمت (المخزون ما اتحجزش).
+      const cartByCurrentId = new Map<string, CartItem>();
+      for (const c of cart) {
+        const current = findProductByIdentity(prev, c.product);
+        if (current) cartByCurrentId.set(current.id, c);
+      }
       return prev.map((p) => {
-        const cartItem = cart.find((c) => c.product.id === p.id);
+        const cartItem = cartByCurrentId.get(p.id);
         if (!cartItem) return p;
         const cartonUnits = cartItem.cartonCount;
 
@@ -6912,12 +7237,12 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     });
 
     cart.forEach((item) => {
-      const prod = products.find((p) => p.id === item.product.id);
+      const prod = findProductByIdentity(products, item.product);
       const isFromMain = item.fulfillFromMainWarehouse;
       const beforeReserved = prod ? (isFromMain ? prod.mainWarehouseReserved : prod.branchStockReserved) : 0;
 
       recordInventoryTransaction({
-        productId: item.product.id,
+        productId: prod?.id || item.product.id,
         productCode: item.product.code,
         productName: item.product.name,
         type: isDirectManager ? 'صرف واعتماد مشرف' : 'حجز طلبية مندوب',
@@ -6997,6 +7322,10 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     }
 
     clearCart();
+    // الطلب اتحفظ → نخرج من وضع التعديل (أي snapshot معلّق يتنسى).
+    setEditingInvoiceId(null);
+    cartBeforeEditRef.current = null;
+    invoiceBeforeEditRef.current = null;
 
     recordAuditLog({
       userId: currentUser?.id || 'rep',
@@ -7039,6 +7368,30 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     const isPending = inv.status === 'قيد مراجعة المشرف' || inv.status === 'معلقة بانتظار اعتماد الفرع' || inv.status === 'قيد المراجعة' || inv.status === 'مسودة' || inv.status === 'في انتظار اعتماد الإدارة';
     if (!isPending) return { success: false, message: 'لا يمكن اعتماد طلبية غير معلّقة للمراجعة.' };
 
+    /**
+     * بوابة الاعتماد الموحّدة — الحالة الحقيقية لدورة الحياة (مش النص بس)
+     * والصلاحية المسموحة بيها:
+     *   المرحلة 1: المشرف / مدير الفرع (والإدارة)
+     *   المرحلة 2: الإدارة فقط (admin / developer)
+     * أي محاولة تخطي — زر أو استدعاء مباشر — بتتوقف هنا برسالة واضحة.
+     */
+    const nowIso = new Date().toISOString();
+    const currentLifecycle = lifecycleOfInvoice(inv);
+    const approvalGate = canApprove(currentLifecycle, currentUser.role);
+    if (!approvalGate.allowed) return { success: false, message: approvalGate.reason };
+
+    const approvalEvent = (stage: 'supervisor' | 'management', toState: ApprovalEvent['toState']): ApprovalEvent => ({
+      stage,
+      decision: 'approved',
+      byId: currentUser?.id || (stage === 'management' ? 'admin' : 'supervisor'),
+      byName: currentUser?.name || (stage === 'management' ? 'الإدارة' : 'المشرف'),
+      role: currentUser?.role || 'supervisor',
+      at: nowIso,
+      note: notes || undefined,
+      fromState: currentLifecycle,
+      toState,
+    });
+
     // STAGE 1: Supervisor / Branch Manager approval -> move to "في انتظار اعتماد الإدارة"
     if (currentUser.role === 'supervisor' || currentUser.role === 'branch_manager') {
       if (inv.status === 'في انتظار اعتماد الإدارة') {
@@ -7047,6 +7400,14 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       const updatedInv: Invoice = {
         ...inv,
         status: 'في انتظار اعتماد الإدارة' as OrderStatus,
+        // سجل الاعتماد: من وافق، دوره، ووقته بالضبط — بيتسجّل في Supabase.
+        lifecycleState: 'PendingManagementApproval',
+        lifecycleUpdatedAt: nowIso,
+        approvalTrail: appendApprovalEvent(inv.approvalTrail, approvalEvent('supervisor', 'PendingManagementApproval')),
+        supervisorApprovedBy: currentUser?.id || inv.supervisorApprovedBy,
+        supervisorApprovedByName: currentUser?.name || inv.supervisorApprovedByName,
+        supervisorApprovedAt: nowIso,
+        supervisorApprovalNote: notes || inv.supervisorApprovalNote,
         notes: notes ? `${inv.notes ? inv.notes + ' | ' : ''}ملاحظة اعتماد المشرف/مدير الفرع: ${notes}` : inv.notes,
       };
       setInvoices((prev) =>
@@ -7077,10 +7438,30 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         return { success: false, message: 'لا يمكن للإدارة اعتماد الطلبية إلا بعد اعتماد المشرف/مدير الفرع أولاً (الرجاء الانتظار حتى يعتمد المشرف أو مدير الفرع الطلب)' };
       }
 
+      /**
+       * ⛔ حارس خاص: الوصول إلى «تمت الموافقة» لازم يمر من انتظار الإدارة
+       * **مع سجل إدارة فعلية** (اسم المعتمد + الوقت). أي مسار تاني — زر أو
+       * استدعاء مباشر أو مزامنة — بيتوقف هنا.
+       */
+      const reachCheck = canReachManagementApproved(currentLifecycle, {
+        stage2ApprovedBy: currentUser?.id || 'admin',
+        stage2ApprovedAt: nowIso,
+      });
+      if (!reachCheck.ok) return { success: false, message: reachCheck.reason };
+
       // Deduct physical stock only after admin final approval: branch first, then central warehouse.
+      // المطابقة بالهوية مش بالـid: بعد رفع شيت جديد id الصنف ممكن يتغيّر، والفاتورة
+      // ماسكة الـid القديم → كان بيرفض الاعتماد برسالة "الصنف غير موجود في المخزون".
       const allocations = new Map<string, { branch: number; main: number }>();
       for (const invItem of inv.items) {
-        const product = products.find((p) => p.id === invItem.productId);
+        const product =
+          products.find((p) => p.id === invItem.productId) ||
+          findProductByIdentity(products, {
+            id: invItem.productId,
+            code: invItem.productCode,
+            unifiedCode: invItem.unifiedCode,
+            name: invItem.productName,
+          } as Product);
         if (!product) return { success: false, message: `الصنف (${invItem.productName}) غير موجود في المخزون` };
         const requested = Math.max(0, invItem.cartonCount || 0);
         const branchAvailable = Math.max(0, getBranchStockForProduct(product, inv.branchName));
@@ -7093,7 +7474,8 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
             message: `لا يمكن اعتماد الطلبية: الصنف (${product.name}) يحتاج ${requested} كرتونة، المتاح ${branchAvailable} بالفرع و${mainAvailable} بالمخزن الرئيسي.` ,
           };
         }
-        allocations.set(invItem.productId, { branch, main });
+        // المفتاح بيكون id الصنف **الحالي** في الكتالوج (مش id القديم في الفاتورة).
+        allocations.set(product.id, { branch, main });
       }
 
       setProducts((prev) => prev.map((p) => {
@@ -7118,10 +7500,10 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
       // Log transaction
       inv.items.forEach((item) => {
-        const prod = products.find((p) => p.id === item.productId);
+        const prod = findInvoiceProduct(item);
         const currentActual = prod ? prod.branchStockActual : 0;
         recordInventoryTransaction({
-          productId: item.productId,
+          productId: prod?.id || item.productId,
           productCode: item.productCode,
           productName: item.productName,
           type: 'صرف واعتماد مشرف',
@@ -7140,6 +7522,22 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       const updatedInv: Invoice = {
         ...inv,
         status: 'معتمدة' as OrderStatus,
+        // سجل الاعتماد النهائي: من اعتمد، دوره، ووقته بالضبط (بيُحفظ في Supabase).
+        lifecycleState: 'ManagementApproved',
+        lifecycleUpdatedAt: nowIso,
+        approvalTrail: appendApprovalEvent(inv.approvalTrail, approvalEvent('management', 'ManagementApproved')),
+        managementApprovedBy: currentUser?.id || inv.managementApprovedBy,
+        managementApprovedByName: currentUser?.name || inv.managementApprovedByName,
+        managementApprovedAt: nowIso,
+        managementApprovalNote: notes || inv.managementApprovalNote,
+        // معرّف الطلب الفريد (Idempotency) — نفس القيمة في كل محاولة إرسال،
+        // فالـ Power Automate ما ينشئش Header مكرراً عند إعادة المحاولة.
+        requestId: inv.requestId || buildRequestId(invoiceId),
+        // الرصيد اتأكد فعلاً قبل الخصم (الحلقة اللي فوق: المتاح بالفرع + المخزن).
+        stockCheckStatus: 'ok',
+        stockCheckAt: nowIso,
+        // ملاحظة: ما نكتبش `reservationStatus: 'reserved'` — الحجز الحقيقي
+        // حجز Dynamics، ولحد ما يتم فعلاً ما ينفعش ندّعي إنه حصل.
         // Final approval = financial execution completed → archive the order (hidden from active lists).
         isArchived: true,
         archivedAt: new Date().toISOString(),
@@ -7166,9 +7564,23 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         badgeType: 'success',
       });
 
+      // ════════════════════════════════════════════════════════════════
+      // **لا رفع تلقائي إلى Dynamics.**
+      // الاعتماد النهائي للإدارة (المرحلة 2) **بعد** مراجعة الفاتورة من
+      // المشرف + مدير الفرع (المرحلة 1) لا يرفع الأمر لوحده.
+      // الرفع لـ Microsoft Dynamics 365 عبر Power Automate يحصل **بضغط زر
+      // واحد فقط** من الإدارة (`dispatchOrderToMicrosoft` /
+      // «إرسال الطلبية للنظام»)، محميًا ببوابة `canDispatchToDynamics`
+      // (لا رفع قبل اعتماد نهائي مسجّل + فحص مخزون + Idempotency + تأكيد
+      // من داخل Dynamics). لا نستدعي `sendOrderToMicrosoft365` هنا.
+      // ════════════════════════════════════════════════════════════════
+
       return {
         success: true,
-        message: `تم الاعتماد النهائي للطلبية #${inv.invoiceNumber} من الإدارة وخصم المخزون الفعلي (${inv.totalCartons} كرتونة) من الفرع بنجاح!`,
+        message:
+          `تم الاعتماد النهائي للطلبية #${inv.invoiceNumber} من الإدارة وخصم المخزون الفعلي (${inv.totalCartons} كرتونة) من الفرع بنجاح! ` +
+          `لم يُرفع الأمر إلى Dynamics بعد — اضغط «إرسال الطلبية للنظام» للرفع بزر واحد.` +
+          (getMicrosoftWebhookUrl() ? '' : ' (رابط Dynamics غير مهيأ على هذا الجهاز — أضفه من إعدادات الشركة)'),
       };
     }
 
@@ -7249,10 +7661,16 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     if (!currentUser) return { success: false, message: 'يجب تسجيل الدخول أولاً.' };
     const inv = invoices.find((i) => i.id === invoiceId);
     if (!inv) return { success: false, message: 'الطلبية غير موجودة' };
-    const isPending = inv.status === 'قيد مراجعة المشرف' || inv.status === 'معلقة بانتظار اعتماد الفرع' || inv.status === 'قيد المراجعة' || inv.status === 'مسودة';
+    const isSupervisorPending =
+      inv.status === 'قيد مراجعة المشرف' || inv.status === 'معلقة بانتظار اعتماد الفرع' || inv.status === 'قيد المراجعة' || inv.status === 'مسودة';
+    // المرحلة الثانية: الرفض متاح فيها للإدارة فقط (نفس صلاحية الاعتماد النهائي).
+    const isManagementPending = inv.status === 'في انتظار اعتماد الإدارة';
+    const isPending = isSupervisorPending || isManagementPending;
     const isOwnerRep = currentUser.role === 'sales_rep' &&
       (inv.repId === currentUser.id || (!inv.repId && normalizeArabicText(inv.repName) === normalizeArabicText(currentUser.name)));
-    if (currentUser.role === 'sales_rep' && (!isOwnerRep || !isPending)) {
+    // المندوب يلغي طلبه **وهو لسه في مرحلة المشرف** — بعد ما يتحوّل للإدارة
+    // بيصبح قرار الإدارة، مش قرار المندوب.
+    if (currentUser.role === 'sales_rep' && (!isOwnerRep || !isSupervisorPending)) {
       return { success: false, message: 'يمكن للمندوب إلغاء طلبه المعلّق فقط.' };
     }
     if (!['sales_rep', 'supervisor', 'branch_manager', 'admin', 'developer'].includes(currentUser.role)) {
@@ -7269,11 +7687,23 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     if (!isPending) {
       return { success: false, message: 'لا يمكن رفض طلبية بعد اعتمادها؛ استخدم مسار المرتجع أو الإلغاء المناسب.' };
     }
+    // بوابة الرفض الموحّدة: المرحلة 1 للمشرف/مدير الفرع، المرحلة 2 للإدارة.
+    if (currentUser.role !== 'sales_rep') {
+      const rejectGate = canRejectOrder(lifecycleOfInvoice(inv), currentUser.role);
+      if (!rejectGate.allowed) return { success: false, message: rejectGate.reason };
+    }
 
     // Restore reserved stock back to available stock (in Cartons)
+    // مطابقة بالهوية مش بالـid: id القديم ممكن ما يتغيّر بعد رفع شيت →
+    // كان بيتم تخطي فك الحجز عند الرفض بصمت (الرصيد بيفضل محجوز).
+    const rejectItemsByCurrentId = new Map<string, (typeof inv.items)[number]>();
+    for (const it of inv.items) {
+      const current = findInvoiceProduct(it);
+      if (current) rejectItemsByCurrentId.set(current.id, it);
+    }
     setProducts((prev) => {
       return prev.map((p) => {
-        const invItem = inv.items.find((it) => it.productId === p.id);
+        const invItem = rejectItemsByCurrentId.get(p.id);
         if (!invItem) return p;
         const updatedBranchStocks = p.branchStocks ? { ...p.branchStocks } : undefined;
         if (invItem.fulfilledFrom === 'main_warehouse') {
@@ -7308,10 +7738,10 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
     // Log transaction
     inv.items.forEach((item) => {
-      const prod = products.find((p) => p.id === item.productId);
+      const prod = findInvoiceProduct(item);
       const reservedBefore = prod ? prod.branchStockReserved : 0;
       recordInventoryTransaction({
-        productId: item.productId,
+        productId: prod?.id || item.productId,
         productCode: item.productCode,
         productName: item.productName,
         type: 'إلغاء حجز وإرجاع',
@@ -7330,12 +7760,33 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     setInvoices((prev) =>
       prev.map((i) => {
         if (i.id !== invoiceId) return i;
+        const rejectAt = new Date().toISOString();
+        const fromState = lifecycleOfInvoice(i);
+        const rejectEvent: ApprovalEvent = {
+          stage: requiredApprovalStage(fromState) === 'management' ? 'management' : 'supervisor',
+          decision: 'rejected',
+          byId: currentUser?.id || 'supervisor',
+          byName: currentUser?.name || 'المشرف',
+          role: currentUser?.role || 'supervisor',
+          at: rejectAt,
+          note: reason,
+          fromState,
+          toState: 'Rejected',
+        };
         const updated: Invoice = {
           ...i,
           status: 'مرفوضة / ملغاة' as OrderStatus,
+          // سجل الاعتماد: القرار الأخير بيلغّي أي موافقة سابقة (hasManagementApproval
+          // بيرجّع آخر قرار فقط، والرفض بيعتبره إلغاءً للموافقة).
+          lifecycleState: 'Rejected',
+          lifecycleUpdatedAt: rejectAt,
+          approvalTrail: appendApprovalEvent(i.approvalTrail, rejectEvent),
           cancellationReason: reason,
           cancelledBy: currentUser?.name || 'مشرف المبيعات',
           cancelledAt: `${new Date().toISOString().slice(0, 10)} ${new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: true })}`,
+          // الحجز اتحرّر بالرفض — نثبّته صراحةً عشان لا يُصدر فاتورة بعده.
+          reservationStatus: i.reservationStatus === 'reserved' ? 'released' : i.reservationStatus,
+          reservationAt: i.reservationStatus === 'reserved' ? rejectAt : i.reservationAt,
           restoredStockDetails: `تم استرجاع ${inv.totalCartons} كرتونة إلى مخزن الفرع`,
           notes: `${i.notes ? i.notes + ' | ' : ''}سبب الرفض: ${reason}`,
         };
@@ -7390,7 +7841,9 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     // Load items into cart. Pending orders reserve the generic available balance
     // at creation time, so reopening must not add stock a second time.
     const loadedCartItems: CartItem[] = invoice.items.map((item) => {
-      const prod: Product = products.find((p) => p.id === item.productId) || {
+      // مطابقة بالهوية مش بالـid: بعد رفع شيت جديد id القديم ممكن ما يبقاش موجود،
+      // وكان بيتم بناء صنف وهمي بالرصيد 100 بدل الصنف الحقيقي من الكتالوج.
+      const prod: Product = findInvoiceProduct(item) || {
         id: item.productId,
         code: item.productCode,
         name: item.productName,
@@ -7427,6 +7880,10 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       };
     });
 
+    // احفظ السلة الحالية قبل استبدالها بأصناف الفاتورة — لو المستخدم قفل
+    // من غير حفظ نرجعها (cancelOrderEditing) بدل ما تفضل في السلة.
+    cartBeforeEditRef.current = cartRef.current;
+    setEditingInvoiceId(invoice.id);
     setCart(loadedCartItems);
 
     // 3. Match customer using intelligent matcher
@@ -7455,6 +7912,8 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     } : null);
 
     // 4. Remove previous pending invoice
+    // بنحفظها الأول عشان نرجّعها لو المستخدم قفل من غير حفظ (cancelOrderEditing).
+    invoiceBeforeEditRef.current = invoice;
     setInvoices((prev) => prev.filter((i) => i.id !== invoice.id));
 
     recordAuditLog({
@@ -7517,9 +7976,16 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     if (isNowReturnedOrCancelled) {
       if (wasDeductedOrApproved) {
         // Restore physical actual AND reserved stock in Cartons
+        // مطابقة بالهوية مش بالـid: id القديم ممكن ما يتغيّر بعد رفع شيت →
+        // كان بيتم تخطي إرجاع الرصيد بصمت (المخزون بيفضل ناقص).
+        const itemsByCurrentId = new Map<string, (typeof inv.items)[number]>();
+        for (const it of inv.items) {
+          const current = findInvoiceProduct(it);
+          if (current) itemsByCurrentId.set(current.id, it);
+        }
         setProducts((prev) =>
           prev.map((p) => {
-            const item = inv.items.find((it) => it.productId === p.id);
+            const item = itemsByCurrentId.get(p.id);
             if (!item) return p;
             const qty = item.cartonCount;
             if (item.fulfilledFrom === 'main_warehouse') {
@@ -7550,10 +8016,10 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
         // Record inventory audit logs for each returned item
         inv.items.forEach((item) => {
-          const prod = products.find((p) => p.id === item.productId);
+          const prod = findInvoiceProduct(item);
           const currentActual = prod ? prod.branchStockActual : 0;
           recordInventoryTransaction({
-            productId: item.productId,
+            productId: prod?.id || item.productId,
             productCode: item.productCode,
             productName: item.productName,
             type: 'مرتجع مبيعات وإرجاع للمخزن',
@@ -7573,9 +8039,16 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         });
       } else if (wasPending) {
         // Only reserved stock was held -> release reserved stock
+        // مطابقة بالهوية مش بالـid: id القديم ممكن ما يتغيّر بعد رفع شيت →
+        // كان بيتم تخطي فك الحجز بصمت (الرصيد بيفضل محجوز للأبد).
+        const pendingItemsByCurrentId = new Map<string, (typeof inv.items)[number]>();
+        for (const it of inv.items) {
+          const current = findInvoiceProduct(it);
+          if (current) pendingItemsByCurrentId.set(current.id, it);
+        }
         setProducts((prev) =>
           prev.map((p) => {
-            const item = inv.items.find((it) => it.productId === p.id);
+            const item = pendingItemsByCurrentId.get(p.id);
             if (!item) return p;
             const qty = item.cartonCount;
             return {
@@ -7586,10 +8059,10 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         );
 
         inv.items.forEach((item) => {
-          const prod = products.find((p) => p.id === item.productId);
+          const prod = findInvoiceProduct(item);
           const resBefore = prod ? prod.branchStockReserved : 0;
           recordInventoryTransaction({
-            productId: item.productId,
+            productId: prod?.id || item.productId,
             productCode: item.productCode,
             productName: item.productName,
             type: 'إلغاء حجز وإرجاع',
@@ -7813,13 +8286,41 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       return { success: false, message: 'يرجى تحديد صنف واحد على الأقل مع تحديد الكمية المرتجعة' };
     }
 
+    // تحقق نهائي: المرتجع (القديم + الجديد) ما يعديش المباع لكل صنف — بالقطع.
+    for (const ret of returnedItems) {
+      const sold = (inv.items || []).find((it) => it.productId === ret.productId);
+      if (!sold) {
+        return { success: false, message: `الصنف «${ret.productName}» مش موجود في الفاتورة.` };
+      }
+      const pack = sold.cartonQuantity || ret.cartonQuantity || 1;
+      const soldPieces = (sold.cartonCount || 0) * pack + (sold.pieceCount || 0);
+      const prevPieces = (inv.returnRecords || []).reduce(
+        (sum, rec) =>
+          sum +
+          rec.returnedItems
+            .filter((it) => it.productId === ret.productId)
+            .reduce((s2, it) => s2 + (it.cartonCount || 0) * pack + (it.pieceCount || 0), 0),
+        0
+      );
+      const nowPieces = (ret.cartonCount || 0) * pack + (ret.pieceCount || 0);
+      if (prevPieces + nowPieces > soldPieces) {
+        return {
+          success: false,
+          message: `مرتجع «${ret.productName}» أكبر من الكمية المباعة (المتبقي ${Math.max(0, soldPieces - prevPieces)} قطعة).`,
+        };
+      }
+    }
+
     const totalRefundAmount = returnedItems.reduce((sum, item) => sum + (item.refundAmount || 0), 0);
     const totalReturnedCartons = returnedItems.reduce((sum, item) => sum + (item.cartonCount || 0), 0);
     const totalReturnedPieces = returnedItems.reduce((sum, item) => sum + (item.totalPieces || (item.pieceCount || 0)), 0);
 
     const dateStr = new Date().toISOString().slice(0, 10);
     const timeStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: true });
-    const returnVoucherNumber = `RET-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+    // رقم الإذن: رقم الطلبية + مسلسل المرتجع عليها — فريد طالما رقم الطلبية فريد
+    // (كان 4 أرقام عشوائية: 9000 احتمال بس، فالتكرار وارد بعد كام مية إذن).
+    const returnVoucherNumber = `RET-${inv.invoiceNumber}-${(inv.returnRecords?.length || 0) + 1}`;
+    const sentToDynamics = Boolean(inv.dynamicsOrderNo);
 
     const newReturnRecord: ReturnRecord = {
       id: `ret_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
@@ -7840,13 +8341,21 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       handledBy: currentUser?.name || 'مسؤول النظام',
       restockedToInventory: restockToInventory,
       notes: `إذن مرتجع مبيعات #${returnVoucherNumber} للفاتورة #${inv.invoiceNumber}`,
+      dynamicsReturnStatus: sentToDynamics ? 'pending' : 'not_required',
     };
 
     // 1. Restock to inventory if requested and condition is good
     if (restockToInventory) {
+      // مطابقة بالهوية مش بالـid: id القديم ممكن ما يتغيّر بعد رفع شيت →
+      // المرتجع كان بيتخطى والرصيد ما بيرجعش للمخزن.
+      const returnedByCurrentId = new Map<string, ReturnedItem>();
+      for (const it of returnedItems) {
+        const current = findInvoiceProduct(it);
+        if (current) returnedByCurrentId.set(current.id, it);
+      }
       setProducts((prev) =>
         prev.map((p) => {
-          const retItem = returnedItems.find((it) => it.productId === p.id);
+          const retItem = returnedByCurrentId.get(p.id);
           if (!retItem || retItem.condition === 'damaged' || retItem.condition === 'expired') {
             return p;
           }
@@ -7862,10 +8371,10 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       // Record inventory transactions for each returned item
       returnedItems.forEach((retItem) => {
         if (retItem.condition !== 'damaged' && retItem.condition !== 'expired' && retItem.cartonCount > 0) {
-          const prod = products.find((p) => p.id === retItem.productId);
+          const prod = findInvoiceProduct(retItem);
           const currentStock = prod ? prod.branchStockActual : 0;
           recordInventoryTransaction({
-            productId: retItem.productId,
+            productId: prod?.id || retItem.productId,
             productCode: retItem.productCode,
             productName: retItem.productName,
             type: 'مرتجع مبيعات وإرجاع للمخزن',
@@ -7886,8 +8395,15 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     // 2. Adjust Customer Debt / Balance if applicable
     if (totalRefundAmount > 0 && inv.customerName) {
       let updatedCustomerRecord: Customer | null = null;
+      // المطابقة بكود العميل. بالاسم بس لو الفاتورة مالهاش كود **و** الاسم ده
+      // لعميل واحد بس — قبل كده عميلين بنفس الاسم كان الاتنين بيتخصم من رصيدهم.
+      const sameNameCount = inv.customerCode
+        ? 0
+        : customersRef.current.filter((c) => c.name === inv.customerName).length;
       const nextCusts = customersRef.current.map((c) => {
-        const match = (inv.customerCode && c.code === inv.customerCode) || c.name === inv.customerName;
+        const match = inv.customerCode
+          ? c.code === inv.customerCode
+          : sameNameCount === 1 && c.name === inv.customerName;
         if (!match) return c;
         const currentBal = c.currentBalance ?? c.balance ?? 0;
         const updatedBal = Math.max(0, currentBal - totalRefundAmount);
@@ -7960,10 +8476,69 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
     return {
       success: true,
-      message: `تم تسجيل إذن المرتجع #${returnVoucherNumber} بنجاح (${isFullReturn ? 'مرتجع كلي' : 'مرتجع جزئي'}) بقيمة ${totalRefundAmount.toLocaleString()} ج.م وتحديث المخزون وحساب العميل!`,
+      message:
+        `تم تسجيل إذن المرتجع #${returnVoucherNumber} بنجاح (${isFullReturn ? 'مرتجع كلي' : 'مرتجع جزئي'}) بقيمة ${totalRefundAmount.toLocaleString()} ج.م وتحديث المخزون وحساب العميل!` +
+        (sentToDynamics
+          ? ` ⚠️ الطلبية دي ليها أمر بيع في Dynamics (${inv.dynamicsOrderNo}) — لازم المرتجع يتسجّل هناك يدوياً، وبعدها علّم عليه "اتسجّل في Dynamics".`
+          : ''),
       returnRecord: newReturnRecord,
     };
   };
+
+  const markReturnDoneInDynamics = (
+    invoiceId: string,
+    returnId: string,
+    dynamicsRef: string
+  ): { success: boolean; message: string } => {
+    if (!currentUser || !['admin', 'developer', 'branch_manager'].includes(currentUser.role)) {
+      return { success: false, message: 'تسجيل مرتجع Dynamics للإدارة ومدير الفرع بس.' };
+    }
+    const ref = String(dynamicsRef || '').trim();
+    if (!ref) return { success: false, message: 'اكتب رقم المرتجع/المرجع في Dynamics.' };
+    const inv = invoicesRef.current.find((i) => i.id === invoiceId);
+    if (!inv) return { success: false, message: 'الفاتورة غير موجودة' };
+    if (!(inv.returnRecords || []).some((r) => r.id === returnId)) {
+      return { success: false, message: 'إذن المرتجع غير موجود' };
+    }
+    const nowIso = new Date().toISOString();
+    const nextInvoices = invoicesRef.current.map((i) => {
+      if (i.id !== invoiceId) return i;
+      const updated: Invoice = {
+        ...i,
+        returnRecords: (i.returnRecords || []).map((r) =>
+          r.id === returnId
+            ? {
+                ...r,
+                dynamicsReturnStatus: 'done' as const,
+                dynamicsReturnRef: ref,
+                dynamicsReturnDoneBy: currentUser.name,
+                dynamicsReturnDoneAt: nowIso,
+              }
+            : r
+        ),
+      };
+      saveInvoiceWithQueue(updated).catch((e) => console.warn('Supabase return D365 mark failed:', e));
+      return updated;
+    });
+    invoicesRef.current = nextInvoices;
+    setInvoices(nextInvoices);
+    idbSet(getInvoicesCacheKey(), nextInvoices).catch(() => {});
+    recordAuditLog({
+      userId: currentUser.id,
+      userName: currentUser.name,
+      userRole: currentUser.role,
+      branchName: inv.branchName,
+      action: 'return_invoice',
+      actionTitle: `تسجيل مرتجع الفاتورة #${inv.invoiceNumber} في Dynamics`,
+      details: `مرجع Dynamics: ${ref}`,
+      invoiceId: inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      badgeType: 'success',
+    });
+    return { success: true, message: `تم تسجيل المرتجع كمُنفَّذ في Dynamics (مرجع ${ref}).` };
+  };
+
+
 
   /**
    * إذن مرتجع مستقل (من غير فاتورة).
@@ -8118,10 +8693,139 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     return true;
   };
 
+  /**
+   * أصناف الطلبية غالبًا مش محمّلة داخل الـinvoice (مخزّنة في عمود orders.items JSON).
+   * بنحمّلها من القاعدة ونملا الـitems قبل أي رفع، عشان الـflow يعمل Sales order lines.
+   */
+  const resolveInvoiceForDispatch = async (inv: Invoice): Promise<Invoice> => {
+    let items = Array.isArray((inv as any).items) ? (inv as any).items : [];
+    if (items.length === 0) {
+      try {
+        const row = await fetchInvoiceRowById(inv.id);
+        let raw = row?.items;
+        if (typeof raw === 'string') {
+          try { raw = JSON.parse(raw); } catch { raw = []; }
+        }
+        if (Array.isArray(raw)) items = raw;
+      } catch {
+        // نكمّل بالمتاح محلياً
+      }
+    }
+    return { ...inv, items } as Invoice;
+  };
+
+  /**
+   * حفظ نتيجة الإرسال إلى Dynamics على الطلبية نفسها (ذاكرة + Supabase):
+   *   • نجاح **مؤكَّد** (هيدر + سطور جوه Dynamics) → `sent` + رقم أمر البيع
+   *     + الإجمالي المقروء من المصدر النهائي.
+   *   • إرسال بدون تأكيد → `unverified` (ممنوع نعرضه كأنه «تم الإرسال»).
+   *   • فشل → `failed` + كود الخطأ + تفاصيل مقنّاة (من غير أي سر من Power Automate).
+   * كمان بيكتب `request_id` الثابت لمنع تكرار Header عند إعادة المحاولة.
+   */
+  const persistDispatchOutcome = (base: Invoice, res: MicrosoftSyncResponse): Invoice | null => {
+    try {
+      const withRequestId: Invoice = {
+        ...base,
+        requestId: base.requestId || buildRequestId(base.id || base.invoiceNumber || ''),
+      };
+      const patch = applyDispatchOutcome(withRequestId, res, {
+        sentBy: currentUser?.name || undefined,
+        currentLifecycle: lifecycleOfInvoice(withRequestId),
+      });
+      const merged: Invoice = { ...withRequestId, ...patch };
+      setInvoices((prev) => prev.map((i) => (i.id === base.id ? { ...i, ...patch } : i)));
+      saveInvoiceWithQueue(merged).catch((e) => console.warn('Supabase dispatch state save failed:', e));
+      return merged;
+    } catch (e) {
+      console.warn('[Dynamics] could not persist dispatch outcome:', e);
+      return null;
+    }
+  };
+
   const dispatchOrderToMicrosoft = async (invoiceId: string): Promise<{ success: boolean; message: string }> => {
+    // 🔒 **الرفع إلى Microsoft Dynamics 365 للإدارة/المطورين فقط.**
+    // ليس للمندوب ولا المشرف ولا مدير الفرع — مهما وصلت لديه الطلبية.
+    // المشرف/مدير الفرع **يراجعون ويعتمدون المرحلة 1**، والإدارة **تعتمد
+    // المرحلة النهائية**، لكن **الرفع للنظام بزر واحد للإدارة/المطورين**.
+    const dispatchRole = currentUser?.role || '';
+    if (dispatchRole !== 'admin' && dispatchRole !== 'developer') {
+      return {
+        success: false,
+        message: 'الرفع إلى Dynamics 365 للإدارة (admin) أو المطورين (developer) فقط — ليس للمندوب ولا المشرف ولا مدير الفرع.',
+      };
+    }
     const inv = invoices.find((i) => i.id === invoiceId);
     if (!inv) return { success: false, message: 'الطلبية غير موجودة' };
-    const res = await sendOrderToMicrosoft365(inv, currentUser?.name, branches, companyInfo.email, { force: true });
+
+    // ⛔ المرحلة 2: مفيش إرسال من المتصفح. الزرار بيحط الطلبية في طابور
+    // السيرفر (`d365-push`) اللي بيقرأ الباركود ويبعت للـflow ويتحقق من الرد.
+    const outcome = await enqueueInvoiceDispatch(inv.id);
+
+    if (outcome.state === 'sending') {
+      recordAuditLog({
+        userId: currentUser?.id || 'developer',
+        userName: currentUser?.name || 'المطور',
+        userRole: currentUser?.role || 'developer',
+        branchName: inv.branchName,
+        action: 'dynamics_auto_sync',
+        actionTitle: `الطلبية #${inv.invoiceNumber} في طابور الإرسال إلى Dynamics`,
+        details: outcome.message,
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        badgeType: 'warning',
+      });
+      return { success: true, message: outcome.message };
+    }
+
+    const res: MicrosoftSyncResponse =
+      outcome.state === 'sent'
+        ? {
+            success: true,
+            verified: true,
+            message: outcome.message,
+            receipt: {
+              salesOrderNumber: outcome.salesOrder || '',
+              totalAmount: outcome.orderTotal,
+              lines: outcome.lines.map((line) => ({
+                itemNumber: line.itemNumber,
+                quantity: line.quantity ?? '',
+                salesUnit: '',
+                salesPrice: '',
+                lineAmount: '',
+                description: line.description,
+              })),
+              receivedAt: new Date().toISOString(),
+              verified: true,
+            },
+          }
+        : {
+            success: false,
+            needsReview: outcome.state === 'needs_review',
+            message: outcome.message,
+            error: outcome.errors.join(' | ') || outcome.message,
+            timestamp: new Date().toLocaleTimeString('ar-EG'),
+          };
+
+    const invWithItems = await resolveInvoiceForDispatch(inv);
+    const persisted = persistDispatchOutcome(invWithItems, res);
+    recordAuditLog({
+      userId: currentUser?.id || 'developer',
+      userName: currentUser?.name || 'المطور',
+      userRole: currentUser?.role || 'developer',
+      branchName: inv.branchName,
+      action: 'dynamics_auto_sync',
+      actionTitle: res.success
+        ? `إرسال يدوي للطلبية #${inv.invoiceNumber} إلى Microsoft Dynamics`
+        : `فشل إرسال الطلبية #${inv.invoiceNumber} إلى Dynamics`,
+      details: res.success
+        ? `${res.verified ? 'مؤكَّد من داخل Dynamics' : 'أُرسل — غير مؤكَّد'}${
+            res.receipt?.salesOrderNumber ? ` • رقم أمر البيع: ${res.receipt.salesOrderNumber}` : ''
+          } • ${formatDynamicsReceipt(res.receipt) || res.message}`
+        : `فشل${persisted?.dynamicsErrorCode ? ` (${persisted.dynamicsErrorCode})` : ''}: ${res.error || res.message}`,
+      invoiceId: inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      badgeType: res.success ? 'success' : 'danger',
+    });
     return { success: res.success, message: res.message };
   };
 
@@ -8234,8 +8938,9 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       setCart([]);
       setAccountingLogs([]);
     } else {
-      // Clear temporary items & memory caches
-      setCart([]);
+      // Clear temporary items & memory caches — التفريغ فوري للتخزين كمان
+      // (clearCart بيكتب [] مباشرة مش بعد debounce).
+      clearCart();
       try {
         localStorage.removeItem(STORAGE_KEYS.ACCOUNTING_LOGS);
       } catch (e) {
@@ -9312,6 +10017,53 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     }
   };
 
+  // ===== سحب العروض والتعميمات من السيرفر =====
+  // العروض بتتحفظ في صف واحد على السيرفر، لكن مكانش فيه أي جهاز بيسحبها:
+  // الجهاز اللي رفع الشيت بس هو اللي كان شايفها، والمناديب كانوا بيشوفوا «0 عرض».
+  // دلوقتي: بنسأل عن «ختم» التحديث (طلب صغير جداً) ولو اتغير بنسحب العروض.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const STAMP_KEY = 'tantawy_promotions_stamp_v1';
+    let cancelled = false;
+    const pull = async (force = false) => {
+      if (!navigator.onLine) return;
+      try {
+        const stamp = await fetchPromotionsStamp();
+        if (cancelled || !stamp || !stamp.updatedAt) return;
+        let localStamp: string | null = null;
+        try { localStamp = localStorage.getItem(STAMP_KEY); } catch { /* ignore */ }
+        const hasLocal = promotionsRef.current.length > 0;
+        if (!force && hasLocal && localStamp === stamp.updatedAt) return;
+        const res = await fetchPromotionsFromSupabase();
+        if (cancelled || !res.success) return;
+        const next = res.promotions || [];
+        promotionsRef.current = next;
+        setPromotions(next);
+        savePromotions(next);
+        if (Array.isArray(res.announcements)) {
+          announcementsRef.current = res.announcements;
+          setAnnouncements(res.announcements);
+          safeLocalStorageSet(ANNOUNCEMENTS_STORAGE_KEY, JSON.stringify(res.announcements));
+        }
+        safeLocalStorageSet(STAMP_KEY, res.updatedAt || stamp.updatedAt);
+      } catch {
+        /* هنحاول تاني في المرة الجاية */
+      }
+    };
+    void pull();
+    const onVisible = () => { if (document.visibilityState === 'visible') void pull(); };
+    const onOnline = () => void pull();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+    const timer = window.setInterval(() => void pull(), 15 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+      window.clearInterval(timer);
+    };
+  }, [isAuthenticated]);
+
   const saveAndSyncAnnouncements = async (
     nextAnnouncements: PromoAnnouncement[]
   ): Promise<{ success: boolean }> => {
@@ -9574,6 +10326,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       branches,
       products,
       customers,
+      customersBootLoading,
       visits,
       invoices,
       cloudinaryConfig,
@@ -9638,12 +10391,15 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       forwardOrderToManager,
       rejectOrder,
       editPendingOrder,
+      editingInvoiceId,
+      cancelOrderEditing,
       cancelPendingOrderByRep,
       updateOrderStatus,
       requestOctoberSupplyForInvoice,
       dispatchOctoberSupplyForInvoice,
       bulkDispatchOctoberSupply,
       processOrderReturn,
+      markReturnDoneInDynamics,
       createStandaloneReturn,
       deleteInvoice,
       syncToAccounting,
@@ -9792,6 +10548,9 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       announcements,
       authTerminationNotice,
       serverAuthProbe,
+      // حالة وضع التعديل: المودال لازم يشوفها فورية (cancelOrderEditing نفسها
+      // ثابتة — refs و setters — فمش محتاجة تدخل الـdeps).
+      editingInvoiceId,
     ]
   );
 

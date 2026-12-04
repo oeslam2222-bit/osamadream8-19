@@ -34,6 +34,8 @@ export interface AppContextType {
   branches: Branch[];
   products: Product[];
   customers: Customer[];
+  /** true أثناء تنزيل العملاء أول مرة (جهاز جديد/كاش ممسوح) — لعرض مؤشر تحميل بدل صفر مضلل. */
+  customersBootLoading: boolean;
   visits: CustomerVisit[];
   invoices: Invoice[];
   cloudinaryConfig: CloudinaryConfig;
@@ -162,6 +164,10 @@ export interface AppContextType {
   forwardOrderToManager: (invoiceId: string, notes?: string) => { success: boolean; message: string };
   rejectOrder: (invoiceId: string, reason: string) => { success: boolean; message: string };
   editPendingOrder: (invoice: Invoice) => { success: boolean; message: string; customer?: Customer | null };
+  /** id الفاتورة المفتوحة للتعديل دلوقتي (null = مش في وضع تعديل). */
+  editingInvoiceId: string | null;
+  /** إلغاء وضع التعديل: يرجّع السلة اللي كانت قبل تحميل أصناف الفاتورة. */
+  cancelOrderEditing: () => void;
   cancelPendingOrderByRep: (invoiceId: string, reason?: string) => { success: boolean; message: string };
   updateOrderStatus: (invoiceId: string, status: OrderStatus, reason?: string) => { success: boolean; message: string };
   requestOctoberSupplyForInvoice: (invoiceId: string) => { success: boolean; message: string };
@@ -173,6 +179,12 @@ export interface AppContextType {
     reason: string,
     restockToInventory?: boolean
   ) => { success: boolean; message: string; returnRecord?: ReturnRecord };
+  /** تسجيل إن مرتجع طلبية مرفوعة على Dynamics اتعمل هناك يدوياً (برقم المرجع). */
+  markReturnDoneInDynamics: (
+    invoiceId: string,
+    returnId: string,
+    dynamicsRef: string
+  ) => { success: boolean; message: string };
   // إذن مرتجع مستقل (بدون فاتورة) — الأصناف تُكتب يدوياً والربط بالفاتورة لاحقاً
   createStandaloneReturn: (payload: {
     customerName: string;

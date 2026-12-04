@@ -4,7 +4,7 @@ import { deduplicateAndMergeCustomers } from '../services/customerDeduplicationS
 import { calculateCustomerFinancials, isSummaryOrTotalRow } from '../services/customerFinancialService';
 import { resolveCustomerDuesValue } from '../services/customerDues';
 import { productIdentityKey, deduplicateProductArray, normalizeProductCodeKey, normalizeVariantCodeKey, productDedupeKey, makeStableProductId } from '../services/productIdentity';
-import { resolveProductPricing, stripPlaceholderText } from '../services/productPricing';
+import { normalizeSaleUnit, resolveProductPricing, saleUnitLabel, stripPlaceholderText } from '../services/productPricing';
 import { applyCustomerSectorHeuristic } from '../services/sectorResolver';
 
 export const STORAGE_KEYS = {
@@ -223,6 +223,33 @@ export const sanitizeStoredImageUrl = (value?: string): string | undefined => {
   return undefined;
 };
 
+/**
+ * وصف الكمية الذكي في السلة/الفاتورة باسم وحدة البيع الفعلية للصنف
+ * (طقم / كرتونة / قطعة) بدل النص الثابت "كرتونة".
+ *
+ *   describeCartQty(2, 3, 'طقم')   → "2 طقم و 3 قطعة"
+ *   describeCartQty(2, 0, 'كرتونة')→ "2 كرتونة"
+ *   describeCartQty(0, 5, 'طقم')   → "5 قطعة"
+ *   describeCartQty(1, 0, null)    → "1 كرتونة"   (الافتراضي كرتونة)
+ */
+export const describeCartQty = (
+  bundles: number,
+  pieces: number,
+  saleUnit?: string | null
+): string => {
+  const norm = normalizeSaleUnit(saleUnit) ?? 'carton';
+  // الوحدة "قطعة": الحزمة المغلّفة **كرتونة** (شدة) فيها `cartonQuantity` قطع،
+  // ومش قطعة واحدة — تسميتها باسم الوحدة كانت بتولّد نص غلط زي
+  // "1 قطعة و 8 قطعة" لصنف هو كرتونة (12 ق) + 8 قطع. نفس منطق عدّاد السلة
+  // ("الكرتونة المغلّفة بتتحسب قطع").
+  const unit = norm === 'piece' ? 'كرتونة' : saleUnitLabel(norm);
+  const b = Math.max(0, bundles || 0);
+  const p = Math.max(0, pieces || 0);
+  if (b > 0 && p > 0) return `${b} ${unit} و ${p} قطعة`;
+  if (b > 0) return `${b} ${unit}`;
+  return `${p} قطعة`;
+};
+
 export const sanitizeProducts = (list: Product[]): Product[] => {
   if (!Array.isArray(list)) return [];
 
@@ -298,6 +325,8 @@ export const sanitizeProducts = (list: Product[]): Product[] => {
       factor: pricing.factor,
       cartonPrice,
       piecePrice,
+      // وحدة البيع: أي قيمة فاضية أو غريبة → "كرتونة" تلقائيًا (طلب المستخدم).
+      saleUnit: saleUnitLabel(normalizeSaleUnit(p.saleUnit) ?? 'carton'),
       promoPrice: cleanPromo,
       offerPrice: cleanPromo,
     };
@@ -375,7 +404,7 @@ export const deduplicateTargetRecords = (records: TargetRecord[]): TargetRecord[
  * التعريف: الصنف = الكود. راجع الملف ده للسبب (قاعدة البيانات عليها
  * `UNIQUE(lower(trim(code)))` على جدول products، فالكود هو الهوية).
  */
-export { productIdentityKey, productDedupeKey, makeStableProductId, normalizeProductCodeKey, normalizeVariantCodeKey, deduplicateProductArray } from '../services/productIdentity';
+export { productIdentityKey, productDedupeKey, makeStableProductId, normalizeProductCodeKey, normalizeVariantCodeKey, deduplicateProductArray, findProductByIdentity } from '../services/productIdentity';
 
 export const sanitizeCustomers = (list: Customer[]): Customer[] => {
   if (!Array.isArray(list)) return [];
