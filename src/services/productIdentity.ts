@@ -116,6 +116,69 @@ export const makeStableProductId = (p: Product, fallbackIndex = 0): string => {
   return variant ? `prod-${base}__${variant}` : `prod-${base}`;
 };
 
+/**
+ * البحث عن صنف في الكتالوج **بالهوية مش بالـid فقط**.
+ *
+ * السبب: `id` الصنف مبني على الكود + اللون + المقاس (`makeStableProductId`)،
+ * يعني لو الشيت الجديد غيّر صيغة اللون/المقاس (أو صف اتشال) الـid بيتغيّر،
+ * والسلة القديمة بتفضل ماسكة الـid القديم → `createOrder` كان بيرمي
+ * «أحد الأصناف لم يعد موجوداً في النظام» والصنف موجود أصلًا.
+ *
+ * الترتيب: الـid مباشرة → الكود (وهو مفتاح التفرد الحقيقي في القاعدة) →
+ * الكود الموحد → هوية الكود+اللون+المقاس → الاسم.
+ * بيرجع `undefined` لو الصنف فعلاً اتشال من الكتالوج.
+ */
+export const findProductByIdentity = (
+  list: Product[],
+  target?: Product | null
+): Product | undefined => {
+  if (!target) return undefined;
+  const id = String(target.id || '').trim();
+  if (id) {
+    const byId = list.find((p) => p && p.id === id);
+    if (byId) return byId;
+  }
+
+  const code = normalizeProductCodeKey(target.code);
+  if (code) {
+    const byCode = list.find((p) => normalizeProductCodeKey(p.code) === code);
+    if (byCode) return byCode;
+  }
+
+  const unified = normalizeProductCodeKey(target.unifiedCode);
+  if (unified) {
+    const byUnified = list.find((p) => normalizeProductCodeKey(p.unifiedCode) === unified);
+    if (byUnified) return byUnified;
+  }
+
+  const identity = productIdentityKey(target);
+  if (identity) {
+    const byIdentity = list.find((p) => productIdentityKey(p) === identity);
+    if (byIdentity) return byIdentity;
+  }
+
+  const name = normalizeTextKey(target.name);
+  if (name) {
+    const targetCode = normalizeProductCodeKey(target.code);
+    const targetUnified = normalizeProductCodeKey(target.unifiedCode);
+    const color = normalizeTextKey(target.color);
+    const size = normalizeTextKey(target.size);
+    return list.find((p) => {
+      if (normalizeTextKey(p.name) !== name) return false;
+      if (normalizeTextKey(p.color) !== color || normalizeTextKey(p.size) !== size) return false;
+      // ممنوع الدمج لما الطرفين عندهم أكواد **مختلفة**: الكود هو هوية الصنف
+      // الحقيقية (unique index على الكود في القاعدة) والاسم ممكن يتكرر بين
+      // أصناف مستقلة — كان هيدّي صنف غلط بدل "غير موجود".
+      const pCode = normalizeProductCodeKey(p.code);
+      if (targetCode && pCode && targetCode !== pCode) return false;
+      const pUnified = normalizeProductCodeKey(p.unifiedCode);
+      if (targetUnified && pUnified && targetUnified !== pUnified) return false;
+      return true;
+    });
+  }
+  return undefined;
+};
+
 export const productIdentityKey = (p: Product): string => {
   // هوية الصنف = الكود الأساسي + الكود الموحد.
   // الكود الأساسي قد يتكرر 10 مرات بنفس الاسم ولكن بكود موحد / لون / حجم / مخزون مختلف.

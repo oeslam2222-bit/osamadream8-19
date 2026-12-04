@@ -131,29 +131,51 @@ export async function idbClear(): Promise<boolean> {
   }
 }
 
-const pendingIdbTimers = new Map<string, ReturnType<typeof setTimeout>>();
+interface PendingIdbWrite {
+  timer: ReturnType<typeof setTimeout> | undefined;
+  cancel: () => void;
+}
+
+const pendingIdbWrites = new Map<string, PendingIdbWrite>();
 
 /**
  * Debounced IndexedDB write. Batches rapid state changes (keystrokes, filters,
  * re-renders) into a single write after the data settles. Without this, a
  * 5000-row customer table (~5MB) was written to IDB on every keystroke,
  * blocking the main thread and making the app feel sluggish.
+ *
+ * مهم: الإلغاء بيشتغل حتى **بعد ما الـtimer يشوف** (في فترة الـidle callback):
+ * الكتابة القديمة كانت بتكتب فوق الأحدث لو لغيتها بعد ما الـtimer اشتعل.
  */
 export function debouncedIdbSet<T>(key: string, value: T, delay = 1800): () => void {
-  const existing = pendingIdbTimers.get(key);
-  if (existing) {
-    clearTimeout(existing);
-    pendingIdbTimers.delete(key);
-  }
+  pendingIdbWrites.get(key)?.cancel();
 
   let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const entry: PendingIdbWrite = {
+    get timer() {
+      return timer;
+    },
+    set timer(v) {
+      timer = v;
+    },
+    cancel: () => {
+      cancelled = true;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (pendingIdbWrites.get(key) === entry) pendingIdbWrites.delete(key);
+    },
+  };
+
   const runWrite = () => {
-    pendingIdbTimers.delete(key);
     if (cancelled) return;
     const execute = () => {
-      if (!cancelled) {
-        idbSet(key, value).catch(() => {});
-      }
+      if (cancelled) return;
+      if (pendingIdbWrites.get(key) === entry) pendingIdbWrites.delete(key);
+      idbSet(key, value).catch(() => {});
     };
     if (typeof window !== 'undefined' && typeof (window as any).requestIdleCallback === 'function') {
       (window as any).requestIdleCallback(execute, { timeout: 2500 });
@@ -162,17 +184,19 @@ export function debouncedIdbSet<T>(key: string, value: T, delay = 1800): () => v
     }
   };
 
-  const timer = setTimeout(runWrite, delay);
-  pendingIdbTimers.set(key, timer);
+  timer = setTimeout(runWrite, delay);
+  pendingIdbWrites.set(key, entry);
 
-  return () => {
-    cancelled = true;
-    const active = pendingIdbTimers.get(key);
-    if (active === timer) {
-      clearTimeout(timer);
-      pendingIdbTimers.delete(key);
-    }
-  };
+  return () => entry.cancel();
+}
+
+/**
+ * يلغي فورًا أي كتابة معلّقة للمفتاح — سواء الـtimer لسه شغال أو الـidle
+ * callback مستني. بيستخدم في مسح السلة: التفريغ لازم يوصل التخزين فورًا
+ * وإلا الكتابة القديمة (أو غياب الكتابة) كان بيرجّع السلة في الجلسة الجاية.
+ */
+export function cancelPendingIdbWrite(key: string): void {
+  pendingIdbWrites.get(key)?.cancel();
 }
 
 /**

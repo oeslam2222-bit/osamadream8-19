@@ -14,8 +14,60 @@ import { parseNumericValue } from './numericParsing';
  * تعدّي من هنا، وإلا كل مكان هيحسب بقاعدة مختلفة والكتالوج هيقول رقم والفاتورة رقم تاني.
  */
 
-/** وحدة البيع اللي السعر بيتحسب بيها. */
-export type SaleUnit = 'piece' | 'carton';
+/**
+ * وحدة البيع اللي السعر بيتحسب بيها.
+ *   - `piece`  → قطعة
+ *   - `carton` → كرتونة
+ *   - `set`    → طقم (وحدة بيع جديدة: نفس المعادلة سعر القطعة × الشدة)
+ */
+export type SaleUnit = 'piece' | 'carton' | 'set';
+
+/** القيم الثلاثة المسموحة لوحدة البيع بالعربي (هي اللي بتتخزن في القاعدة وتبعت لـDynamics). */
+export type SaleUnitLabel = 'طقم' | 'قطعة' | 'كرتونة';
+
+/**
+ * هل سعر الوحدة بيتضرب في الشدة؟
+ *   • كرتونة → آه: سعر الكرتونة = الشدة × سعر القطعة/الطقم.
+ *   • طقم/قطعة → لأ: السعر هو سعر الوحدة نفسها، والكمية عدد الوحدات.
+ */
+export const isBundledSaleUnit = (unit: SaleUnit | null | undefined): boolean =>
+  unit === 'carton';
+
+/**
+ * معامل الكمية اللي بتتباع بيه الوحدة:
+ *   • طقم   → 1 (عدد الأطقم، **بدون** ضرب في الشدة).
+ *   • قطعة  → الشدة (الكرتونة المغلّفة = الشدة قطع).
+ *   • كرتونة → الشدة (عدد الوحدات داخل الكرتونة).
+ */
+export function sellingFactor(
+  saleUnit: SaleUnit | SaleUnitLabel | null | undefined,
+  factor: unknown,
+): number {
+  if (normalizeSaleUnit(saleUnit) === 'set') return 1;
+  return parseCartonFactor(factor);
+}
+
+/**
+ * بيحوّل أي صيغة جاية من الشيت/الإدخال لقيمة موحّدة، ويرجع `null` لو مش وحدة معروفة.
+ * بيقبل الكتابات الشائعة: "كرتونة"/"كرتون"/"carton"، "قطعة"/"قطعه"/"piece"، "طقم"/"set".
+ */
+export function normalizeSaleUnit(raw: unknown): SaleUnit | null {
+  if (raw === null || raw === undefined) return null;
+  const text = stripPlaceholderText(String(raw)).toLowerCase();
+  if (!text) return null;
+  if (/طقم|set/.test(text)) return 'set';
+  if (/كرتون|carton|box|كارتونه|كارتونة/.test(text)) return 'carton';
+  if (/قطعة|قطعه|قطع|piece|pieces|pcs|pc/.test(text)) return 'piece';
+  return null;
+}
+
+/**
+ * بيقرأ الوحدة من الخلية ويرجّع القيمة الافتراضية `carton` (كرتونة)
+ * لو الخلية فاضية أو فيها قيمة مش معروفة — زي ما المستخدم طلب.
+ */
+export function resolveSaleUnitOrDefault(raw: unknown): SaleUnitLabel {
+  return saleUnitLabel(normalizeSaleUnit(raw) ?? 'carton');
+}
 
 const NON_NEGATIVE = (value: number) => (Number.isFinite(value) && value > 0 ? value : 0);
 
@@ -106,6 +158,11 @@ export interface ProductPricingInput {
   pieceUnitHint?: SaleUnit | null;
   /** الوحدة المكتوبة جوّه خلية سعر الكرتونة، لو موجودة. */
   cartonUnitHint?: SaleUnit | null;
+  /**
+   * وحدة البيع المعتمدة للصنف (طقم / قطعة / كرتونة) من الكتالوج.
+   * لو اتحددت بتغلب اسم الوحدة المُشتق من الشدة — عشان "طقم" ما تبقاش "كرتونة".
+   */
+  saleUnit?: SaleUnit | SaleUnitLabel | null;
 }
 
 export interface ResolvedProductPricing {
@@ -143,7 +200,21 @@ export function resolveProductPricing(input: ProductPricingInput): ResolvedProdu
     cartonPrice = 0;
   }
 
-  // 2. صنف بالقطعة (Factor = 1): مفيش كرتونة، السعر هو سعر القطعة.
+  // 2. وحدة "طقم": السعر هو سعر الطقم نفسه (سعر قطعة الطقم) — **بدون** ضرب
+  //    في الشدة. الشدة تفضل محفوظة كعدد القطع داخل الطقم (للمخزون)، لكن
+  //    البيع والفاتورة بـعدد الأطقم × سعر الطقم.
+  if (normalizeSaleUnit(input.saleUnit) === 'set') {
+    const price = piecePrice > 0 ? piecePrice : cartonPrice;
+    return {
+      factor,
+      piecePrice: roundMoney(price),
+      cartonPrice: roundMoney(price),
+      unit: 'set',
+      isSinglePiece: factor <= 1,
+    };
+  }
+
+  // 3. صنف بالقطعة (Factor = 1): مفيش كرتونة، السعر هو سعر القطعة.
   if (factor <= 1) {
     const price = piecePrice > 0 ? piecePrice : cartonPrice;
     return {
@@ -155,7 +226,7 @@ export function resolveProductPricing(input: ProductPricingInput): ResolvedProdu
     };
   }
 
-  // 3. سعر القطعة هو المصدر: الكرتونة = القطعة × الشدة.
+  // 4. سعر القطعة هو المصدر: الكرتونة = القطعة × الشدة.
   if (piecePrice > 0) {
     return {
       factor,
@@ -166,7 +237,7 @@ export function resolveProductPricing(input: ProductPricingInput): ResolvedProdu
     };
   }
 
-  // 4. سعر الكرتونة بس: القطعة = الكرتونة ÷ الشدة.
+  // 5. سعر الكرتونة بس: القطعة = الكرتونة ÷ الشدة.
   if (cartonPrice > 0) {
     return {
       factor,
@@ -181,7 +252,44 @@ export function resolveProductPricing(input: ProductPricingInput): ResolvedProdu
 }
 
 /** اسم الوحدة اللي بيتكتب جنب السعر في الواجهات. */
-export const saleUnitLabel = (unit: SaleUnit): string => (unit === 'piece' ? 'قطعة' : 'كرتونة');
+export const saleUnitLabel = (unit: SaleUnit): SaleUnitLabel =>
+  unit === 'piece' ? 'قطعة' : unit === 'set' ? 'طقم' : 'كرتونة';
+
+/** سعر الوحدة اللي بتتباع بيها + معامل الكمية — مصدر واحد للسلة والفاتورة والـPDF. */
+export interface SellingUnitResolution {
+  unit: SaleUnit;
+  unitLabel: SaleUnitLabel;
+  /** معامل الكمية: طقم 1 | قطعة/كرتونة = الشدة. */
+  quantityFactor: number;
+  /** سعر الوحدة اللي بتتباع: سعر الطقم/القطعة، أو سعر الكرتونة (= الشدة × السعر). */
+  unitPrice: number;
+}
+
+/**
+ * يحسم سعر ومعامل الوحدة اللي بتتباع بيها:
+ *   طقم   → سعر الطقم (سعر قطعة الطقم)، الكمية = عدد الأطقم (بدون شدة).
+ *   قطعة  → سعر القطعة، الكمية = عدد القطع (الكرتونة المغلّفة = الشدة قطع).
+ *   كرتونة → سعر الكرتونة = الشدة × سعر القطعة/الطقم (أو السعر الفعلي لو مفيش سعر قطعة).
+ */
+export function resolveSellingUnit(input: ProductPricingInput): SellingUnitResolution {
+  const piecePrice = NON_NEGATIVE(parseNumericValue(input.piecePrice));
+  const cartonPrice = NON_NEGATIVE(parseNumericValue(input.cartonPrice));
+  const factor = parseCartonFactor(input.factor);
+  // نفس اشتقاق resolveProductPricing: وحدة غير مذكورة + شدة 1 = قطعة، وإلا كرتونة.
+  const unit = normalizeSaleUnit(input.saleUnit) ?? (factor <= 1 ? 'piece' : 'carton');
+
+  if (unit === 'set') {
+    const price = piecePrice > 0 ? piecePrice : cartonPrice;
+    return { unit, unitLabel: 'طقم', quantityFactor: 1, unitPrice: roundMoney(price) };
+  }
+  if (unit === 'piece') {
+    const price =
+      piecePrice > 0 ? piecePrice : cartonPrice > 0 && factor > 0 ? cartonPrice / factor : 0;
+    return { unit, unitLabel: 'قطعة', quantityFactor: factor, unitPrice: roundMoney(price) };
+  }
+  const price = piecePrice > 0 ? piecePrice * factor : cartonPrice;
+  return { unit, unitLabel: 'كرتونة', quantityFactor: factor, unitPrice: roundMoney(price) };
+}
 
 /**
  * بيختار السعر اللي المفروض يتعرض للعميل:
@@ -193,9 +301,13 @@ export function resolveDisplayPrice(input: ProductPricingInput): ResolvedProduct
   unitLabel: string;
 } {
   const pricing = resolveProductPricing(input);
+  // السعر المعروض بيحكمه سعر الوحدة اللي بتتباع: طقم/قطعة = سعر الوحدة نفسها،
+  // وكرتونة = الشدة × سعر القطعة/الطقم.
+  const selling = resolveSellingUnit(input);
   return {
     ...pricing,
-    displayPrice: pricing.unit === 'piece' ? pricing.piecePrice : pricing.cartonPrice,
-    unitLabel: saleUnitLabel(pricing.unit),
+    unit: selling.unit,
+    displayPrice: selling.unitPrice,
+    unitLabel: selling.unitLabel,
   };
 }

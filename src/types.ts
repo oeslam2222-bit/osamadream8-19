@@ -1,5 +1,9 @@
 export type UserRole = 'admin' | 'branch_manager' | 'supervisor' | 'sales_rep' | 'developer' | 'technical_support' | 'legal_advisor' | 'warehouse_keeper';
 
+// دورة الحياة والاعتماد — نوع مصدره `services/orderLifecycle` (import type فقط:
+// لا يوجد أي استيراد runtime، فمفيش دورة استيراد بين الملفين).
+import type { ApprovalEvent, OrderLifecycleState } from './services/orderLifecycle';
+
 export type SectorType = 'home' | 'electrical' | 'both' | 'all';
 
 export type UserApprovalStatus = 'active' | 'pending_approval' | 'rejected';
@@ -110,9 +114,29 @@ export interface Product {
   photoApprovedAt?: string;          // وقت الاعتماد الأخير
   photoApprovedRole?: string;        // وظيفة من اعتمد (مدير فرع / مشرف / مدير قسم مبيعات / مدير قطاع)
   photoRejectionReason?: string;     // سبب الرفض إن تم الرفض
+  /**
+   * ⚠️ سري: لا يُعبّأ من السيرفر إلى المتصفح. الباركود الحقيقي محفوظ في
+   * `product_barcodes` ومقروء بـ service_role فقط. استخدم `hasBarcode`.
+   */
   barcode?: string;
+  /** هل للصنف باركود معتمد؟ (علم للعرض فقط — الباركود نفسه لا يوصل للمتصفح) */
+  hasBarcode?: boolean;
+  /**
+   * اعتماد الباركود: `true` = معتمد من الإدارة (يُطلب للمندوب)،
+   * `false` = مرفوض/غير معتمد (لا يُطلب)، `undefined` = منتج قديم قبل
+   * وجود العمود (يُعامل كمعتمد إذا كان له باركود — انظر isProductOrderable).
+   * العمود في Supabase: `products.barcode_approved` (add_products_barcode_approval.sql).
+   */
+  barcodeApproved?: boolean;
+  barcodeApprovedAt?: string;
   minOrderQuantity?: number;
   notes?: string;
+  /**
+   * وحدة البيع للصنف: 'طقم' | 'قطعة' | 'كرتونة'.
+   * لو فاضية بيت treated تلقائيًا 'كرتونة'. بتتبعت لـDynamics كـ SalesUnitSymbol.
+   * السعر المحسوب = سعر القطعة × الشدة (نفس المعادلة لكل الوحدات).
+   */
+  saleUnit?: 'طقم' | 'قطعة' | 'كرتونة';
   variantId?: string;                // رقم/معرف الشباك أو اللون في حال كان متغير
   variantName?: string;              // اسم الشباك (مثل: شباك 1، شباك 2، أحمر)
 }
@@ -530,6 +554,7 @@ export type OrderStatus =
   | 'مرتجع جزئي'
   | 'مرفوضة / ملغاة'
   | 'ملغاة';
+
 export type PaymentMethod = 'نقدي (كاش)' | 'آجل (30 يوم)' | 'آجل (60 يوم)' | 'تحويل بنكي' | 'شيك';
 
 export interface ReturnedItem {
@@ -573,6 +598,18 @@ export interface ReturnRecord {
   handledBy: string;                 // اسم من قام بتسجيل المرتجع
   restockedToInventory: boolean;     // هل تم إرجاع الكميات السليمة لرصيد المخزن الفعلي
   notes?: string;
+
+  /**
+   * المرتجع في Dynamics. التطبيق ما بيبعتش المرتجعات لـ D365 (مفيش فلو مرتجعات)،
+   * فلو الطلبية اتعمل لها أمر بيع هناك، المرتجع لازم يتسجّل يدوياً في Dynamics.
+   *   not_required = الطلبية ما اتبعتتش لـ Dynamics أصلاً
+   *   pending      = مستني حد يسجّله في Dynamics
+   *   done         = اتسجّل (برقم المرجع في dynamicsReturnRef)
+   */
+  dynamicsReturnStatus?: 'not_required' | 'pending' | 'done';
+  dynamicsReturnRef?: string;
+  dynamicsReturnDoneBy?: string;
+  dynamicsReturnDoneAt?: string;
 
   /* ربط الإذن بالزيارة التي نشأت عنها */
   sourceVisitId?: string;
@@ -685,6 +722,12 @@ export interface InvoiceItem {
   fulfilledFrom: 'branch' | 'main_warehouse' | 'mixed';
   fulfillFromMainWarehouse?: boolean; // حجز من المخزن الرئيسي بأكتوبر
   notes?: string;
+  /** وحدة بيع الصنف (طقم / قطعة / كرتونة) — تُرسل لـDynamics كـ SalesUnitSymbol. */
+  saleUnit?: 'طقم' | 'قطعة' | 'كرتونة';
+  /** باركود الصنف المعتمد — يُرسل لـDynamics داخل الحقل `item/itemBarCode`. */
+  barcode?: string;
+  /** مرجع فريد للسطر داخل الطلبية (Idempotency) — يمنع تكرار السطر عند إعادة المحاولة. */
+  lineReference?: string;
 
   // Availability & October Shortage Tracking (فاتورة واحدة مع بيان التوفر ونواقص أكتوبر)
   branchStockAtOrder?: number;       // رصيد فرع المندوب عند الطلب
@@ -789,6 +832,65 @@ export interface Invoice {
   sector?: SectorType;
   /** تعليق المندوب الأصلي وقت إنشاء الفاتورة - يظهر للمشرف ومدير الفرع ومدير قسم المبيعات أثناء الاعتماد */
   repComment?: string;
+
+  /* ═══════════════════════════════════════════════════════════════
+     دورة حياة أمر البيع + الاعتماد المزدوج + التكامل مع Dynamics 365
+     (حقول اختيارية — الطلبات القديمة تُشتق حالتها من `status`)
+     ═══════════════════════════════════════════════════════════════ */
+
+  /** الحالة الصريحة في دورة الحياة (Draft … Cancelled) — مصدر الحقيقة الأول. */
+  lifecycleState?: OrderLifecycleState;
+  lifecycleUpdatedAt?: string;
+
+  /** كل موافقة: من وافق، دوره، ووقتها بالضبط. */
+  approvalTrail?: ApprovalEvent[];
+
+  // — المرحلة 1: المشرف أو مدير الفرع —
+  supervisorApprovedBy?: string;
+  supervisorApprovedByName?: string;
+  supervisorApprovedAt?: string;
+  supervisorApprovalNote?: string;
+
+  // — المرحلة 2: الإدارة (admin/developer) —
+  managementApprovedBy?: string;
+  managementApprovedByName?: string;
+  managementApprovedAt?: string;
+  managementApprovalNote?: string;
+
+  // — التحقق من المخزون والحجز الفعلي —
+  stockCheckStatus?: 'checking' | 'ok' | 'partial' | 'waiting';
+  stockCheckAt?: string;
+  /** 'none' لم يبدأ، 'reserved' حجز حقيقي، 'failed' فشل، 'released' حُرّر */
+  reservationStatus?: 'none' | 'reserved' | 'failed' | 'released';
+  reservationNo?: string;
+  reservationQty?: number;
+  reservationWarehouse?: string;
+  reservationAt?: string;
+  reservationError?: string;
+
+  // — Idempotency: معرّف طلب فريد يُعاد في كل محاولة (منع تكرار الطلب) —
+  requestId?: string;
+
+  // — الإرسال إلى Dynamics —
+  dynamicsStatus?: string;
+  dynamicsOrderNo?: string;
+  dynamicsSentAt?: string;
+  dynamicsSentBy?: string;
+  dynamicsError?: string;
+  dynamicsErrorCode?: string;
+  /** الإجمالي النهائي المعتمد المقروء من Dynamics (المصدر النهائي للسعر). */
+  dynamicsGrandTotal?: number;
+  /** 'reference' = سعر تقديري من التطبيق، 'dynamics' = سعر معتمد من Dynamics. */
+  dynamicsPriceSource?: 'reference' | 'dynamics';
+  /** تتبّع أمر البيع في Dynamics بعد الرفع (يكتبه فلو مجدول — التطبيق يعرض بس). */
+  d365Status?: 'open' | 'delivered' | 'invoiced' | 'canceled';
+  d365StatusUpdatedAt?: string;
+
+  // — الفاتورة الصادرة فعلياً من Dynamics —
+  dynamicsInvoiceNo?: string;
+  dynamicsInvoiceDate?: string;
+  dynamicsInvoiceAmount?: number;
+  dynamicsInvoicePdfUrl?: string;
 }
 
 export interface CloudinaryConfig {
@@ -837,6 +939,7 @@ export type AuditActionType =
   | 'create_invoice'
   | 'update_invoice_status'
   | 'approve_invoice'
+  | 'dynamics_auto_sync'
   | 'cancel_invoice'
   | 'return_invoice'
   | 'delete_invoice'

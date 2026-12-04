@@ -22,6 +22,19 @@ import { COMPANY_INFO } from '../data/mockData';
 import { resolveCustomerFinancials } from './arabicMatchingService';
 import { resolveSafeCustomerCode } from './excelService';
 import { optimizeImageUrl } from './cloudinaryService';
+import { formatDecimalAmount } from './invoiceService';
+import { invoiceIssueGate } from './invoiceIssueGate';
+
+/** مبلغ منسّق بنفس تنسيق التطبيق: أرقام لاتينية + فواصل آلاف + منزلتين عند الكسر. */
+function money(amount: number | string | undefined | null): string {
+  return `${formatDecimalAmount(Number(amount ?? 0))} ج.م`;
+}
+
+/** كمية صحيحة بلا أي تنسيق محلي (تمنع اختلاف الأرقام بين المتصفحات). */
+function qty(value: unknown): string {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? String(n) : '0';
+}
 
 /**
  * Render and construct pixel-perfect jsPDF Document for Dream Distribution
@@ -67,32 +80,45 @@ export async function createInvoicePDFDocument(
   container.style.opacity = '1';
   container.style.pointerEvents = 'none';
 
-  const itemsHtml = invoice.items.map((item, idx) => {
-    const cartonQty = item.cartonQuantity || 1;
-    const cCount = item.cartonCount || 0;
-    const pCount = item.pieceCount || 0;
-    const totalUnits = item.totalUnits || item.totalPieces || (cCount * cartonQty + pCount);
-    const piecePrice = item.pricePerPiece || (cartonQty > 0 ? Math.round((item.appliedPrice || item.pricePerCarton) / cartonQty) : 0);
-    const cartonPrice = item.appliedPrice || item.pricePerCarton || 0;
+  const itemsHtml = (invoice.items || []).map((item, idx) => {
+    const cartonQty = Number(item.cartonQuantity || 1);
+    const cCount = Number(item.cartonCount || 0);
+    const pCount = Number(item.pieceCount || 0);
+    const saleUnit = String(item.saleUnit || 'كرتونة');
+    // طقم: عدد الأطقم (بدون ضرب في الشدة) — كرتونة/قطعة: الكمية × الشدة.
+    const qtyFactor = saleUnit === 'طقم' ? 1 : cartonQty;
+    const totalUnits = Number(item.totalUnits || item.totalPieces || (cCount * qtyFactor + pCount));
+    // سعر الوحدة اللي بتتباع: طقم/قطعة = سعر الوحدة، كرتونة = سعر الكرتونة.
+    const unitPrice =
+      saleUnit === 'كرتونة'
+        ? Number(item.appliedPrice || item.pricePerCarton || 0)
+        : Number(
+            item.pricePerPiece ||
+              (qtyFactor > 0 ? Number(item.appliedPrice || 0) / qtyFactor : 0),
+          );
+    const quantityText =
+      saleUnit === 'طقم'
+        ? `${qty(cCount + pCount)} طقم`
+        : saleUnit === 'قطعة'
+          ? `${qty(totalUnits)} قطعة`
+          : `${qty(cCount)} كرتونة${pCount ? ` + ${qty(pCount)} قطعة` : ''}`;
     const unifiedCode = item.unifiedCode || (item.product as any)?.unifiedCode || '';
 
     return `
       <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background-color: #f8fafc;' : 'background-color: #ffffff;'}">
         <td style="padding: 6px 8px; text-align: center; font-weight: bold; font-size: 11px; color: #64748b; width: 30px;">${idx + 1}</td>
         <td style="padding: 6px 6px; font-weight: 800; font-size: 11px; color: #0f172a; white-space: nowrap; width: 78px;">
-          <div>${item.productCode}</div>
-          ${unifiedCode && unifiedCode.replace('#', '') !== String(item.productCode) ? `<div style="font-size: 9.5px; color: #3730a3; margin-top: 2px;">#${unifiedCode.replace('#', '')}</div>` : ''}
+          <div>${escHtml(item.productCode)}</div>
+          ${unifiedCode && unifiedCode.replace('#', '') !== String(item.productCode) ? `<div style="font-size: 9.5px; color: #3730a3; margin-top: 2px;">#${escHtml(unifiedCode.replace('#', ''))}</div>` : ''}
         </td>
         <td style="padding: 6px 8px; font-weight: 800; font-size: 11.5px; color: #0f172a; line-height: 1.4; min-width: 210px;">
-          ${item.productName}
+          ${escHtml(item.productName)}
           ${item.fulfilledFrom === 'main_warehouse' ? '<span style="display: inline-block; background: #fef3c7; color: #92400e; font-size: 9.5px; font-weight: bold; padding: 1px 4px; border-radius: 4px; margin-right: 4px;">مخزن 6 أكتوبر</span>' : ''}
         </td>
-        <td style="padding: 6px 8px; text-align: center; font-size: 11px; color: #475569; width: 38px;">${cartonQty}</td>
-        <td style="padding: 6px 8px; text-align: center; font-weight: 700; font-size: 11px; color: #0f172a; width: 44px;">${cCount} ك</td>
-        <td style="padding: 6px 8px; text-align: center; font-weight: 700; font-size: 11px; color: #0f172a; width: 44px;">${pCount} ق</td>
-        <td style="padding: 6px 8px; text-align: center; font-weight: 800; font-size: 11px; color: #b45309; width: 52px; background: #fffbeb;">${totalUnits} ق</td>
-        <td style="padding: 6px 8px; text-align: left; font-size: 11px; color: #334155; width: 75px;">${cartonPrice.toLocaleString()} ج.م</td>
-        <td style="padding: 6px 8px; text-align: left; font-weight: 800; font-size: 11.5px; color: #0f172a; width: 85px;">${(item.netTotal || item.totalBeforeTax || 0).toLocaleString()} ج.م</td>
+        <td style="padding: 6px 8px; text-align: center; font-weight: 700; font-size: 11px; color: #0f172a; width: 58px;">${escHtml(saleUnit)}</td>
+        <td style="padding: 6px 8px; text-align: center; font-weight: 800; font-size: 11px; color: #b45309; width: 96px; background: #fffbeb;">${quantityText}</td>
+        <td style="padding: 6px 8px; text-align: left; font-size: 11px; color: #334155; width: 75px;">${money(unitPrice)}</td>
+        <td style="padding: 6px 8px; text-align: left; font-weight: 800; font-size: 11.5px; color: #0f172a; width: 85px;">${money(item.netTotal || item.totalBeforeTax || 0)}</td>
       </tr>
     `;
   }).join('');
@@ -125,11 +151,13 @@ export async function createInvoicePDFDocument(
 
         <div style="text-align: left;">
           <div style="display: inline-block; background: ${isShortage ? '#4f46e5' : '#0f172a'}; color: #fef08a; font-weight: 900; font-size: 11px; padding: 4px 10px; border-radius: 6px;">
-            ${isShortage ? 'فاتورة نواقص معتمدة (صرف من أكتوبر)' : 'فاتورة مبيعات معتمدة (صرف من الفرع)'}
+            ${!invoiceIssueGate(invoice).allowed
+              ? 'أمر بيع مبدئي — ليس فاتورة معتمدة'
+              : isShortage ? 'فاتورة نواقص معتمدة (صرف من أكتوبر)' : 'فاتورة مبيعات معتمدة (صرف من الفرع)'}
           </div>
-          <div style="font-size: 15px; font-weight: 900; color: #0f172a; margin-top: 4px; font-family: monospace;">${invoice.invoiceNumber}</div>
-          <div style="font-size: 10px; color: #64748b;">التاريخ: ${invoice.date} ${invoice.time ? `(${invoice.time})` : ''}</div>
-          <div style="font-size: 10px; color: #475569; font-weight: bold;">الحالة: ${invoice.status}</div>
+          <div style="font-size: 15px; font-weight: 900; color: #0f172a; margin-top: 4px; font-family: monospace;" dir="ltr">${escHtml(invoice.invoiceNumber)}</div>
+          <div style="font-size: 10px; color: #64748b;">التاريخ: ${escHtml(invoice.date)} ${invoice.time ? `(${escHtml(invoice.time)})` : ''}</div>
+          <div style="font-size: 10px; color: #475569; font-weight: bold;">الحالة: ${escHtml(invoice.status)}</div>
         </div>
       </div>
 
@@ -149,14 +177,14 @@ export async function createInvoicePDFDocument(
       <!-- Customer & Order Meta Grid -->
       <div style="margin-top: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 11px;">
         <div>
-          <div>اسم العميل: <strong style="color: #0f172a; font-size: 12px;">${invoice.customerName}</strong></div>
-          <div style="margin-top: 3px; color: #475569;">كود العميل: <strong style="color: #3730a3; font-size: 12px;">${displayCustomerCode}</strong> • هاتف: <strong>${invoice.customerPhone || '---'}</strong></div>
-          <div style="margin-top: 3px; color: #475569;">العنوان: <strong>${invoice.customerAddress || '---'}</strong> ${invoice.customerTaxNumber ? `• ب.ض: <strong>${invoice.customerTaxNumber}</strong>` : ''}</div>
+          <div>اسم العميل: <strong style="color: #0f172a; font-size: 12px;">${escHtml(invoice.customerName)}</strong></div>
+          <div style="margin-top: 3px; color: #475569;">كود العميل: <strong style="color: #3730a3; font-size: 12px;">${escHtml(displayCustomerCode)}</strong> • هاتف: <strong dir="ltr">${escHtml(invoice.customerPhone || '---')}</strong></div>
+          <div style="margin-top: 3px; color: #475569;">العنوان: <strong>${escHtml(invoice.customerAddress || '---')}</strong> ${invoice.customerTaxNumber ? `• ب.ض: <strong dir="ltr">${escHtml(invoice.customerTaxNumber)}</strong>` : ''}</div>
         </div>
         <div>
-          <div>الفرع المنفذ: <strong style="color: #0f172a;">${invoice.branchName}</strong></div>
-          <div style="margin-top: 3px; color: #475569;">المندوب المسؤول: <strong>${invoice.repName}</strong> ${invoice.supervisorName ? `• المشرف: <strong>${invoice.supervisorName}</strong>` : ''}</div>
-          <div style="margin-top: 3px; color: #475569;">طريقة السداد: <strong style="color: #047857;">${invoice.paymentMethod}</strong> • إجمالي الكراتين: <strong>${invoice.totalCartons} ك</strong></div>
+          <div>الفرع المنفذ: <strong style="color: #0f172a;">${escHtml(invoice.branchName)}</strong></div>
+          <div style="margin-top: 3px; color: #475569;">المندوب المسؤول: <strong>${escHtml(invoice.repName)}</strong> ${invoice.supervisorName ? `• المشرف: <strong>${escHtml(invoice.supervisorName)}</strong>` : ''}</div>
+          <div style="margin-top: 3px; color: #475569;">طريقة السداد: <strong style="color: #047857;">${escHtml(invoice.paymentMethod)}</strong> • إجمالي الكراتين: <strong>${qty(invoice.totalCartons)} ك</strong></div>
         </div>
       </div>
 
@@ -168,11 +196,9 @@ export async function createInvoicePDFDocument(
               <th style="padding: 6px 8px; text-align: center; border: 1px solid #0f172a;">م</th>
               <th style="padding: 6px 6px; border: 1px solid #0f172a;">الكود</th>
               <th style="padding: 6px 8px; border: 1px solid #0f172a;">اسم الصنف والبيان</th>
-              <th style="padding: 6px 8px; text-align: center; border: 1px solid #0f172a;">شدة</th>
-              <th style="padding: 6px 8px; text-align: center; border: 1px solid #0f172a;">كرتون</th>
-              <th style="padding: 6px 8px; text-align: center; border: 1px solid #0f172a;">قطع</th>
-              <th style="padding: 6px 8px; text-align: center; border: 1px solid #0f172a;">إجمالي</th>
-              <th style="padding: 6px 8px; text-align: left; border: 1px solid #0f172a;">سعر كرتونة</th>
+              <th style="padding: 6px 8px; text-align: center; border: 1px solid #0f172a;">الوحدة</th>
+              <th style="padding: 6px 8px; text-align: center; border: 1px solid #0f172a;">الكمية</th>
+              <th style="padding: 6px 8px; text-align: left; border: 1px solid #0f172a;">سعر الوحدة</th>
               <th style="padding: 6px 8px; text-align: left; border: 1px solid #0f172a;">الصافي</th>
             </tr>
           </thead>
@@ -195,25 +221,25 @@ export async function createInvoicePDFDocument(
           </div>
           <div style="display: flex; justify-content: space-between; margin-bottom: 2px;">
             <span style="color: #475569;">المديونية السابقة للعميل:</span>
-            <strong style="font-family: monospace;">${debtBefore.toLocaleString()} ج.م</strong>
+            <strong style="font-family: monospace;">${money(debtBefore)}</strong>
           </div>
           <div style="display: flex; justify-content: space-between; margin-bottom: 2px;">
             <span style="color: #475569;">قيمة هذه الفاتورة:</span>
-            <strong style="font-family: monospace;">${invoice.estimatedGrandTotal.toLocaleString()} ج.م</strong>
+            <strong style="font-family: monospace;">${money(invoice.estimatedGrandTotal)}</strong>
           </div>
           <div style="display: flex; justify-content: space-between; margin-bottom: 2px; color: #b45309; font-weight: bold;">
             <span>إجمالي المديونية بعد الفاتورة:</span>
-            <strong style="font-family: monospace; color: ${isExceeded ? '#dc2626' : '#b45309'};">${debtAfter.toLocaleString()} ج.م</strong>
+            <strong style="font-family: monospace; color: ${isExceeded ? '#dc2626' : '#b45309'};">${money(debtAfter)}</strong>
           </div>
           <div style="display: flex; justify-content: space-between; color: #475569;">
             <span>الحد الائتماني المعتمد:</span>
             <strong style="font-family: monospace; color: #1e40af;">
-              ${creditLimit > 0 ? `${creditLimit.toLocaleString()} ج.م` : 'لا يوجد حد ائتماني (نقدي)'}
+              ${creditLimit > 0 ? money(creditLimit) : 'لا يوجد حد ائتماني (نقدي)'}
             </strong>
           </div>
           ${isExceeded ? `
             <div style="margin-top: 5px; padding: 4px 6px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 4px; color: #b91c1c; font-size: 9.5px; font-weight: bold;">
-              ⚠️ تجاوز الحد الائتماني — دفعة نقدية مطلوبة: <span style="font-family: monospace;">${requiredDown.toLocaleString()} ج.م</span>
+              ⚠️ تجاوز الحد الائتماني — دفعة نقدية مطلوبة: <span style="font-family: monospace;">${money(requiredDown)}</span>
             </div>
           ` : ''}
         </div>
@@ -222,37 +248,44 @@ export async function createInvoicePDFDocument(
         <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px; font-size: 11px;">
           <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
             <span style="color: #475569;">إجمالي البضاعة قبل الخصم:</span>
-            <strong>${invoice.subtotal.toLocaleString()} ج.م</strong>
+            <strong>${money(invoice.subtotal)}</strong>
           </div>
-          ${invoice.discountPercentage > 0 ? `
+          ${Number(invoice.discountAmount || 0) > 0 ? `
             <div style="display: flex; justify-content: space-between; margin-bottom: 3px; color: #b91c1c;">
-              <span>قيمة الخصم (${invoice.discountPercentage}%):</span>
-              <strong>-${invoice.discountAmount.toLocaleString()} ج.م</strong>
+              <span>قيمة الخصم (${qty(invoice.discountPercentage)}%):</span>
+              <strong>-${money(invoice.discountAmount)}</strong>
             </div>
           ` : ''}
           <div style="display: flex; justify-content: space-between; padding-top: 5px; border-top: 2px solid #f59e0b; font-size: 13px; font-weight: 900; color: #0f172a;">
             <span>الصافي المطلوب سداده:</span>
-            <span style="color: #b45309;">${invoice.estimatedGrandTotal.toLocaleString()} ج.م</span>
+            <span style="color: #b45309;">${money(invoice.estimatedGrandTotal)}</span>
           </div>
         </div>
       </div>
 
+      <!-- تعليق المندوب (يُكتب عند إنشاء الطلبية) -->
+      ${String((invoice as any).repComment || '').trim() ? `
+        <div style="margin-top: 8px; font-size: 10px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; padding: 5px 8px; border-radius: 6px;">
+          <strong>تعليق المندوب:</strong> ${escHtml(String((invoice as any).repComment).trim())}
+        </div>
+      ` : ''}
+
       <!-- Notes -->
       ${invoice.notes ? `
         <div style="margin-top: 8px; font-size: 10px; color: #475569; background: #f1f5f9; padding: 5px 8px; border-radius: 6px;">
-          <strong>ملاحظات:</strong> ${invoice.notes}
+          <strong>ملاحظات:</strong> ${escHtml(invoice.notes)}
         </div>
       ` : ''}
 
       <!-- Signatures Footer -->
-      <div style="margin-top: 18px; pt: 10px; border-top: 1px dashed #94a3b8; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; text-align: center; font-size: 10.5px;">
+      <div style="margin-top: 18px; padding-top: 10px; border-top: 1px dashed #94a3b8; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; text-align: center; font-size: 10.5px;">
         <div>
           <div style="font-weight: bold; color: #475569; margin-bottom: 25px;">توقيع واستلام العميل / المفوض:</div>
           <div style="border-top: 1px dotted #94a3b8; padding-top: 3px; color: #64748b;">(الاسم / التوقيع / الختم)</div>
         </div>
         <div>
           <div style="font-weight: bold; color: #475569; margin-bottom: 25px;">مندوب التسليم:</div>
-          <div style="border-top: 1px dotted #94a3b8; padding-top: 3px; color: #0f172a; font-weight: bold;">${invoice.repName}</div>
+          <div style="border-top: 1px dotted #94a3b8; padding-top: 3px; color: #0f172a; font-weight: bold;">${escHtml(invoice.repName)}</div>
         </div>
         <div>
           <div style="font-weight: bold; color: #475569; margin-bottom: 25px;">اعتماد الفرع / أمين المخزن:</div>
@@ -717,4 +750,157 @@ export async function buildClientCatalogPDF(
   }
 
   return { pdf, exportedCount: ready.length, failedImageCount, filename };
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+ * نسخة العميل المبدئية / النهائية — **ليست فاتورة ضريبية**
+ * ══════════════════════════════════════════════════════════════════════
+ * طباعة/PDF منفصلة بتسمية صريحة غير-فاتورة. **لا تستخدم تنسيق الفاتورة
+ * الرسمية ولا اسم «فاتورة».** المصدر النهائي يبقى `OrderCopy` (preliminaryOrderCopy.ts).
+ * لا يُطبع الباركود على نسخة العميل إلا إذا `copy.showBarcode === true`.
+ */
+
+function escHtml(s: unknown): string {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtMoney(n: number, currency = 'EGP'): string {
+  const v = Number(n || 0).toLocaleString('ar-EG', { maximumFractionDigits: 2 });
+  return `${v} ${currency === 'EGP' ? 'ج.م' : currency}`;
+}
+
+/** يبني jsPDF لنسخة العميل (مبدئية/نهائية) بلا أي تسمية فاتورة رسمية. */
+export async function createOrderCopyPdfDocument(
+  copy: import('./preliminaryOrderCopy').OrderCopy,
+  customCompanyInfo?: Record<string, any>,
+): Promise<jsPDFType> {
+  const { JsPDF, html2canvas } = await loadPdfDeps();
+  const companyName = customCompanyInfo?.nameArabic || COMPANY_INFO.nameArabic || 'طنطاوي جروب';
+
+  const container = document.createElement('div');
+  container.id = 'temp-order-copy-pdf-container';
+  Object.assign(container.style, {
+    position: 'fixed', left: '0px', top: '0px', width: '794px', minWidth: '794px', maxWidth: '794px',
+    backgroundColor: '#ffffff', color: '#0f172a', fontFamily: 'Cairo, Tajawal, "Segoe UI", Tahoma, Arial, sans-serif',
+    direction: 'rtl', textAlign: 'right', padding: '24px 28px', boxSizing: 'border-box', zIndex: '9999999', opacity: '1', pointerEvents: 'none',
+  });
+
+  const showBarcode = copy.showBarcode === true;
+  const th = 'border:1px solid #cbd5e1;padding:6px 8px;font-size:11px;background:#f1f5f9';
+  const td = 'border:1px solid #e2e8f0;padding:6px 8px;font-size:11px';
+
+  const rows = copy.lines.map((l, i) => `
+    <tr>
+      <td style="${td};text-align:center">${i + 1}</td>
+      <td style="${td};font-family:monospace">${escHtml(l.itemNumber)}</td>
+      <td style="${td}">${escHtml(l.productName)}</td>
+      <td style="${td};text-align:center">${escHtml(l.unit)}</td>
+      <td style="${td};text-align:center">${escHtml(String(l.quantity))}</td>
+      <td style="${td};text-align:left">${fmtMoney(l.unitPrice, l.currencyCode || copy.currencyCode)}</td>
+      <td style="${td};text-align:left;font-weight:800">${fmtMoney(l.lineTotal, l.currencyCode || copy.currencyCode)}</td>
+      ${showBarcode ? `<td style="${td};font-family:monospace;font-size:10px">${escHtml(l.barcode || '')}</td>` : ''}
+    </tr>`).join('');
+
+  const notInvoiceBanner = `
+    <div style="margin:10px 0;padding:8px 12px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;font-size:12px;font-weight:800;text-align:center;border-radius:8px">
+      ${copy.stage === 'final_approved' ? 'النسخة النهائية المعتمدة' : 'نسخة مبدئية للعميل'} — ليست فاتورة ضريبية ولا سعرًا نهائيًا ملزمًا
+    </div>`;
+
+  container.innerHTML = `
+    <div style="direction:rtl;font-family:inherit">
+      <div style="text-align:center;border-bottom:2px solid #0f2b38;padding-bottom:10px">
+        <div style="font-weight:900;font-size:20px;color:#0f2b38">${escHtml(companyName)}</div>
+        <div style="font-size:22px;font-weight:900;margin-top:8px;color:#0f2b38">${escHtml(copy.title)}</div>
+        <div style="font-size:13px;color:#475569;margin-top:2px">${escHtml(copy.subtitle || '')}</div>
+        <div style="margin-top:6px"><span style="display:inline-block;padding:2px 10px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:11px;font-weight:800">${escHtml(copy.badge)}</span></div>
+        ${copy.isIllustrativeExample ? '<div style="color:#b45309;font-size:11px;margin-top:4px">مثال توضيحي — مش مستند صادر من النظام</div>' : ''}
+      </div>
+
+      <div style="display:flex;justify-content:space-between;margin:12px 0;font-size:12px;gap:12px">
+        <div><b>العميل:</b> ${escHtml(copy.customerName || '—')}${copy.customerCode ? ` <span style="color:#64748b">(${escHtml(copy.customerCode)})</span>` : ''}</div>
+        <div><b>رقم الطلب:</b> <span style="font-family:monospace">${escHtml(copy.orderNumber || '—')}</span></div>
+        <div><b>التاريخ:</b> ${escHtml(copy.date)}</div>
+        ${copy.salesOrderNumber ? `<div><b>رقم أمر البيع:</b> <span style="font-family:monospace">${escHtml(copy.salesOrderNumber)}</span></div>` : ''}
+      </div>
+
+      ${notInvoiceBanner}
+
+      <table style="width:100%;border-collapse:collapse;margin-top:8px">
+        <thead><tr>
+          <th style="${th}">#</th><th style="${th}">كود الصنف</th><th style="${th}">الصنف</th>
+          <th style="${th}">الوحدة</th><th style="${th}">الكمية</th><th style="${th}">السعر</th><th style="${th}">الإجمالي</th>
+          ${showBarcode ? `<th style="${th}">باركود</th>` : ''}
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+
+      <div style="margin-top:12px;padding:10px 14px;border:1px solid #0f2b38;border-radius:8px;display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:13px;font-weight:800">${copy.stage === 'final_approved' ? 'الإجمالي المعتمد (من Dynamics)' : 'الإجمالي المبدئي'}</span>
+        <span style="font-size:18px;font-weight:900">${fmtMoney(copy.total, copy.currencyCode)}</span>
+      </div>
+
+      <div style="margin-top:8px;font-size:10px;color:#475569"><b>مصدر الأسعار:</b> ${escHtml(copy.priceSourceLabel)}</div>
+      ${copy.totalDifference !== undefined && Math.abs(copy.totalDifference) > 0.001
+        ? `<div style="margin-top:4px;font-size:11px;color:#92400e"><b>فرق عن المبدئي:</b> ${fmtMoney(copy.totalDifference, copy.currencyCode)}</div>` : ''}
+
+      <div style="margin-top:12px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:10px;line-height:1.6;color:#475569">
+        ${escHtml(copy.disclaimer)}
+      </div>
+    </div>`;
+
+  document.body.appendChild(container);
+  try {
+    const canvas = await html2canvas(container, { scale: 2, backgroundColor: '#ffffff', useCORS: true, allowTaint: true, logging: false, imageTimeout: 8000 });
+    const imgData = canvas.toDataURL('image/jpeg', 0.95);
+    const pdf = new JsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+    const imgW = pageW;
+    const imgH = (canvas.height * imgW) / canvas.width;
+    let heightLeft = imgH;
+    let position = 0;
+    pdf.addImage(imgData, 'JPEG', 0, position, imgW, imgH);
+    heightLeft -= pageH;
+    while (heightLeft > 0) { position = heightLeft - imgH; pdf.addPage(); pdf.addImage(imgData, 'JPEG', 0, position, imgW, imgH); heightLeft -= pageH; }
+    return pdf;
+  } catch (err) {
+    console.error('Order copy PDF render failed, using plain fallback:', err);
+    const pdf = new JsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    pdf.setFontSize(16); pdf.text(copy.title, 14, 18);
+    pdf.setFontSize(10); pdf.text('ليست فاتورة ضريبية ولا سعرًا نهائيًا ملزمًا', 14, 26);
+    pdf.setFontSize(11);
+    pdf.text(`Customer: ${copy.customerName || '-'}`, 14, 34);
+    pdf.text(`Order: ${copy.orderNumber || '-'}${copy.salesOrderNumber ? ' | SO: ' + copy.salesOrderNumber : ''}`, 14, 41);
+    pdf.text(`Date: ${copy.date}`, 14, 48);
+    let y = 60;
+    pdf.setFontSize(9);
+    copy.lines.forEach((l, i) => {
+      pdf.text(`${i + 1}. ${l.itemNumber} ${l.productName}`.slice(0, 60), 14, y); y += 5;
+      pdf.text(`   ${l.quantity} ${l.unit} x ${l.unitPrice} = ${l.lineTotal}`.slice(0, 80), 14, y); y += 6;
+      if (y > 270) { pdf.addPage(); y = 20; }
+    });
+    pdf.setFontSize(12); pdf.text(`TOTAL: ${fmtMoney(copy.total, copy.currencyCode)}`, 14, y + 4);
+    return pdf;
+  } finally {
+    if (document.body.contains(container)) document.body.removeChild(container);
+  }
+}
+
+/** توليد وتنزيل PDF نسخة العميل (مبدئية/نهائية) — اسم ملف غير-فاتورة. */
+export async function downloadOrderCopyPDF(
+  copy: import('./preliminaryOrderCopy').OrderCopy,
+  customCompanyInfo?: Record<string, any>,
+): Promise<void> {
+  const pdf = await createOrderCopyPdfDocument(copy, customCompanyInfo);
+  const safeOrder = (copy.orderNumber || 'order').replace(/[^\w\u0621-\u064A]/g, '_');
+  const prefix = copy.stage === 'final_approved' ? 'نسخة_معتمدة' : copy.stage === 'official_invoice' ? 'فاتورة_رسمية' : 'تأكيد_طلب_مبدئي';
+  const blobUrl = URL.createObjectURL(pdf.output('blob'));
+  const a = document.createElement('a');
+  a.href = blobUrl; a.download = `${prefix}_${safeOrder}.pdf`; a.style.display = 'none';
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { if (document.body.contains(a)) document.body.removeChild(a); URL.revokeObjectURL(blobUrl); }, 2500);
 }

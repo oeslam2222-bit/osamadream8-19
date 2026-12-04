@@ -52,6 +52,8 @@ import './styles/forecast-osama.css';
 import './styles/osama-pages.css';
 // توحيد وتصغير الكروت والترويسات — لازم يفضل آخر ملف تنسيق
 import './styles/ui-compact.css';
+// توحيد الكروت الأخيرة: لازم يفضل آخر import عشان يغلب كل التعديلات اللي قبله
+import './styles/unified-kpi.css';
 
 import { initMonitoring } from './services/monitoring';
 

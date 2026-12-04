@@ -626,7 +626,7 @@ async function checkInventory(branch: string, sector: string): Promise<void> {
  * من غيره، في كل دورة. بنفتكر النتيجة مرة واحدة ونبطّل نجرب.
  */
 let targetsSectorUnsupported = false;
-/** جدول returns مش موجود (المرتجعات متسجلة في الزيارات) → 404 في كل دورة. */
+/** لو استعلام المرتجعات فشل، نبطّله لبقية الجلسة بدل ما يتكرر في كل دورة. */
 let returnsTableMissing = false;
 
 async function checkTargets(branch: string, sector: string): Promise<void> {
@@ -732,9 +732,11 @@ async function checkReturns(branch: string, sector: string): Promise<void> {
   try {
     const sb = await getSupabase();
     const since = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    // المرتجعات متسجلة في جدول الزيارات (is_return = true) — مفيش جدول returns في القاعدة.
     const { count, error } = await sb
-      .from('returns')
+      .from('visits')
       .select('id', { count: 'exact', head: true })
+      .eq('is_return', true)
       .eq('branch_name', branch)
       .gte('updated_at', since);
     if (error) {

@@ -7,7 +7,8 @@ import { deduplicateAndMergeCustomers } from './customerDeduplicationService';
 import { isSummaryOrTotalRow } from './customerFinancialService';
 import { resolveCustomerDuesValue } from './customerDues';
 import { parseNumericValue } from './numericParsing';
-import { detectSaleUnit, resolveProductPricing, stripPlaceholderText } from './productPricing';
+import { invoiceIssueGate } from './invoiceIssueGate';
+import { detectSaleUnit, normalizeSaleUnit, resolveProductPricing, saleUnitLabel, stripPlaceholderText } from './productPricing';
 import {
   cleanProductCode,
   extractCodeFromProductName,
@@ -249,6 +250,7 @@ export function parseRawRowsToProducts(rawRows: any[]): {
     piecePrice: -1,
     salesPrice: -1,
     cartonPrice: -1,
+    saleUnit: -1,
     branchName: -1,
     imageUrl: -1,
     barcode: -1,
@@ -295,6 +297,9 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       idx !== colMap.unifiedCode &&
       !norm.includes('موحد') &&
       !norm.includes('موضح') &&
+      // "باركود الصنف" / "item barcode" ما تتسجّلش كود منتج — لازم تروح لفرع الباركود.
+      !norm.includes('باركود') &&
+      !norm.includes('barcode') &&
       (norm === 'كودالمنتج' ||
         norm === 'كودالصنف' ||
         norm === 'الكودكامل' ||
@@ -401,6 +406,24 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       norm.includes('wholesaleprice')
     ) {
       colMap.cartonPrice = idx;
+    }
+    // 6b. وحدة البيع (الوحدة / Unit / نوع الوحدة) — طقم / قطعة / كرتونة.
+    // لازم يتقرأ قبل fallback "القطعة/الاسم" عشان "الوحدة" ما تتسجّلش كاسم منتج.
+    else if (
+      norm === 'الوحده' ||
+      norm === 'الوحدة' ||
+      norm === 'وحده' ||
+      norm === 'وحدة' ||
+      norm === 'unit' ||
+      norm === 'saleunit' ||
+      norm === 'وحدةالبيع' ||
+      norm === 'نوعالوحده' ||
+      norm === 'نوعالوحدة' ||
+      norm.includes('وحدةالبيع') ||
+      norm.includes('نوعالوحده') ||
+      norm.includes('نوعالوحدة')
+    ) {
+      colMap.saleUnit = idx;
     }
     // 7. الصنف / اسم الصنف / Item group (المجموعة الرئيسية / القسم / الصنف)
     else if (
@@ -612,6 +635,23 @@ export function parseRawRowsToProducts(rawRows: any[]): {
     ) {
       colMap.salesPrice = idx;
       colMap.piecePrice = idx;
+    }
+    // 3b. الباركود (Barcode) — **لازم يتعرف قبل fallback العام للـ"كود"**:
+    // كلمة "باركود" نفسها تحتوي على "كود" نصًا، فالشرط العام
+    // `norm.includes('كود')` كان بيلتقطها أولاً ويسجّلها كعمود كود منتج
+    // ويمنع `colMap.barcode` من التعيين إطلاقًا → الباركود ما كانش بيتسجل
+    // في المنتجات أبداً. كمان ما نسمحش لعمود الباركود إنه يسرق `colMap.code`.
+    else if (
+      norm === 'باركود' ||
+      norm === 'الباركود' ||
+      norm === 'باركودالصنف' ||
+      norm === 'باركودالمنتج' ||
+      norm === 'barcode' ||
+      norm === 'barcodes' ||
+      norm.includes('باركود') ||
+      norm.includes('barcode')
+    ) {
+      if (colMap.barcode === -1) colMap.barcode = idx;
     }
     // General matchers fallback
     else if (norm.includes('كود') || norm.includes('code')) {
@@ -923,6 +963,8 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       piecePrice: piecePrice,
       salesPrice: piecePrice,
       cartonPrice: cartonPrice,
+      // وحدة البيع: طقم / قطعة / كرتونة. لو الخلية فاضية أو قيمة مش معروفة → كرتونة تلقائيًا.
+      saleUnit: saleUnitLabel(normalizeSaleUnit(getVal(colMap.saleUnit)) ?? 'carton'),
       branchName: normalizeExcelBranchName(getVal(colMap.branchName)),
       imageUrl: rawImg || undefined,
       cloudinaryPublicId: code,
@@ -1237,7 +1279,7 @@ export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
     alignment: { horizontal: 'center', vertical: 'center' }
   });
   // 2) سطر الفاتورة
-  mergeRow(rows.length, `فاتورة مبيعات إلكترونية معتمدة رقم: ${invoice.invoiceNumber} — ${invoice.date} ${invoice.time || ''}`, {
+  mergeRow(rows.length, `${invoiceIssueGate(invoice).allowed ? 'فاتورة مبيعات إلكترونية معتمدة' : 'أمر بيع مبدئي (ليس فاتورة معتمدة)'} رقم: ${invoice.invoiceNumber} — ${invoice.date} ${invoice.time || ''}`, {
     font: { bold: true, sz: 12, color: { rgb: 'FFFFFF' } },
     fill: { fgColor: { rgb: slateBlue } },
     alignment: { horizontal: 'center', vertical: 'center' }
@@ -1314,7 +1356,7 @@ export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
     'شدة',
     'قطع',
     'إجمالي القطع',
-    'سعر الكرتونة',
+    'سعر الوحدة',
     'الإجمالي النهائي'
   ];
   const headerRowIdx = rows.length;
@@ -1325,18 +1367,27 @@ export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
     const cartonQty = item.cartonQuantity || 1;
     const cCount = item.cartonCount || 0;
     const pCount = item.pieceCount || 0;
-    const totalPcs = item.totalUnits || item.totalPieces || cCount * cartonQty + pCount;
+    const saleUnit = String(item.saleUnit || 'كرتونة');
+    // طقم: عدد الأطقم بدون ضرب في الشدة — كرتونة/قطعة: الكمية × الشدة.
+    const qtyFactor = saleUnit === 'طقم' ? 1 : cartonQty;
+    const totalPcs = item.totalUnits || item.totalPieces || cCount * qtyFactor + pCount;
     const netValue = item.netTotal ?? item.totalPrice ?? item.totalBeforeTax;
+    // سعر الوحدة اللي بتتباع: طقم/قطعة = سعر الوحدة، كرتونة = سعر الكرتونة.
+    const unitPrice =
+      saleUnit === 'كرتونة'
+        ? item.appliedPrice || item.pricePerCarton
+        : item.pricePerPiece ||
+          (qtyFactor > 0 ? Number(item.appliedPrice || 0) / qtyFactor : item.appliedPrice);
     const row = [
       index + 1,
       cleanProductCode(item.productCode),
       item.unifiedCode || (item.product as any)?.unifiedCode || '---',
-      item.productName,
+      `${item.productName} — ${saleUnit}`,
       cCount,
       cartonQty,
       pCount,
       totalPcs,
-      item.appliedPrice || item.pricePerCarton,
+      unitPrice,
       netValue
     ];
     const zebraFill = index % 2 === 1 ? { fgColor: { rgb: zebra } } : { fgColor: { rgb: 'FFFFFF' } };
@@ -4011,4 +4062,60 @@ export function exportInvoicesListToExcel(invoices: Invoice[], fileName = 'سج�
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'الفواتير');
   XLSX.writeFile(wb, `${fileName}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+ * فاتورة Invoice Excel **مبسطة** — بسيطة مش فخمة.
+ * الأعمدة: كود الصنف / اسم الصنف / الوحدة / العدد / سعر القطعة /
+ * سعر الشدة (الكرتونة) / إجمالي السطر + إجمالي المبلغ.
+ * **مفيش باركود** (لا للعميل ولا للمندوب). من غير أي تنسيق/صور/ستايلات.
+ * ══════════════════════════════════════════════════════════════════════ */
+export function buildSimpleInvoiceRows(invoice: Invoice): (string | number)[][] {
+  const cur = 'EGP';
+  const rows: (string | number)[][] = [];
+  rows.push(['فاتورة مبيعات مبسطة']);
+  rows.push(['العميل', invoice.customerName || '']);
+  rows.push(['رقم الفاتورة', invoice.invoiceNumber || '']);
+  if ((invoice as any).dynamicsOrderNo) rows.push(['رقم أمر البيع (Dynamics)', String((invoice as any).dynamicsOrderNo)]);
+  rows.push(['التاريخ', invoice.date || '']);
+  rows.push(['العملة', cur]);
+  rows.push([]);
+  rows.push(['كود الصنف', 'اسم الصنف', 'الوحدة', 'العدد', 'سعر القطعة', 'سعر الشدة (الكرتونة)', 'إجمالي السطر']);
+
+  const items = invoice.items || [];
+  let grand = 0;
+  for (const it of items) {
+    const unit = (it.saleUnit || 'كرتونة') as string;
+    const count = Number(it.totalUnits ?? it.totalPieces ?? ((it.cartonCount || 0) + (it.pieceCount || 0))) || 0;
+    const pricePiece = Number(it.pricePerPiece || 0);
+    const priceCarton = Number(it.pricePerCarton || 0);
+    const line = Number(
+      it.netTotal ?? it.totalPrice ??
+      (Number(it.totalBeforeTax || 0) - Number(it.discountAmount || 0) + Number(it.taxAmount || 0))
+    ) || 0;
+    grand += line;
+    rows.push([
+      String(it.productCode || ''),
+      String(it.productName || ''),
+      unit,
+      count,
+      pricePiece,
+      priceCarton,
+      Math.round((line + Number.EPSILON) * 100) / 100,
+    ]);
+  }
+  rows.push([]);
+  const total = Number((invoice as any).dynamicsGrandTotal ?? invoice.estimatedGrandTotal ?? (invoice as any).totalAmount ?? grand) || grand;
+  rows.push(['إجمالي المبلغ', '', '', '', '', '', Math.round((total + Number.EPSILON) * 100) / 100]);
+  return rows;
+}
+
+/** تنزيل Excel مبسط للفاتورة (بسيط، بلا باركود، بلا تنسيق فخم). */
+export function downloadSimpleInvoiceExcel(invoice: Invoice): void {
+  const ws = XLSX.utils.aoa_to_sheet(buildSimpleInvoiceRows(invoice));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'فاتورة');
+  const safe = (invoice.invoiceNumber || 'order').replace(/[^\w\u0621-\u064A]/g, '_');
+  XLSX.writeFile(wb, 'فاتورة_مبسطة_' + safe + '.xlsx');
 }

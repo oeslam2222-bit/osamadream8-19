@@ -55,3 +55,64 @@ export function normalizeBranchName(raw?: string | null): CanonicalBranch | null
 export function resolveBranchLabel(raw?: string | null): CanonicalBranch | string {
   return normalizeBranchName(raw) || UNKNOWN_BRANCH;
 }
+
+/**
+ * أسماء مخزن أكتوبر اللي ممكن تيجي في branchStocks (الشيت بيكتبه بأكتر من شكل).
+ * مكان واحد بدل ما كل شاشة تدوّر على اسمين بس وتفوّت الباقي.
+ */
+export const OCTOBER_STOCK_KEYS = [
+  'مخزون اكتوبر',
+  'مخزون أكتوبر',
+  'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)',
+  'متاح اكتوبر',
+  'متاح أكتوبر',
+  'مخزن اكتوبر',
+  'مخزن أكتوبر',
+] as const;
+
+/** رصيد مخزن أكتوبر: العمود الرئيسي، وإلا أول اسم موجود في branchStocks. */
+export function getOctoberStock(p: {
+  mainWarehouseActual?: number;
+  branchStocks?: Record<string, number>;
+}): number {
+  if (p.mainWarehouseActual) return p.mainWarehouseActual;
+  for (const key of OCTOBER_STOCK_KEYS) {
+    const value = p.branchStocks?.[key];
+    if (value !== undefined && value !== null) return Number(value) || 0;
+  }
+  return 0;
+}
+
+/**
+ * رصيد فرع واحد من branchStocks. الشيت بيكتب الفرع باسمين («فرع القاهرة» و«القاهرة»)
+ * ومزامنة D365 بتكتب «فرع القاهرة» — فبنقرا «فرع X» الأول وبعدين «X».
+ * يرجّع undefined لو الفرع مش موجود خالص.
+ */
+export function readBranchStock(
+  branchStocks: Record<string, number> | undefined | null,
+  branch: string
+): number | undefined {
+  if (!branchStocks) return undefined;
+  const bare = String(branch || '').replace(/^فرع\s+/, '').trim();
+  const value = branchStocks[`فرع ${bare}`] ?? branchStocks[bare];
+  return typeof value === 'number' && !Number.isNaN(value) ? value : undefined;
+}
+
+/**
+ * إجمالي رصيد الفروع التشغيلية (من غير أكتوبر). كل فرع بيتحسب مرة واحدة:
+ * الجمع على كل مفاتيح branchStocks كان بيحسب «فرع القاهرة» و«القاهرة» مرتين.
+ */
+export function sumOperationalBranchStock(
+  branchStocks: Record<string, number> | undefined | null
+): number | undefined {
+  if (!branchStocks) return undefined;
+  let total = 0;
+  let countedAny = false;
+  for (const branch of CANONICAL_BRANCHES) {
+    const value = readBranchStock(branchStocks, branch);
+    if (value === undefined) continue;
+    total += Math.max(0, value);
+    countedAny = true;
+  }
+  return countedAny ? total : undefined;
+}

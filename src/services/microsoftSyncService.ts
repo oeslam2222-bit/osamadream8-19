@@ -1,8 +1,20 @@
-import { Invoice, Branch } from '../types';
+import { Invoice, Branch, Product } from '../types';
+import { normalizeSaleUnit, saleUnitLabel } from './productPricing';
 // Excel and PDF engines are loaded on demand: this module is imported by the app
 // shell, and eagerly pulling them in would ship the whole xlsx + jsPDF stack to
 // every rep on first paint.
 import { resolveCustomerFinancials, isBranchMatch, normalizeBranchName } from './arabicMatchingService';
+import { normalizeBarcodeValue, validateOrderLinesBarcode, summarizeBarcodeErrors, type BarcodeLineInput } from './barcodeGuard';
+import { orderedSalesQuantity, salesPriceForUnit, packSizeOf } from './orderUnitPricing';
+import { makeDynamicsFailure, type DynamicsErrorCode } from './orderErrorTaxonomy';
+import {
+  buildLineReference,
+  buildRequestId,
+  canDispatchToDynamics,
+  deriveLifecycle,
+  isFinalApprovedStatus,
+  type OrderLifecycleState,
+} from './orderLifecycle';
 
 /**
  * Microsoft 365 Power Automate direct-invoke webhook.
@@ -24,7 +36,8 @@ const SYNC_TIMEOUT_MS = 30000;
 export function getMicrosoftWebhookUrl(): string {
   try {
     const saved = localStorage.getItem(POWER_AUTOMATE_URL_STORAGE_KEY);
-    if (saved && saved.trim().startsWith('http') && saved.includes('sig=')) return saved.trim();
+    // أي رابط HTTP/HTTPS كافي — متطلبش `sig=` عشان ما نمنعش الإرسال لو التوقيع اتنقل أو الرابط تست.
+    if (saved && saved.trim().startsWith('http')) return saved.trim();
   } catch {
     // ignore localStorage error
   }
@@ -58,6 +71,15 @@ export function markInvoiceDispatched(invoiceId: string): void {
   if (invoiceId) {
     recentDispatches.set(invoiceId, Date.now());
   }
+}
+
+/**
+ * يمسح علامة "تم الإرسال مؤخراً" بعد فشل المحاولة.
+ * من غير المسح، إعادة المحاولة خلال 25 ثانية كانت ترجّع «تم إرسال مسبقاً»
+ * بلا أي إرسال فعلي — يعني الطلبية تضيع من غير ما حد يعرف.
+ */
+export function unmarkInvoiceDispatched(invoiceId: string): void {
+  if (invoiceId) recentDispatches.delete(invoiceId);
 }
 
 export interface MicrosoftOrderPayload {
@@ -100,6 +122,34 @@ export interface MicrosoftOrderPayload {
   subtotal?: number | string;
   discount_amount?: number | string;
   tax_amount?: number | string;
+  /**
+   * معرّف الطلب الفريد (Idempotency) — يُعاد نفس القيمة في كل محاولة،
+   * عشان الـ flow يقدر يميّز "إعادة إرسال لنفس الطلب" عن "طلب جديد"
+   * وما ينشئش Header مكرراً.
+   */
+  request_id?: string;
+  /** أصناف الطلبية — عشان الـPower Automate يعمل Sales order lines في Dynamics. */
+  items?: Array<{
+    item_number: string;
+    unified_code: string;
+    product_name: string;
+    carton_count: number;
+    piece_count: number;
+    carton_quantity: number;
+    unit_price: number;
+    line_total: number;
+    color?: string;
+    item_group?: string;
+    /** وحدة البيع: طقم / قطعة / كرتونة (تُرسل لـDynamics كـSalesUnitSymbol). */
+    sales_unit?: string;
+    /**
+     * الباركود كما هو **نص** (الأصفار البادية محفوظة) — يُرسل لـDynamics
+     * داخل الحقل `item/itemBarCode`. لازم يكون مسجّلاً لنفس `item_number`.
+     */
+    item_barcode?: string;
+    /** مرجع فريد للسطر — يمنع تكرار السطر عند إعادة المحاولة. */
+    line_reference?: string;
+  }>;
 }
 
 export function cleanBase64(str: string | null | undefined): string {
@@ -114,12 +164,227 @@ function safeStr(val: unknown, fallback = ''): string {
   return s || fallback;
 }
 
+/** سطر أمر البيع زي ما الـ flow رجّعه بعد الإنشاء — للمطابقة مع الفاتورة. */
+export interface DynamicsSyncLine {
+  itemNumber: string;
+  quantity: number | string;
+  salesUnit: string;
+  salesPrice: number | string;
+  lineAmount: number | string;
+  /** قراءة إضافية من Dynamics (لو الـ flow رجّعها). */
+  description?: string;
+  currency?: string;
+  inventoryLotId?: string;
+  lineStatus?: string;
+  warehouseId?: string;
+}
+
+/**
+ * إيصال الرفع: رقم أمر البيع + سطوره كما سجّلها Dynamics.
+ *
+ * `verified` = `true` فقط لو **اتأكدنا من وجود السطور والإجمالي داخل
+ * Dynamics** — ومش مجرد HTTP 200/201.
+ */
+export interface DynamicsSyncReceipt {
+  salesOrderNumber: string;
+  invoiceNumber?: string;
+  customerCode?: string;
+  /** إجمالي الهيدر كما رجّعه Dynamics بعد الخصومات والضرائب والمصاريف. */
+  totalAmount?: number | string;
+  currency?: string;
+  lines: DynamicsSyncLine[];
+  receivedAt: string;
+  /** هل تم التحقق من السطور فعلاً داخل Dynamics؟ */
+  verified?: boolean;
+  /** أسباب عدم التحقق / تفاصيل عدم التطابق (للسجل الإداري). */
+  problems?: string[];
+}
+
 export interface MicrosoftSyncResponse {
   success: boolean;
   message: string;
   statusCode?: number;
   error?: string;
   timestamp?: string;
+  /** بيانات أمر البيع اللي اتعمل فعلًا في Dynamics (لو الـ flow بيرجّعها). */
+  receipt?: DynamicsSyncReceipt;
+  /**
+   * هل تم التحقق من أمر البيع داخل Dynamics (Header + Lines)؟
+   * `false` يعني: الإرسال حصل لكن **لم يُؤكد** إنشاء أمر البيع فعلاً.
+   */
+  verified?: boolean;
+  /** تفاصيل عدم التطابق للسجل الإداري (بدون أسرار). */
+  problems?: string[];
+  /** الإرسال انقطع بعد احتمال إنشاء الأوردر → مراجعة يدوية، بلا إعادة تلقائية. */
+  needsReview?: boolean;
+}
+
+function pickValue(obj: any, keys: string[]): any {
+  if (!obj || typeof obj !== 'object') return undefined;
+  for (const key of keys) {
+    const val = obj[key];
+    if (val !== undefined && val !== null && String(val).trim() !== '') return val;
+  }
+  // مطابقة غير حساسة لحالة الأحرف: Dynamics بيرجّع الحقول PascalCase
+  // (SalesPrice / LineAmount / OrderedSalesQuantity / ShippingWarehouseId…)
+  // والتطبيق بيبعت snake_case — لازم الاتنين يتقرو.
+  const lower = new Map<string, string>();
+  for (const k of Object.keys(obj)) lower.set(k.toLowerCase(), k);
+  for (const key of keys) {
+    const actual = lower.get(key.toLowerCase());
+    if (actual === undefined) continue;
+    const val = obj[actual];
+    if (val !== undefined && val !== null && String(val).trim() !== '') return val;
+  }
+  return undefined;
+}
+
+const UNIT_LABELS: Record<string, string> = { carton: 'كرتونة', pcs: 'قطعة', set: 'طقم' };
+
+function unitLabel(value: unknown): string {
+  const raw = safeStr(value);
+  return UNIT_LABELS[raw.toLowerCase()] || raw;
+}
+
+/**
+ * يحوّل جسم استجابة الـ flow لإيصال مفهوم (رقم أمر البيع + السطور).
+ * بيرجّع `null` لو الـ flow لسه بيرد بالجسم القديم الفاضي — الرفع يبقى ناجح زي ما هو.
+ */
+export function parseDynamicsReceipt(body: any): DynamicsSyncReceipt | null {
+  if (!body) return null;
+  const payload = body.receipt ?? body.result ?? body.data ?? body;
+
+  const salesOrderNumber = safeStr(
+    pickValue(payload, ['salesOrderNumber', 'salesOrder', 'orderNumber', 'salesOrderNo', 'SalesOrderNumber'])
+  );
+  const rawLines = pickValue(payload, ['lines', 'items', 'salesOrderLines']);
+  const lines: DynamicsSyncLine[] = Array.isArray(rawLines)
+    ? rawLines
+        .map((line: any) => ({
+          itemNumber: safeStr(pickValue(line, ['itemNumber', 'item_number', 'ItemNumber'])),
+          quantity: pickValue(line, ['quantity', 'orderedQuantity', 'qty', 'orderedSalesQuantity']) ?? '',
+          salesUnit: unitLabel(pickValue(line, ['salesUnit', 'salesUnitSymbol', 'unit', 'sales_unit'])),
+          salesPrice: pickValue(line, ['salesPrice', 'price', 'unitPrice']) ?? '',
+          lineAmount: pickValue(line, ['lineAmount', 'amount', 'line_total', 'lineTotal']) ?? '',
+          description: safeStr(pickValue(line, ['lineDescription', 'description', 'name'])) || undefined,
+          currency: safeStr(pickValue(line, ['currency', 'currencyCode', 'CurrencyCode'])) || undefined,
+          inventoryLotId: safeStr(pickValue(line, ['inventoryLotId', 'lotId'])) || undefined,
+          lineStatus: safeStr(pickValue(line, ['salesOrderLineStatus', 'lineStatus', 'status'])) || undefined,
+          warehouseId: safeStr(pickValue(line, ['shippingWarehouseId', 'warehouseId', 'warehouse'])) || undefined,
+        }))
+        .filter((line) => line.itemNumber || line.quantity !== '')
+    : [];
+
+  const totalAmount = pickValue(payload, ['totalAmount', 'total', 'total_amount', 'grandTotal', 'invoiceTotal']);
+  if (!salesOrderNumber && lines.length === 0 && totalAmount === undefined) return null;
+
+  return {
+    salesOrderNumber,
+    invoiceNumber: safeStr(pickValue(payload, ['invoiceNumber', 'invoice_number'])),
+    customerCode: safeStr(pickValue(payload, ['customerCode', 'customer_code'])),
+    totalAmount,
+    currency: safeStr(pickValue(payload, ['currency', 'Currency', 'currencyCode'])),
+    lines,
+    receivedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * التحقق من أن أمر البيع **فعلاً موجود داخل Dynamics** — مش مجرد HTTP 200.
+ *
+ * يفحص:
+ *  1) وجود `SalesOrderNumber` (إنشاء الهيدر).
+ *  2) وجود **كل** سطر مرسل داخل سطور Dynamics (إنشاء السطور).
+ *  3) قراءة `SalesPrice` و `LineAmount` لكل سطر (السعر المعتمد من المصدر النهائي).
+ *  4) وجود إجمالي الهيدر (لو الـ flow رجّعه) ومطابقته لمجموع السطور إن أمكن.
+ *
+ * @param expectedItems أرقام الأصناف المرسلة من التطبيق.
+ */
+export function verifyDynamicsReceipt(
+  receipt: DynamicsSyncReceipt | null | undefined,
+  expectedItems: string[] = []
+): { ok: boolean; problems: string[] } {
+  const problems: string[] = [];
+  if (!receipt) {
+    problems.push('لم يرجع أي إيصال من الـ flow — لا يمكن تأكيد إنشاء أمر البيع.');
+    return { ok: false, problems };
+  }
+  if (!receipt.salesOrderNumber) {
+    problems.push('الإيصال بلا SalesOrderNumber — إنشاء الهيدر غير مؤكد.');
+  }
+  const expected = [...new Set(expectedItems.map((s) => String(s || '').trim()).filter(Boolean))];
+  const got = receipt.lines.map((l) => String(l.itemNumber || '').trim()).filter(Boolean);
+  const missing: string[] = [];
+
+  if (expected.length > 0) {
+    missing.push(...expected.filter((item) => !got.includes(item)));
+    if (missing.length) problems.push(`سطور غير موجودة داخل Dynamics: ${missing.join(', ')}`);
+    if (got.length === 0) problems.push('Dynamics لم يرجّع أي Sales Order Line — الإنشاء غير مؤكد.');
+  }
+
+  receipt.lines.forEach((line) => {
+    const label = line.itemNumber || '—';
+    if (line.salesPrice === '' || line.salesPrice === undefined || line.salesPrice === null) {
+      problems.push(`السطر ${label}: لم يُقرأ SalesPrice من Dynamics.`);
+    }
+    if (line.lineAmount === '' || line.lineAmount === undefined || line.lineAmount === null) {
+      problems.push(`السطر ${label}: لم يُقرأ LineAmount من Dynamics.`);
+    }
+  });
+
+  // مطابقة الإجمالي: مجموع السطور مقابل إجمالي الهيدر (لو الاتنين متاحين).
+  if (receipt.totalAmount !== undefined && receipt.totalAmount !== '' && receipt.lines.length) {
+    const headerTotal = Number(receipt.totalAmount);
+    const sum = receipt.lines.reduce((acc, l) => {
+      const v = Number(l.lineAmount);
+      return acc + (Number.isFinite(v) ? v : 0);
+    }, 0);
+    if (Number.isFinite(headerTotal) && sum > 0 && Math.abs(headerTotal - sum) > 0.01) {
+      // الاختلاف ممكن يكون ضرائب/خصومات/مصاريف — نسجّله كملاحظة لا كفشل.
+      problems.push(
+        `إجمالي الهيدر (${headerTotal}) يختلف عن مجموع LineAmount (${sum}) — راجع الخصومات والضرائب والمصاريف.`
+      );
+    }
+  } else if (receipt.totalAmount === undefined || receipt.totalAmount === '') {
+    problems.push('إجمالي الهيدر غير مقروء من Dynamics — الإجمالي المعتمد غير مؤكَّد.');
+  }
+
+  // السطور والإجمالي جوه Dynamics هم الفيصل: لازم الهيدر + **كل** السطور
+  // المرسلة موجودة فعلاً (غياب أي سطر = الإنشاء غير مؤكد، مش نجاح).
+  const structuralOk =
+    Boolean(receipt.salesOrderNumber) &&
+    (expected.length === 0
+      ? receipt.lines.length > 0
+      : missing.length === 0 && got.length > 0);
+  return { ok: structuralOk, problems };
+}
+
+/** نص مختصر للمطابقة: بيتحط في رسالة النجاح وفي سجل الأحداث. */
+export function formatDynamicsReceipt(receipt?: DynamicsSyncReceipt | null): string {
+  if (!receipt) return '';
+  const head: string[] = [];
+  if (receipt.salesOrderNumber) head.push(`أمر بيع #${receipt.salesOrderNumber}`);
+  if (receipt.totalAmount !== undefined && receipt.totalAmount !== '') {
+    const num = Number(receipt.totalAmount);
+    head.push(
+      `الإجمالي ${
+        Number.isFinite(num) ? num.toLocaleString('ar-EG', { minimumFractionDigits: 2 }) : String(receipt.totalAmount)
+      }${receipt.currency ? ` ${receipt.currency}` : ''}`
+    );
+  }
+  if (receipt.lines.length) head.push(`${receipt.lines.length} صنف`);
+
+  const detail = receipt.lines
+    .map((line) => {
+      const price = Number(line.salesPrice);
+      const amount = Number(line.lineAmount);
+      return `${line.itemNumber || '—'}: ${line.quantity} ${line.salesUnit || ''}${
+        Number.isFinite(price) ? ` × ${price.toLocaleString('ar-EG')}` : ''
+      }${Number.isFinite(amount) ? ` = ${amount.toLocaleString('ar-EG')}` : ''}`;
+    })
+    .join(' | ');
+
+  return `${head.join(' • ')}${detail ? ` — ${detail}` : ''}`;
 }
 
 /**
@@ -239,23 +504,102 @@ function buildEmailContent(
 }
 
 /**
- * Dispatches an approved order directly to Microsoft 365 Power Automate
+ * دليل اعتماد الإدارة قبل الإرسال إلى Dynamics.
+ *
+ * الطلبات **القديمة** (اللي اعتمدت قبل وجود سجل الموافقة المزدوج) حالتها
+ * العربية «معتمدة / معتمدة ومصروفة من المخزن» هي دليل الاعتماد — منعها
+ * كان هيكسر تكامل شغّال بدون سبب. أما الطلبات الجديدة فلا بد من سجل إدارة
+ * صريح (`managementApprovedBy` + `managementApprovedAt`).
+ */
+function approvalEvidence(invoice: Invoice): { stage2ApprovedBy: string | null; stage2ApprovedAt: string | null } {
+  if (isFinalApprovedStatus(invoice.status)) {
+    return {
+      stage2ApprovedBy: invoice.managementApprovedBy || invoice.supervisorName || 'legacy-status',
+      stage2ApprovedAt: invoice.managementApprovedAt || invoice.createdAt || invoice.date || new Date().toISOString(),
+    };
+  }
+  return {
+    stage2ApprovedBy: invoice.managementApprovedBy ?? null,
+    stage2ApprovedAt: invoice.managementApprovedAt ?? null,
+  };
+}
+
+/** دورة الحياة المُشتقّة للفاتورة — تُستخدم لكل بوابات الإرسال. */
+export function lifecycleOfInvoice(invoice: Invoice): OrderLifecycleState {
+  return deriveLifecycle({
+    status: invoice.status,
+    lifecycleState: invoice.lifecycleState,
+    dynamicsOrderNo: invoice.dynamicsOrderNo,
+    dynamicsStatus: invoice.dynamicsStatus,
+    dynamicsError: invoice.dynamicsError,
+    dynamicsInvoiceNo: invoice.dynamicsInvoiceNo,
+    reservationStatus: invoice.reservationStatus,
+    stockCheckStatus: invoice.stockCheckStatus,
+    supervisorApprovedAt: invoice.supervisorApprovedAt,
+    managementApprovedAt: invoice.managementApprovedAt,
+    cancelledAt: invoice.cancelledAt,
+  });
+}
+
+/** بناء سطور التحقق من الباركود من أصناف الفاتورة. */
+function buildBarcodeLines(invoice: Invoice): BarcodeLineInput[] {
+  return (invoice.items || []).map((item: any) => ({
+    itemNumber: String(item?.productCode || item?.unifiedCode || '').trim(),
+    // الباركود يُؤخذ من السطر نفسه، وإلا من مرجع المنتج — بلا أي قيمة بديلة.
+    barcode: item?.barcode !== undefined && item?.barcode !== null ? item.barcode : item?.product?.barcode,
+    productName: item?.productName || item?.product?.name,
+    product: (item?.product as Product | undefined) ?? null,
+  }));
+}
+
+/**
+ * إرسال مُعتمد إلى Microsoft 365 Power Automate
  * - Resolves customer code, debt, due amount accurately
  * - Prevents duplicate automatic dispatches
  * - Generates PDF (base64) and Excel (base64) in-memory
+ *
+ * ⛔ البوابات (قبل أي اتصال):
+ *   1) لا إرسال قبل الاعتماد النهائي من الإدارة.
+ *   2) لا إرسال لو الباركود لا يطابق ItemNumber في أي سطر.
  */
+/**
+ * ⛔ المرحلة 2: الإرسال المباشر من المتصفح **مقفول نهائياً**.
+ *
+ * رابط Power Automate (فيه `sig` سري) والباركود ممنوع يوصلوا للمتصفح. المسار
+ * الوحيد بقي طابور السيرفر: `supabase/functions/d365-push` عبر
+ * `enqueueInvoiceDispatch`. الدالة دي تفضل كمرجع لمنطق البوابات والتحقق
+ * (تستخدمها الاختبارات في بيئة Node فقط) وترفض أي تشغيل في المتصفح الحقيقي.
+ */
+function isBrowserAppRuntime(): boolean {
+  if (typeof window === 'undefined' || typeof (window as any).document === 'undefined') return false;
+  const env = (import.meta as any)?.env;
+  if (env?.VITEST || env?.MODE === 'test') return false;
+  return true;
+}
+
 export async function sendOrderToMicrosoft365(
   invoice: Invoice,
   submittedBy?: string,
   branches: Branch[] = [],
   companyEmail?: string,
-  options?: { force?: boolean }
+  options?: { force?: boolean; catalog?: Product[] | null }
 ): Promise<MicrosoftSyncResponse> {
-  const webhookUrl = getMicrosoftWebhookUrl();
-  if (!webhookUrl) {
+  if (isBrowserAppRuntime()) {
     return {
       success: false,
-      message: 'رابط إشعارات مايكروسوفت غير مهيأ على هذا الجهاز. اطلب من مدير النظام إضافته من إعدادات الشركة.',
+      message:
+        'الإرسال المباشر من المتصفح مقفول — الطلبية بتتبعت من طابور السيرفر الآمن. اضغط «إرسال الطلبية للنظام» تاني.',
+      error: 'BROWSER_DISPATCH_DISABLED',
+      timestamp: new Date().toLocaleTimeString('ar-EG'),
+    };
+  }
+
+  const webhookUrl = getMicrosoftWebhookUrl();
+  if (!webhookUrl) {
+    console.warn('[Power Automate] no webhook URL saved on this device');
+    return {
+      success: false,
+      message: 'رابط Power Automate غير مهيأ على هذا الجهاز. افتح الإعدادات → التكاملات → الصق الرابط → حفظ.',
       error: 'Missing webhook URL',
     };
   }
@@ -265,6 +609,51 @@ export async function sendOrderToMicrosoft365(
       success: false,
       message: 'بيانات الفاتورة غير صحيحة.',
     };
+  }
+
+  const requestId = buildRequestId(invoice.id || invoice.invoiceNumber || '');
+  const failGate = (code: DynamicsErrorCode, detail: string, extra?: { availableQty?: number }): MicrosoftSyncResponse => {
+    const failure = makeDynamicsFailure(code, detail, { availableQty: extra?.availableQty });
+    console.warn('[Power Automate] gate blocked dispatch', { invoiceNumber: invoice.invoiceNumber, code });
+    saveOrderDispatchRecord(invoice.id, false, `${code}: ${failure.detail}`);
+    return {
+      success: false,
+      message: failure.message,
+      error: failure.detail,
+      timestamp: new Date().toLocaleTimeString('ar-EG'),
+    };
+  };
+
+  // ── بوابة 1: الاعتماد النهائي ────────────────────────────────────────
+  const lifecycle = lifecycleOfInvoice(invoice);
+  const dispatchGate = canDispatchToDynamics(lifecycle, approvalEvidence(invoice));
+  if (!dispatchGate.allowed) {
+    // مش خطأ في Dynamics: الطلبية لسه ما اعتمدت نهائيًا. بنرجّع سبب البوابة
+    // كما هو (عربي واضح للمندوب) **من غير** تصنيفه كفشل إنشاء أمر بيع، ومن غير
+    // ما نسجّل محاولة إرسال — مفيش fetch أصلاً.
+    console.warn('[Power Automate] dispatch blocked before final approval', {
+      invoiceNumber: invoice.invoiceNumber,
+      lifecycle,
+      reason: dispatchGate.reason,
+    });
+    return {
+      success: false,
+      message: dispatchGate.reason,
+      error: `DISPATCH_BLOCKED_NOT_APPROVED (lifecycle=${lifecycle}): ${dispatchGate.reason}`,
+      timestamp: new Date().toLocaleTimeString('ar-EG'),
+    };
+  }
+
+  // ── بوابة 2: مطابقة الباركود (تتوقف قبل أي اتصال) ───────────────────
+  const barcodeLines = buildBarcodeLines(invoice);
+  const hasAnyBarcode = barcodeLines.some((l) => normalizeBarcodeValue(l.barcode) !== '');
+  // طلب قديم بلا أي بيانات باركود → نسمح بغيابها (وممنوع نخترع قيمة وهمية)
+  // ونكمل بنفس سلوك اليوم؛ أما الطلبات اللي معاها باركود فنطبق الصرامة كاملة.
+  const barcodeCheck = validateOrderLinesBarcode(barcodeLines, options?.catalog ?? null, {
+    allowMissing: !hasAnyBarcode,
+  });
+  if (!barcodeCheck.ok) {
+    return failGate('BARCODE_MISMATCH', summarizeBarcodeErrors(barcodeCheck.errors));
   }
 
   // Prevent duplicate automated notifications within 25 seconds unless forced
@@ -371,10 +760,54 @@ export async function sendOrderToMicrosoft365(
       subtotal: Number(invoice.subtotal || 0),
       discount_amount: Number(invoice.discountAmount || 0),
       tax_amount: Number(invoice.taxAmount || 0),
+
+      // Idempotency: نفس القيمة في كل محاولة — الـ flow ما ينشئش Header مكرراً.
+      request_id: requestId,
+
+      // الأصناف: يقرأها الـflow لإنشاء Sales order lines في Dynamics
+      items: (invoice.items || []).map((item: any, idx: number) => {
+        const itemNumber = safeStr(item.productCode || item.unifiedCode);
+        // الباركود نص كما هو (أصفار بادية محفوظة) — بلا أي قيمة بديلة وهمية.
+        const rawBarcode = item.barcode !== undefined && item.barcode !== null ? item.barcode : item.product?.barcode;
+        return {
+          item_number: itemNumber,
+          unified_code: safeStr(item.unifiedCode),
+          product_name: safeStr(item.productName),
+          carton_count: Number(item.cartonCount || 0),
+          piece_count: Number(item.pieceCount || 0),
+          // ⚠️ `carton_quantity` = **شدة الكرتونة (pack size)**، ليس الكمية المطلوبة!
+          carton_quantity: packSizeOf(item as any),
+          unit_price: Number(item.appliedPrice || item.pricePerCarton || item.unitPrice || 0),
+          // العدد الفعلي بالوحدة + السعر لكل وحدة (مرجعي؛ النهائي من Dynamics).
+          // `OrderedSalesQuantity` = الكمية كما هي للباركود المحدد، **بدون ضرب في الشدة**.
+          ordered_sales_quantity: orderedSalesQuantity(item as any),
+          quantity: orderedSalesQuantity(item as any),
+          sales_price: salesPriceForUnit(item as any),
+          line_total: Number(item.netTotal || item.totalPrice || item.totalBeforeTax || 0),
+          // نبعت الحقول دي دايمًا (حتى لو فاضية) عشان الـschema بتطلبها.
+          color: safeStr(item.color),
+          item_group: safeStr(item.itemGroup),
+          // وحدة البيع (طقم / قطعة / كرتونة) — الافتراضي "كرتونة".
+          // بتتحط كـ SalesUnitSymbol في سطر أمر البيع بالـDynamics.
+          sales_unit: saleUnitLabel(
+            normalizeSaleUnit(item.saleUnit ?? item.product?.saleUnit) ?? 'carton'
+          ),
+          // الحقل التقني للباركود: item/itemBarCode (كما في الاختبار الناجح)
+          item_barcode: normalizeBarcodeValue(rawBarcode),
+          // مرجع فريد للسطر — يمنع تكرار السطر عند إعادة المحاولة.
+          line_reference: item.lineReference || buildLineReference(requestId, idx, itemNumber),
+        };
+      }),
     };
 
     // Mark as dispatched before fetch to prevent double hits
     markInvoiceDispatched(invoice.id);
+    console.info('[Power Automate] sending', {
+      invoiceNumber: safeInvNum,
+      customer: payload.customer_name,
+      itemsCount: payload.items?.length || 0,
+      hasWebhook: Boolean(webhookUrl),
+    });
 
     // 5. HTTP POST to Microsoft Power Automate
     // The webhook is a third-party endpoint, so the request gets a hard timeout.
@@ -397,17 +830,20 @@ export async function sendOrderToMicrosoft365(
       const detail = isTimeout
         ? `انتهت مهلة الاتصال بعد ${SYNC_TIMEOUT_MS / 1000} ثانية`
         : err?.message || String(err);
+      const failure = makeDynamicsFailure(
+        isTimeout ? 'POWER_AUTOMATE_TIMEOUT' : 'HEADER_CREATION_FAILED',
+        detail
+      );
       const result: MicrosoftSyncResponse = {
         success: false,
-        message: isTimeout
-          ? 'انتهت مهلة الاتصال بخادم Power Automate. تأكد من الإنترنت ثم أعد الإرسال.'
-          : 'فشل الاتصال برابط مايكروسوفت Power Automate',
-        error: detail,
+        message: failure.message,
+        error: failure.detail,
         timestamp: new Date().toLocaleTimeString('ar-EG'),
       };
       // A timed-out request may still reach the flow, so the dispatch is not
-      // recorded as sent: the user must be able to retry.
-      saveOrderDispatchRecord(invoice.id, false, detail);
+      // recorded as sent: the user must be able to retry immediately.
+      unmarkInvoiceDispatched(invoice.id);
+      saveOrderDispatchRecord(invoice.id, false, `${failure.code}: ${failure.detail}`);
       return result;
     } finally {
       clearTimeout(timeoutId);
@@ -416,24 +852,88 @@ export async function sendOrderToMicrosoft365(
     const isOk = response.ok || response.status === 202 || response.status === 200;
 
     if (isOk) {
+      // الـ flow بيرجّع بيانات أمر البيع اللي اتعمل فعلًا (رقم الأمر + السطور)،
+      // فبنحتفظ بيها للمطابقة وبنعرض ملخصها في رسالة النجاح.
+      let receipt: DynamicsSyncReceipt | null = null;
+      try {
+        const bodyText = await response.text();
+        if (bodyText && bodyText.trim()) receipt = parseDynamicsReceipt(JSON.parse(bodyText));
+      } catch {
+        // الـ flow ممكن يرد فاضي (202) — الرفع نفسه حصل، بس الإنشاء **غير مؤكَّد**
+      }
+
+      // ⛔ HTTP 200 وحده مش دليل نجاح — لازم نتأكد من الهيدر والسطور جوّا Dynamics.
+      const expectedItems = (invoice.items || [])
+        .map((item: any) => String(item?.productCode || item?.unifiedCode || '').trim())
+        .filter(Boolean);
+      const verification = verifyDynamicsReceipt(receipt, expectedItems);
+
+      if (receipt && !verification.ok) {
+        const failure = makeDynamicsFailure(
+          receipt.salesOrderNumber ? 'LINE_CREATION_FAILED' : 'HEADER_CREATION_FAILED',
+          verification.problems.join(' | ')
+        );
+        console.warn('[Power Automate] receipt verification failed', verification.problems);
+        unmarkInvoiceDispatched(invoice.id);
+        saveOrderDispatchRecord(invoice.id, false, `${failure.code}: ${failure.detail}`);
+        return {
+          success: false,
+          statusCode: response.status,
+          message: failure.message,
+          error: failure.detail,
+          timestamp: new Date().toLocaleTimeString('ar-EG'),
+          receipt: { ...receipt, verified: false, problems: verification.problems },
+          verified: false,
+          problems: verification.problems,
+        };
+      }
+
+      if (!receipt) {
+        // الـ flow القديم بيرجّع جسم فاضي — نبلّغ بصراحة إن الإنشاء لم يُؤكَّد
+        // (ممنوع نقول "تم بنجاح" لمجرد 200).
+        const msg = `تم إرسال الطلبية #${safeInvNum} إلى Power Automate — لكن الـ flow لم يرجع رقم أمر البيع، لذا إنشاء أمر البيع في Dynamics غير مؤكَّد بعد. افتح الطلبية لاحقاً للمتابعة.`;
+        saveOrderDispatchRecord(invoice.id, true, 'receipt missing — unverified', undefined);
+        return {
+          success: true,
+          statusCode: response.status,
+          message: msg,
+          timestamp: new Date().toLocaleTimeString('ar-EG'),
+          verified: false,
+          problems: verification.problems,
+        };
+      }
+
+      const receiptText = formatDynamicsReceipt(receipt);
+      const verifiedReceipt: DynamicsSyncReceipt = { ...receipt, verified: true, problems: verification.problems };
+      const totalNote = verification.problems.length ? ` ⚠️ ${verification.problems[0]}` : '';
       const result: MicrosoftSyncResponse = {
         success: true,
         statusCode: response.status,
-        message: `تم إرسال الطلبية وملفات PDF و Excel إلى مايكروسوفت 365 بنجاح! 📨 (${allEmails || 'بدون بريد محدد'})`,
+        message: `تم إنشاء أمر البيع #${safeInvNum} في Dynamics وتأكيد ${
+          receipt.lines.length
+        } سطر داخل النظام! 📨${receiptText ? ` — ${receiptText}` : ''}${totalNote} (${allEmails || 'بدون بريد محدد'})`,
         timestamp: new Date().toLocaleTimeString('ar-EG'),
+        receipt: verifiedReceipt,
+        verified: true,
+        problems: verification.problems,
       };
-      saveOrderDispatchRecord(invoice.id, true);
+      saveOrderDispatchRecord(invoice.id, true, undefined, verifiedReceipt);
       return result;
     } else {
       const errText = await response.text().catch(() => '');
+      const failure = makeDynamicsFailure(
+        response.status === 409 ? 'DUPLICATE_REQUEST' : 'HEADER_CREATION_FAILED',
+        `HTTP ${response.status}: ${errText}`
+      );
       const result: MicrosoftSyncResponse = {
         success: false,
         statusCode: response.status,
-        message: `تعذر الإرسال إلى مايكروسوفت (كود: ${response.status})`,
-        error: errText,
+        message: failure.message,
+        error: failure.detail,
         timestamp: new Date().toLocaleTimeString('ar-EG'),
       };
-      saveOrderDispatchRecord(invoice.id, false, `HTTP ${response.status}: ${errText}`);
+      unmarkInvoiceDispatched(invoice.id);
+      saveOrderDispatchRecord(invoice.id, false, `${failure.code}: HTTP ${response.status}: ${errText}`);
       return result;
     }
   } catch (err: any) {
@@ -444,6 +944,7 @@ export async function sendOrderToMicrosoft365(
       error: err?.message || String(err),
       timestamp: new Date().toLocaleTimeString('ar-EG'),
     };
+    unmarkInvoiceDispatched(invoice.id);
     saveOrderDispatchRecord(invoice.id, false, err?.message || String(err));
     return result;
   }
@@ -547,15 +1048,23 @@ export async function testMicrosoftWebhookConnection(): Promise<MicrosoftSyncRes
   }
 }
 
-function saveOrderDispatchRecord(invoiceId: string, success: boolean, error?: string): void {
+function saveOrderDispatchRecord(
+  invoiceId: string,
+  success: boolean,
+  error?: string,
+  receipt?: DynamicsSyncReceipt
+): void {
   try {
     const key = `ms_dispatch_${invoiceId}`;
+    // بنحتفظ بإيصال آخر رفع ناجح حتى لو المحاولة الجديدة فشلت، عشان المطابقة ما تضيعش.
+    const previous = getOrderDispatchRecord(invoiceId);
     localStorage.setItem(
       key,
       JSON.stringify({
         success,
         time: new Date().toISOString(),
         error,
+        receipt: receipt ?? previous?.receipt,
       })
     );
   } catch {
@@ -563,7 +1072,9 @@ function saveOrderDispatchRecord(invoiceId: string, success: boolean, error?: st
   }
 }
 
-export function getOrderDispatchRecord(invoiceId: string): { success: boolean; time: string; error?: string } | null {
+export function getOrderDispatchRecord(
+  invoiceId: string
+): { success: boolean; time: string; error?: string; receipt?: DynamicsSyncReceipt } | null {
   try {
     const val = localStorage.getItem(`ms_dispatch_${invoiceId}`);
     return val ? JSON.parse(val) : null;

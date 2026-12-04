@@ -1,5 +1,6 @@
 import { COMPANY_INFO } from '../data/mockData';
 import { Invoice } from '../types';
+import { normalizeSaleUnit, saleUnitLabel } from './productPricing';
 
 /**
  * Format Egyptian Pound currency as standard monetary amount.
@@ -56,9 +57,10 @@ export function formatArabicDate(dateStr: string): string {
  * Generate formatted WhatsApp message for fast sharing with customer or management
  */
 export function generateWhatsAppMessage(invoice: Invoice): string {
-  const itemsText = invoice.items
+  const itemsText = (invoice.items || [])
     .map((item, i) => {
-      const cartonsStr = item.cartonCount > 0 ? `${item.cartonCount} كرتونة` : '';
+      const unit = saleUnitLabel(normalizeSaleUnit(item.saleUnit) ?? 'carton');
+      const cartonsStr = item.cartonCount > 0 ? `${item.cartonCount} ${unit}` : '';
       const piecesStr = item.pieceCount > 0 ? `${item.pieceCount} قطعة` : '';
       const qtyStr = [cartonsStr, piecesStr].filter(Boolean).join(' + ');
       return `🔹 *${i + 1}. ${item.productName}* (${item.productCode})\n   📦 الكمية: ${qtyStr} (إجمالي ${item.totalUnits} ق)\n   💰 السعر: ${formatCurrency(item.netTotal)}`;
@@ -85,7 +87,7 @@ ${itemsText}
 
 ━━━━━━━━━━━━━━━━━━━
 📊 *الملخص المالي للفاتورة:*
-📦 إجمالي الكراتين: *${invoice.totalCartons}* كرتونة
+📦 إجمالي الكراتين: *${invoice.totalCartons}* كرتونة${invoice.totalPieces > 0 ? ` • *${invoice.totalPieces}* قطعة` : ''}
 💵 ${invoice.discountAmount > 0 ? `المجموع قبل الخصم: ${formatCurrency(invoice.subtotal)}` : `إجمالي الفاتورة: ${formatCurrency(invoice.subtotal)}`}
 ${invoice.discountAmount > 0 ? `🏷️ الخصم التجاري الممنوح (${invoice.discountPercentage}%): -${formatCurrency(invoice.discountAmount)}\n` : ''}━━━━━━━━━━━━━━━━━━━
 ✨ *إجمالي الفاتورة الصافي النهائي:* 

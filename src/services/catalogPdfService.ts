@@ -25,8 +25,10 @@ export interface CatalogPdfItem {
   unifiedCode?: string;
   brand?: string;
   imageUrl: string;
-  /** سعر الكرتونة — بيتعرض بس لو showPrice مفعّل */
+  /** سعر الوحدة اللي بتتباع (طقم/قطعة/كرتونة) — بيتعرض بس لو showPrice مفعّل */
   price?: number;
+  /** اسم الوحدة جنب السعر: طقم / قطعة / كرتونة */
+  unitLabel?: string;
 }
 
 export interface CatalogPdfProgress {
@@ -88,6 +90,8 @@ async function downscaleBlob(blob: Blob): Promise<string | null> {
     if (!ctx) return await blobToDataUrl(blob);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bmp, 0, 0, w, h);
     if (typeof bmp.close === 'function') bmp.close();
     return canvas.toDataURL('image/jpeg', 0.88);
@@ -121,6 +125,8 @@ function loadViaImageElement(src: string, timeoutMs: number): Promise<string | n
         if (!ctx) return resolve(null);
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, w, h);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, w, h);
         resolve(canvas.toDataURL('image/jpeg', 0.88));
       } catch {
@@ -182,6 +188,32 @@ async function loadCatalogImage(rawSrc: string, timeoutMs = 9000): Promise<strin
 
 const formatPrice = (value: number): string => `${Math.round(value).toLocaleString('en-US')} ج.م`;
 
+/**
+ * تحميل خطوط الواجهة فعلياً قبل الرسم. `document.fonts.ready` لوحده مايضمنش
+ * إن Cairo/Tajawal محمّلين لو لسه ما استُخدموش في الصفحة، وساعتها html2canvas
+ * بيرسم بخط بديل — ده اللي كان بيخلي نص الـ PDF مختلف عن الشاشة.
+ */
+async function ensureCatalogFonts(): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts) return;
+  const specs = [
+    '900 58px Cairo',
+    '900 20px Cairo',
+    '800 14px Cairo',
+    '700 14px Cairo',
+    '900 16px Tajawal',
+    '700 14px Tajawal',
+  ];
+  try {
+    await Promise.race([
+      Promise.all(specs.map((s) => document.fonts.load(s).catch(() => null))),
+      new Promise((resolve) => setTimeout(resolve, 2500)),
+    ]);
+    await document.fonts.ready;
+  } catch {
+    /* الخط البديل مقبول — مش هنوقف الكتالوج */
+  }
+}
+
 const mount = (html: string): HTMLDivElement => {
   const el = document.createElement('div');
   el.style.cssText = `position:fixed;left:0;top:0;width:${PAGE_W}px;height:${PAGE_H}px;z-index:9999999;pointer-events:none;background:#ffffff;`;
@@ -233,7 +265,10 @@ export async function buildCatalogPdf(
         unifiedCode: it.unifiedCode,
         brand: it.brand,
         dataUrl,
-        priceText: options.showPrice && it.price && it.price > 0 ? formatPrice(it.price) : undefined,
+        priceText:
+          options.showPrice && it.price && it.price > 0
+            ? `${formatPrice(it.price)}${it.unitLabel ? ` / ${it.unitLabel}` : ''}`
+            : undefined,
       });
     });
     report('images', Math.min(i + batch.length, items.length), items.length, failed);
@@ -250,11 +285,17 @@ export async function buildCatalogPdf(
   const totalPagesAll = chunks.reduce((sum, c) => sum + Math.ceil(c.length / perPage) + 1, 0);
   let donePages = 0;
 
+  // مرة واحدة قبل أي صفحة: يضمن إن الخط العربي محمّل فعلاً.
+  await ensureCatalogFonts();
+
   const dateLabel = new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
   const dateStamp = new Date().toISOString().slice(0, 10);
   const sectorName = sectorLabel(options.sector).replace(/\s+/g, '_');
 
-  const renderPage = async (html: string): Promise<string> => {
+  const renderPage = async (
+    html: string,
+    quality: { scale: number; jpeg: number } = { scale: 2, jpeg: 0.92 }
+  ): Promise<string> => {
     const el = mount(html);
     try {
       if (document.fonts?.ready) {
@@ -264,9 +305,10 @@ export async function buildCatalogPdf(
           /* تجاهل */
         }
       }
-      await new Promise((r) => setTimeout(r, 90));
+      await new Promise((r) => setTimeout(r, 120));
       const canvas = await html2canvas(el, {
-        scale: 1.8,
+        // دقة أعلى + جودة JPEG أعلى = حواف نص عربي أنضف من غير تغيير أي لون/خلفية.
+        scale: quality.scale,
         useCORS: true,
         allowTaint: false,
         logging: false,
@@ -276,7 +318,7 @@ export async function buildCatalogPdf(
         windowWidth: PAGE_W,
         windowHeight: PAGE_H,
       });
-      return canvas.toDataURL('image/jpeg', 0.86);
+      return canvas.toDataURL('image/jpeg', quality.jpeg);
     } finally {
       if (document.body.contains(el)) document.body.removeChild(el);
     }
@@ -289,6 +331,16 @@ export async function buildCatalogPdf(
     const pdf = new JsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
     const pw = pdf.internal.pageSize.getWidth();
     const ph = pdf.internal.pageSize.getHeight();
+    try {
+      pdf.setProperties({
+        title: `كتالوج الأصناف — ${sectorLabel(options.sector)}`,
+        subject: options.subtitle || 'الأصناف المتاحة حالياً',
+        author: 'مجموعة الطنطاوي — دريم للتجارة والتوزيع',
+        creator: 'Dream Tantawy Catalog',
+      });
+    } catch {
+      /* metadata مش حرجة */
+    }
 
     // الغلاف
     if (cancelled()) throw new Error('cancelled');
@@ -301,7 +353,8 @@ export async function buildCatalogPdf(
         mosaic: chunk.slice(0, 6).map((i) => i.dataUrl),
         partLabel: chunks.length > 1 ? `الجزء ${c + 1} من ${chunks.length}` : undefined,
         contactLine: options.contactLine,
-      })
+      }),
+      { scale: 1.9, jpeg: 0.92 }
     );
     pdf.addImage(cover, 'JPEG', 0, 0, pw, ph, undefined, 'FAST');
     donePages += 1;

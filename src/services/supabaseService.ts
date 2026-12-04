@@ -4,6 +4,8 @@ import { pickUserColumns, sanitizeSupervisorId } from './userRowPayload';
 import { resolveCustomerBalanceValue, resolveCustomerDuesValue } from './customerDues';
 import { idbGet, idbSet } from './storageService';
 import { normalizeArabicText } from './arabicMatchingService';
+import { normalizeSaleUnit, saleUnitLabel } from './productPricing';
+import { parseNumericValue } from './numericParsing';
 import { classifyError, handleSupabaseError, withRetry, isOfflineNow, isSlowConnection, NetworkErrorType } from './networkErrorHandler';
 import { APP_VERSION, notifyOutdatedClient } from './clientVersion';
 import {
@@ -13,6 +15,13 @@ import {
   extractVisitGeoFromNotes,
 } from './geoVerificationService';
 import { encodeTargetNotesWithSector, extractTargetSectorFromNotes, inferTargetSector } from './targetService';
+import {
+  INTEGRATION_COLUMN_FAMILIES,
+  invoiceIntegrationPayload,
+  isIntegrationColumn,
+  mapOrderIntegrationRow,
+  selectWithIntegrationColumns,
+} from './orderIntegrationPersistence';
 
 export const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').trim();
 export const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
@@ -715,6 +724,65 @@ function buildSelectList(table: string, columns: string[]): string {
   const missing = activeMissingColumns(table);
   const kept = columns.filter((column) => !missing.has(column));
   return kept.length > 0 ? kept.join(',') : '*';
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   أعمدة التكامل (دورة الحياة / الاعتماد / الحجز / نتيجة Dynamics).
+   كل عائلة بتتفحص **مرة واحدة لكل جدول لكل جلسة**: لو أي عمود فيها ناقص
+   (الـmigration لسه ما اتنفذش) بنشيل العائلة كلها من القراءة والكتابة
+   بدل ما نوقع كل الفواتير في خطأ 42703.
+   ══════════════════════════════════════════════════════════════════════ */
+type ColumnFamilyState = 'available' | 'missing';
+const integrationColumnState: Record<string, ColumnFamilyState> = {};
+
+async function integrationFamilyAvailable(table: string, familyIndex: number): Promise<boolean> {
+  const key = `${table}:${familyIndex}`;
+  const cached = integrationColumnState[key];
+  if (cached) return cached === 'available';
+
+  const family = INTEGRATION_COLUMN_FAMILIES[familyIndex] || [];
+  if (family.length === 0) return false;
+
+  try {
+    // بنفحص **كل** أعمدة العائلة معاً: لو واحد ناقص الخطأ بيجيب اسمه،
+    // وبنشيل العائلة كلها (لأنها بتيجي من نفس الـmigration).
+    const { error } = await supabase.from(table).select(['id', ...family].join(',')).limit(1);
+    if (error && extractMissingColumn(error)) {
+      integrationColumnState[key] = 'missing';
+      family.forEach((column) => rememberMissingColumn(table, column));
+      return false;
+    }
+    integrationColumnState[key] = 'available';
+    return true;
+  } catch {
+    // مشكلة مؤقتة (شبكة/RLS): نفترض الأعمدة موجودة — الكتابة بتقع على
+    // مسار الرجوع الآمن لو طلع غير كده.
+    return true;
+  }
+}
+
+/** يبني حقول التكامل لجدول معيّن بعد التأكد من توفر عائلاتها عليه. */
+async function buildInvoiceIntegrationFields(table: 'invoices' | 'orders', invoice: Invoice): Promise<Record<string, unknown>> {
+  const [legacyOk, lifecycleOk, d365TrackingOk] = await Promise.all([
+    integrationFamilyAvailable(table, 0),
+    integrationFamilyAvailable(table, 1),
+    integrationFamilyAvailable(table, 2),
+  ]);
+  return invoiceIntegrationPayload(invoice, {
+    includeLegacyDynamicsColumns: legacyOk,
+    includeLifecycleColumns: lifecycleOk,
+    includeD365Tracking: d365TrackingOk,
+  });
+}
+
+/** لو الرفض كان 42703 على عمود تكامل → نعلّم العائلة ناقصة ونرجّع الحقول من غيرها. */
+async function dropIntegrationFamilyOnMissingColumn(table: 'invoices' | 'orders', err: any, invoice: Invoice): Promise<Record<string, unknown>> {
+  const missing = extractMissingColumn(err);
+  if (!missing || !isIntegrationColumn(missing)) return {};
+  rememberMissingColumn(table, missing);
+  const idx = INTEGRATION_COLUMN_FAMILIES.findIndex((f) => (f as readonly string[]).includes(missing));
+  if (idx >= 0) integrationColumnState[`${table}:${idx}`] = 'missing';
+  return buildInvoiceIntegrationFields(table, invoice);
 }
 
 const CUSTOMERS_FULL_SELECT_COLUMNS = [
@@ -3096,7 +3164,81 @@ export async function fetchInvoiceRowsByIds(ids: string[]): Promise<any[]> {
   return rows;
 }
 
-export async function saveInvoiceToSupabase(invoice: Invoice): Promise<{ success: boolean; error?: string }> {
+/**
+ * رقم الطلبية النهائي على السيرفر. السيرفر (trigger fix_unique_order_numbers.sql)
+ * بيدّي رقم جديد لأي طلبية توصل برقم مستخدم، فبنقراه بعد الحفظ عشان الموبايل
+ * يعرض ويطبع نفس الرقم اللي هيروح لـ Dynamics. أي خطأ هنا = نسيب الرقم المحلي.
+ */
+async function readServerInvoiceNumber(
+  table: 'invoices' | 'orders',
+  invoice: Invoice
+): Promise<string | undefined> {
+  try {
+    const { data, error } = await supabase
+      .from(table)
+      .select('invoice_number')
+      .eq('id', invoice.id)
+      .maybeSingle();
+    if (error || !data) return undefined;
+    const serverNumber = String((data as any).invoice_number || '').trim();
+    return serverNumber && serverNumber !== invoice.invoiceNumber ? serverNumber : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * الأرقام النهائية لمجموعة طلبيات بعد رفع طابور الأوفلاين (طلب واحد).
+ * بيرجّع بس اللي رقمها على السيرفر مختلف عن المحلي.
+ */
+/** أعلى رقم طلبية على السيرفر لبادئة مندوب (DRM-2026-0042-) — طلب صغير وقت الدخول. */
+export async function fetchLatestInvoiceNumberForPrefix(prefix: string): Promise<string | undefined> {
+  const clean = String(prefix || '').trim();
+  if (!clean || !isSupabaseConfigured) return undefined;
+  try {
+    const { data, error } = await supabase
+      .from('orders')
+      .select('invoice_number')
+      .like('invoice_number', `${clean}%`)
+      .order('invoice_number', { ascending: false })
+      .limit(1);
+    if (error || !data || data.length === 0) return undefined;
+    return String((data[0] as any).invoice_number || '').trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function fetchServerInvoiceNumbers(
+  invoices: Invoice[]
+): Promise<Map<string, string>> {
+  const changed = new Map<string, string>();
+  const localById = new Map(invoices.map((inv) => [inv.id, inv.invoiceNumber]));
+  const ids = Array.from(localById.keys()).filter(Boolean);
+  if (ids.length === 0) return changed;
+  try {
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      const table = invoicesTableBlocked ? 'orders' : 'invoices';
+      let { data, error } = await supabase.from(table).select('id, invoice_number').in('id', chunk);
+      if (error && table === 'invoices') {
+        ({ data, error } = await supabase.from('orders').select('id, invoice_number').in('id', chunk));
+      }
+      if (error || !data) continue;
+      (data as any[]).forEach((row) => {
+        const serverNumber = String(row?.invoice_number || '').trim();
+        if (serverNumber && serverNumber !== localById.get(row.id)) changed.set(row.id, serverNumber);
+      });
+    }
+  } catch {
+    // الأرقام المحلية تفضل زي ما هي لحد المزامنة الجاية
+  }
+  return changed;
+}
+
+export async function saveInvoiceToSupabase(
+  invoice: Invoice
+): Promise<{ success: boolean; error?: string; serverInvoiceNumber?: string }> {
   try {
     const payload = {
       id: invoice.id,
@@ -3135,6 +3277,16 @@ export async function saveInvoiceToSupabase(invoice: Invoice): Promise<{ success
     };
 
     /**
+     * حقول التكامل (دورة الحياة + الاعتماد + الحجز + نتيجة Dynamics).
+     * بتتضاف فقط لو عموداتها موجودة فعلًا على الجدول — وإلا الـpayload
+     * كله كان هيقع بـ42703 وما الفاتورة كانت تتسجل خالص.
+     */
+    const withIntegration = async (table: 'invoices' | 'orders') => ({
+      ...payload,
+      ...(await buildInvoiceIntegrationFields(table, invoice)),
+    });
+
+    /**
      * مسار الحفظ.
      *
      * الشكل القديم كان 4 محاولات: `invoices` بالـpayload الكامل، وبعدين
@@ -3153,18 +3305,28 @@ export async function saveInvoiceToSupabase(invoice: Invoice): Promise<{ success
      */
     let invErr: any = null;
     if (!invoicesTableBlocked) {
-      ({ error: invErr } = await supabase.from('invoices').upsert(payload));
+      ({ error: invErr } = await supabase.from('invoices').upsert(await withIntegration('invoices')));
       if (!invErr) {
         await publishInvoiceSignal([invoice.id], invoice);
-        return { success: true };
+        return { success: true, serverInvoiceNumber: await readServerInvoiceNumber('invoices', invoice) };
       }
       noteInvoicesTableError(invErr);
     }
 
-    const { error: ordFullErr } = await supabase.from('orders').upsert(payload);
+    let { error: ordFullErr } = await supabase.from('orders').upsert(await withIntegration('orders'));
     if (!ordFullErr) {
       await publishInvoiceSignal([invoice.id], invoice);
-      return { success: true };
+      return { success: true, serverInvoiceNumber: await readServerInvoiceNumber('orders', invoice) };
+    }
+    // لو orders رفض عمود تكامل (42703) → نشيل العائلة كلها ونعيد مرة واحدة
+    // بدل ما نروح على الحقول المصغّرة ونخسر QR والنواقص والاعتماد.
+    const droppedIntegration = await dropIntegrationFamilyOnMissingColumn('orders', ordFullErr, invoice);
+    if (Object.keys(droppedIntegration).length > 0) {
+      ({ error: ordFullErr } = await supabase.from('orders').upsert({ ...payload, ...droppedIntegration }));
+      if (!ordFullErr) {
+        await publishInvoiceSignal([invoice.id], invoice);
+        return { success: true, serverInvoiceNumber: await readServerInvoiceNumber('orders', invoice) };
+      }
     }
 
     // 3. orders بأقل الأعمدة (fallback لشيم قديم مالهاش الأعمدة الحديثة).
@@ -3187,7 +3349,7 @@ export async function saveInvoiceToSupabase(invoice: Invoice): Promise<{ success
     const { error: ordMinErr } = await supabase.from('orders').upsert(minimalPayload);
     if (!ordMinErr) {
       await publishInvoiceSignal([invoice.id], invoice);
-      return { success: true };
+      return { success: true, serverInvoiceNumber: await readServerInvoiceNumber('orders', invoice) };
     }
 
     console.warn('Supabase Invoice Save Notice:', invErr?.message || ordFullErr?.message || ordMinErr?.message);
@@ -3213,7 +3375,7 @@ export async function saveInvoicesToSupabase(
 
     for (let i = 0; i < invoices.length; i += CHUNK_SIZE) {
       const chunk = invoices.slice(i, i + CHUNK_SIZE);
-      const payload = chunk.map((inv) => ({
+      const basePayload = chunk.map((inv) => ({
         id: inv.id,
         invoice_number: inv.invoiceNumber,
         customer_id: inv.customerId || null,
@@ -3247,12 +3409,22 @@ export async function saveInvoicesToSupabase(
         created_at: inv.date ? `${inv.date} ${inv.time || ''}`.trim() : new Date().toISOString(),
       }));
 
+      /**
+       * حقول التكامل (دورة الحياة/الاعتماد/الحجز/نتيجة Dynamics) — تُضاف
+       * لكل صف **فقط** لو عموداتها موجودة على الجدول، وإلا كان الـpayload
+       * كله يقع بـ42703 وما الفواتير كانت تتسجل خالص.
+       */
+      const payloadFor = async (table: 'invoices' | 'orders') => {
+        const fields = await Promise.all(chunk.map((inv) => buildInvoiceIntegrationFields(table, inv)));
+        return basePayload.map((row, idx) => ({ ...row, ...fields[idx] }));
+      };
+
       // invoices الأول بالـpayload الكامل. على السيرفر الحالي ده بيفشل بـ42501
       // (RLS مربوط بـauth.uid() والمفتاح publishable)، بس بنحاوله عادي: لو
       // الجدول رجع يوم، ده بيبقى المسار الغني صح.
       let invErr: any = null;
       if (!invoicesTableBlocked) {
-        ({ error: invErr } = await supabase.from('invoices').upsert(payload, { onConflict: 'id' }));
+        ({ error: invErr } = await supabase.from('invoices').upsert(await payloadFor('invoices'), { onConflict: 'id' }));
         if (!invErr) {
           savedCount += chunk.length;
           await publishInvoiceSignal(chunk.map((inv) => inv.id), chunk[0]);
@@ -3264,11 +3436,25 @@ export async function saveInvoicesToSupabase(
         // Fallback: نفس الـpayload الكامل على orders مش الحقول المصغّرة.
         // الحقول المصغّرة كانت بتضيّع QR والنواقص والفاتورة الأم لو الجدول
         // الغني ميت — يعني البيانات بتتسجل ناقصة من غير ما حد ياخد باله.
-        const { error: ordFullErr } = await supabase.from('orders').upsert(payload, { onConflict: 'id' });
+        let { error: ordFullErr } = await supabase.from('orders').upsert(await payloadFor('orders'), { onConflict: 'id' });
         if (!ordFullErr) {
           savedCount += chunk.length;
           await publishInvoiceSignal(chunk.map((inv) => inv.id), chunk[0]);
           continue;
+        }
+        // لو orders رفض عمود تكامل (42703) → نعلّم العائلة ناقصة ونعيد مرة
+        // واحدة بالحقول الأساسية بدل الهبوط على الحقول المصغّرة.
+        const missingIntegration = extractMissingColumn(ordFullErr);
+        if (missingIntegration && isIntegrationColumn(missingIntegration)) {
+          rememberMissingColumn('orders', missingIntegration);
+          const famIdx = INTEGRATION_COLUMN_FAMILIES.findIndex((f) => (f as readonly string[]).includes(missingIntegration));
+          if (famIdx >= 0) integrationColumnState[`orders:${famIdx}`] = 'missing';
+          ({ error: ordFullErr } = await supabase.from('orders').upsert(await payloadFor('orders'), { onConflict: 'id' }));
+          if (!ordFullErr) {
+            savedCount += chunk.length;
+            await publishInvoiceSignal(chunk.map((inv) => inv.id), chunk[0]);
+            continue;
+          }
         }
         // آخر محاولة: أقل الأعمدة، للشيم اللي مالهاش الأعمدة الحديثة.
         const minPayload = chunk.map((inv) => ({
@@ -3359,7 +3545,7 @@ async function fetchInvoicesFromSupabaseImpl(
       return { success: true, invoices: [] };
     }
 
-    const INVOICES_SELECT_COLUMNS = [
+    const INVOICES_BASE_COLUMNS = [
       'id', 'invoice_number', 'customer_code', 'customer_name', 'customer_phone',
       'customer_address', 'customer_tax_number', 'date', 'time', 'created_at',
       'rep_id', 'rep_name', 'supervisor_name', 'branch_name',
@@ -3368,18 +3554,18 @@ async function fetchInvoicesFromSupabaseImpl(
       'discount_amount', 'estimated_grand_total', 'payment_method', 'status', 'notes',
       'synced_to_accounting', 'has_shortage_split', 'shortage_invoice_number',
       'is_shortage_invoice', 'parent_invoice_id', 'parent_invoice_number', 'qr_payload',
-    ].join(',');
+    ];
 
-    // Fallback columns without the problematic one — never use '*' (drags items JSON + all columns)
-    const INVOICES_FALLBACK_COLUMNS = [
-      'id', 'invoice_number', 'customer_code', 'customer_name', 'customer_phone',
-      'customer_address', 'customer_tax_number', 'date', 'time', 'created_at',
-      'rep_id', 'rep_name', 'supervisor_name', 'branch_name',
-      'total_cartons', 'total_pieces', 'subtotal', 'discount_percentage',
-      'discount_amount', 'estimated_grand_total', 'payment_method', 'status', 'notes',
-      'synced_to_accounting', 'has_shortage_split', 'shortage_invoice_number',
-      'is_shortage_invoice', 'parent_invoice_id', 'parent_invoice_number', 'qr_payload',
-    ].join(',');
+    /**
+     * أعمدة القراءة: الأساسية + أعمدة التكامل (دورة الحياة/الاعتماد/الحجز/
+     * نتيجة Dynamics) **بشرط** ألا يكون أي منها ناقصًا على هذا الجدول.
+     * لو ناقص → العائلة كلها بتشترط من القائمة (ممنوع نعيد المحاولة
+     * عمود ورا عمود ونهوّي قراءة الجدول كله).
+     */
+    const invoiceSelectColumns = (table: 'invoices' | 'orders'): string =>
+      selectWithIntegrationColumns(INVOICES_BASE_COLUMNS, activeMissingColumns(table)).join(',');
+
+    const INVOICES_FALLBACK_COLUMNS = INVOICES_BASE_COLUMNS.join(',');
 
     const buildQuery = async (table: 'invoices' | 'orders') => {
       const makeQuery = (selectCols: string, filterCol: 'updated_at' | 'created_at' | null) => {
@@ -3408,18 +3594,28 @@ async function fetchInvoicesFromSupabaseImpl(
         }
         return query;
       };
-      let first = await makeQuery(INVOICES_SELECT_COLUMNS, updatedSince ? sinceCol : null);
+      const selectCols = invoiceSelectColumns(table);
+      let first = await makeQuery(selectCols, updatedSince ? sinceCol : null);
       if (first?.error && isMissingSectorError(first.error)) {
         rememberMissingColumn(table, 'sector');
-        first = await makeQuery(INVOICES_SELECT_COLUMNS, updatedSince ? sinceCol : null);
+        first = await makeQuery(selectCols, updatedSince ? sinceCol : null);
       }
       if (first?.error && updatedSince && sinceCol === 'updated_at' && isMissingColumnError(first.error)) {
-        first = await makeQuery(INVOICES_SELECT_COLUMNS, 'created_at');
+        first = await makeQuery(selectCols, 'created_at');
       }
       if (first?.error && isMissingColumnError(first.error)) {
+        const missing = extractMissingColumn(first.error);
+        // عمود تكامل ناقص (الـmigration لسه ما اتنفذش) → نشيل عائلته كلها
+        // ونعيد **مرة واحدة**. من غير الفرع ده كان الرد: نشيل عمود واحد،
+        // نعيد، نقع في عمود تكامل تاني… لحد ما تفشل القراءة كلها.
+        if (missing && isIntegrationColumn(missing)) {
+          rememberMissingColumn(table, missing);
+          const famIdx = INTEGRATION_COLUMN_FAMILIES.findIndex((f) => (f as readonly string[]).includes(missing));
+          if (famIdx >= 0) integrationColumnState[`${table}:${famIdx}`] = 'missing';
+          return makeQuery(invoiceSelectColumns(table), updatedSince ? sinceCol : null);
+        }
         // Never use '*': it pulls items JSON + all columns = massive egress
         // Instead, retry with safe fallback list (excludes the missing column dynamically)
-        const missing = extractMissingColumn(first.error);
         if (missing === 'sector' || isMissingSectorError(first.error)) rememberMissingColumn(table, 'sector');
         const safeCols = missing
           ? INVOICES_FALLBACK_COLUMNS.split(',').filter((c) => c !== missing).join(',')
@@ -3492,6 +3688,9 @@ async function fetchInvoicesFromSupabaseImpl(
         parentInvoiceId: i.parent_invoice_id,
         parentInvoiceNumber: i.parent_invoice_number,
         qrPayload: i.qr_payload,
+        // دورة الحياة + سجل الاعتماد + الحجز + نتيجة Dynamics (كلها اختيارية:
+        // لو الأعمدة ناقصة على الجدول بترجع {} ولا حاجة بتضيع).
+        ...mapOrderIntegrationRow(i),
       }));
       return { success: true, invoices: mapped };
     }
@@ -3844,6 +4043,22 @@ const CHUNK_SIZE = 400;
  * Uses chunked snapshot in shared store for 100% full rich sync (including Fayoum & all branch stocks)
  * + standard products table upsert
  */
+/** أعمدة الرصيد في جدول products — ما تتكتبش إلا لو الرصيد نفسه اتعدّل. */
+const PRODUCT_STOCK_COLUMNS = [
+  'stock',
+  'branch_stock_actual',
+  'branch_stock_reserved',
+  'main_warehouse_actual',
+  'main_warehouse_reserved',
+  'branch_stocks',
+] as const;
+
+function stripStockColumns<T extends object>(row: T): T {
+  const copy: any = { ...row };
+  PRODUCT_STOCK_COLUMNS.forEach((col) => delete copy[col]);
+  return copy;
+}
+
 function resolveSafeProductId(p: Product): string {
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.id);
   return isUuid ? p.id : stringToUuid(p.id);
@@ -3873,11 +4088,15 @@ function buildProductComparableSig(p: Product): string {
     Number(p.cartonPrice) || Math.round(piecePrice * cartonQuantity * 100) / 100,
     p.imageUrl || '',
     p.cloudinaryPublicId || '',
-    p.barcode || '',
+    // علم بدل الباركود (الباركود نفسه مش متاح في المتصفح).
+    p.hasBarcode ? '1' : '',
     p.unifiedCode || '',
     stableJsonSig(p.branchStocks || {}),
     p.sector || '',
     p.branchName || '',
+    // وحدة البيع لازم تكون في التوقيع: لو اتغيّرت لوحدها (كرتونة → طقم)
+    // والباقي زي ما هو، الصنف كان بيتخطى ويُكتب بدون التغيير.
+    p.saleUnit || 'كرتونة',
   ]);
 }
 
@@ -3977,6 +4196,16 @@ export async function saveProductsToSupabase(
     mirrorSector?: 'home' | 'electrical';
     /** نفس mirrorSector بس لأكتر من قطاع (استيراد الكتالوج الكامل للأدمن) */
     mirrorSectors?: Array<'home' | 'electrical'>;
+    /**
+     * الأصناف اللي رصيدها يتكتب على السيرفر.
+     * - 'all': استيراد شيت (الشيت هو مصدر الرصيد).
+     * - مجموعة ids: أصناف اتعدّل رصيدها يدويًا على الجهاز ده.
+     * - من غير قيمة (الافتراضي): **مفيش رصيد يتكتب خالص**.
+     *
+     * قبل كده أي حفظ (حتى تعديل صورة) كان بيكتب أرصدة الكتالوج كله من ذاكرة
+     * الجهاز، فجهاز عليه كتالوج قديم كان بيرجّع الأرصدة القديمة مكان الجديدة.
+     */
+    stockIds?: 'all' | Iterable<string>;
   }
 ): Promise<{ success: boolean; changedCount?: number; error?: string }> {
   try {
@@ -4049,8 +4278,18 @@ export async function saveProductsToSupabase(
     }
 
     const nowIso = new Date().toISOString();
+    const stockIdSet: Set<string> | null =
+      options?.stockIds === 'all'
+        ? null
+        : new Set(Array.from(options?.stockIds ?? []).map(String));
+    const shouldWriteStock = (p: Product) =>
+      stockIdSet === null || stockIdSet.has(String(p.id));
     const buildPayload = (rich: boolean) =>
       productsToWrite.map((p) => {
+        const row = buildRow(p, rich);
+        return shouldWriteStock(p) ? row : stripStockColumns(row);
+      });
+    const buildRow = (p: Product, rich: boolean) => {
         const safeId = resolveSafeProductId(p);
         const cartonQuantity = Math.max(1, Number(p.cartonQuantity || p.factor) || 1);
         const piecePrice = Number(p.piecePrice || p.salesPrice || 0) ||
@@ -4087,14 +4326,20 @@ export async function saveProductsToSupabase(
           carton_price:
             Number(p.cartonPrice) || Math.round(piecePrice * cartonQuantity * 100) / 100,
           cloudinary_public_id: p.cloudinaryPublicId || null,
-          barcode: p.barcode || null,
+          // `barcode` **لا يُكتب من المتصفح**: الباركود يُدار في product_barcodes
+          // (السيرفر فقط). كتابته هنا كانت ستحوّل كل مزامنة إلى مسح للباركود.
+          // اعتماد الباركود — نكتبه فقط لو محمّل في الذاكرة (معرّف صراحةً)،
+          // حتى لا يمسح مزامنة من مصدر قديم اعتماد سجّلته الإدارة.
+          ...(typeof p.barcodeApproved === 'boolean' ? { barcode_approved: p.barcodeApproved } : {}),
           unified_code: p.unifiedCode || null,
           branch_stocks: p.branchStocks ?? {},
           sector: p.sector ?? null,
           branch_name: p.branchName || null,
+          // وحدة البيع (طقم / قطعة / كرتونة) — الافتراضي "كرتونة".
+          sale_unit: p.saleUnit || 'كرتونة',
           updated_at: nowIso,
         };
-      });
+    };
 
     const dedupePayload = <T extends { id: string; code: string | null }>(payload: T[]): T[] => {
       const productsByKey = new Map<string, T>();
@@ -4123,13 +4368,22 @@ export async function saveProductsToSupabase(
       rows: { id: string; code: string | null }[],
       onConflict: 'code' | 'id'
     ) => {
-      for (let i = 0; i < rows.length; i += 100) {
-        const chunk = rows.slice(i, i + 100);
-        const { error } = await supabase.from('products').upsert(chunk as any, { onConflict });
-        if (error) {
-          console.warn('Direct products chunk save notice:', error.message);
-          saveError ??= error.message;
-          return false;
+      // الصفوف اللي فيها رصيد واللي من غيره لازم يترفعوا في طلبات منفصلة:
+      // الـupsert الجماعي بيوحّد الأعمدة على كل الصفوف، فالعمود الناقص في صف
+      // كان هيتكتب null ويمسح رصيده.
+      const groups = [
+        rows.filter((r) => 'stock' in (r as any)),
+        rows.filter((r) => !('stock' in (r as any))),
+      ];
+      for (const group of groups) {
+        for (let i = 0; i < group.length; i += 100) {
+          const chunk = group.slice(i, i + 100);
+          const { error } = await supabase.from('products').upsert(chunk as any, { onConflict });
+          if (error) {
+            console.warn('Direct products chunk save notice:', error.message);
+            saveError ??= error.message;
+            return false;
+          }
         }
       }
       return true;
@@ -4167,12 +4421,38 @@ export async function saveProductsToSupabase(
     }
 
     if (!richOk && saveError && isMissingColumn(saveError)) {
+      // عمود ناقص في القاعدة (مثال: sale_unit قبل تنفيذ add_products_sale_unit.sql).
+      // النهج القديم كان بيسقط للحد الأدنى (7 أعمدة) → الصنف الجديد بيتسجّل بدون
+      // الشدة والأسعار والقطاع. الأصح نشيل العمود الناقص بس ونكمل بالباقي.
+      const missingCol = extractMissingColumn({ message: String(saveError) });
       saveError = undefined;
-      const minimalRows = dedupePayload(buildPayload(false));
-      const minimalWithCode = minimalRows.filter((product) => product.code);
-      const minimalWithoutCode = minimalRows.filter((product) => !product.code);
-      await saveChunks(minimalWithCode, 'id');
-      await saveChunks(minimalWithoutCode, 'id');
+      if (missingCol) {
+        rememberMissingColumn('products', missingCol);
+        const stripMissing = (rows: typeof richRows) =>
+          rows.map((row) => {
+            const copy: any = { ...row };
+            delete copy[missingCol];
+            return copy;
+          });
+        const strippedWithCode = stripMissing(richWithCode);
+        const strippedWithoutCode = stripMissing(richWithoutCode);
+        richOk =
+          (await saveChunks(strippedWithCode, 'id')) &&
+          (await saveChunks(strippedWithoutCode, 'id')) &&
+          !saveError;
+      }
+
+      // لسه فاشل بأي عمود تاني → نرجع للسلوك القديم (حد أدنى) عشان المزامنة ما تقفش.
+      if (!richOk && saveError && isMissingColumn(saveError)) {
+        saveError = undefined;
+        const minimalRows = dedupePayload(buildPayload(false));
+        const minimalWithCode = minimalRows.filter((product) => product.code);
+        const minimalWithoutCode = minimalRows.filter((product) => !product.code);
+        await saveChunks(minimalWithCode, 'id');
+        await saveChunks(minimalWithoutCode, 'id');
+      } else if (richOk) {
+        usedRichPayload = true;
+      }
     } else if (richOk) {
       usedRichPayload = true;
     }
@@ -4450,10 +4730,12 @@ function mapProductTableRow(p: any): Product {
     factor: cartonQuantity,
     size: p.size || '',
     color: p.color || '',
-    branchStockActual: Number(p.stock ?? p.branch_stock_actual ?? 50),
-    branchStockReserved: Number(p.branch_stock_reserved ?? p.stock ?? p.branch_stock_actual ?? 50),
-    mainWarehouseActual: Number(p.main_warehouse_actual ?? 500),
-    mainWarehouseReserved: Number(p.main_warehouse_reserved ?? p.main_warehouse_actual ?? 500),
+    // الرصيد الناقص = صفر. كان بيتحط 50 للفرع و500 لأكتوبر كقيمة افتراضية،
+    // فأي صنف ملوش رصيد متسجّل كان بيظهر متاح ويتباع وهو مش موجود.
+    branchStockActual: parseNumericValue(p.stock ?? p.branch_stock_actual),
+    branchStockReserved: parseNumericValue(p.branch_stock_reserved ?? p.stock ?? p.branch_stock_actual),
+    mainWarehouseActual: parseNumericValue(p.main_warehouse_actual),
+    mainWarehouseReserved: parseNumericValue(p.main_warehouse_reserved ?? p.main_warehouse_actual),
     department: p.item_group || p.itemGroup || p.category || p.department || 'عام',
     category: p.item_group || p.itemGroup || p.category || 'عام',
     itemGroup: p.item_group || p.itemGroup || p.category || p.department || 'عام',
@@ -4464,9 +4746,23 @@ function mapProductTableRow(p: any): Product {
     branchName: p.branch_name || 'فرع أكتوبر (الفرع الرئيسي والمخزن المركزي)',
     imageUrl: p.image_url || undefined,
     cloudinaryPublicId: p.cloudinary_public_id || undefined,
-    barcode: p.barcode || undefined,
+    // الباركود لا يُنسخ للمتصفح إطلاقاً — علم boolean فقط. لو الاستعلام رجع
+    // `*` (fallback) ووصل `barcode`، بنستخدمه للحساب ولا نضع قيمته في الكائن.
+    hasBarcode:
+      p.has_barcode === true ||
+      (typeof p.barcode === 'string' && p.barcode.trim() !== '' && p.barcode.trim() !== '0'),
+    // اعتماد الباركود: boolean صريح (true/false) → نفس القيمة؛ null (صف جديد
+    // أو باركود أُضيف بعد التنفيذ من غير اعتماد) → false = غير معتمد؛ والعمود
+    // ناقص أصلاً (الـmigration شغّالش) → undefined = منتج قديم يُعامل كمعتمد
+    // إذا كان له باركود (isProductOrderable).
+    barcodeApproved:
+      p.barcode_approved === null ? false
+      : typeof p.barcode_approved === 'boolean' ? p.barcode_approved
+      : undefined,
     unifiedCode: p.unified_code || p.unifiedCode || undefined,
     branchStocks: p.branch_stocks || p.branchStocks || undefined,
+    // وحدة البيع: أي قيمة ناقصة أو غريبة → "كرتونة".
+    saleUnit: saleUnitLabel(normalizeSaleUnit(p.sale_unit ?? p.saleUnit) ?? 'carton'),
     sector: p.sector || (
       `${p.item_group || ''} ${p.category || ''} ${p.department || ''} ${p.family_name || ''} ${p.name || ''}`.includes('كهرب')
         ? 'electrical'
@@ -5896,7 +6192,9 @@ const PRODUCTS_SELECT_COLUMNS = [
   'stock', 'branch_stock_actual', 'branch_stock_reserved', 'main_warehouse_actual',
   'main_warehouse_reserved', 'item_group', 'category', 'department', 'family_name',
   'classification', 'piece_price', 'carton_price', 'image_url', 'cloudinary_public_id',
-  'barcode', 'unified_code', 'branch_stocks', 'sector', 'branch_name', 'updated_at', 'created_at',
+  // ⚠️ `barcode` مقصود إنه مش موجود: الباركود سري ومقروء بـ service_role فقط
+  // (product_barcodes). المتصفح بياخد `has_barcode` كعلم boolean بس.
+  'has_barcode', 'barcode_approved', 'unified_code', 'branch_stocks', 'sector', 'branch_name', 'sale_unit', 'updated_at', 'created_at',
 ].join(',');
 
 export async function fetchProductsIncremental(
@@ -5925,6 +6223,16 @@ export async function fetchProductsIncremental(
     );
     if (read.error && isMissingSectorError(read.error)) {
       rememberMissingColumn('products', 'sector');
+      prodSelect = buildSelectList('products', prodColList);
+      read = await readRowsPaged('products', prodSelect, cursor?.ts, (q) =>
+        applyProductSectorScope(q, sector)
+      );
+    }
+    // عمود غني ناقص في القاعدة (مثال: sale_unit قبل ما تتنفذ add_products_sale_unit.sql).
+    // من غير الفallback ده المزامنة كلها كانت بترجع success:false والكتالوج يتجمد.
+    if (read.error && prodSelect !== '*' && isMissingColumnError(read.error)) {
+      const missingCol = extractMissingColumn(read.error);
+      if (missingCol) rememberMissingColumn('products', missingCol);
       prodSelect = buildSelectList('products', prodColList);
       read = await readRowsPaged('products', prodSelect, cursor?.ts, (q) =>
         applyProductSectorScope(q, sector)

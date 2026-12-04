@@ -141,6 +141,9 @@ export function buildGridPageHtml(o: GridPageOptions): string {
   const cards = o.items
     .map((it) => {
       const unified = (it.unifiedCode || '').replace('#', '').trim();
+      // اسم طويل: نصغّر الخط شوية بدل ما يتقطع في المنتصف.
+      const len = (it.name || '').length;
+      const cardNameSize = len > 78 ? nameSize - 2.5 : len > 54 ? nameSize - 1.5 : nameSize;
       return `
       <div style="width:${m.cardW}px;height:${m.cardH}px;border:1px solid #e2e8f0;border-radius:18px;background:#ffffff;box-sizing:border-box;padding:10px;display:flex;flex-direction:column;position:relative;overflow:hidden;">
         <div style="position:relative;width:100%;height:${m.imgH}px;background:#ffffff;border-radius:13px;display:flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box;padding:8px;">
@@ -151,11 +154,11 @@ export function buildGridPageHtml(o: GridPageOptions): string {
               : ''
           }
         </div>
-        <div style="margin-top:8px;height:46px;overflow:hidden;font-size:${nameSize}px;font-weight:900;color:#0f172a;text-align:center;line-height:1.45;">${esc(it.name)}</div>
+        <div style="margin-top:8px;height:46px;overflow:hidden;font-size:${cardNameSize}px;font-weight:900;color:#0f172a;text-align:center;line-height:1.45;">${esc(it.name)}</div>
         <div style="margin-top:4px;height:58px;display:flex;align-items:center;justify-content:center;align-content:center;gap:5px;flex-wrap:wrap;overflow:hidden;">
           ${it.code ? `<span style="font-size:11px;font-weight:800;background:#f1f5f9;color:#334155;padding:2px 8px;border-radius:7px;border:1px solid #e2e8f0;white-space:nowrap;">كود <b style="color:#0f172a;">${esc(it.code)}</b></span>` : ''}
           ${unified ? `<span style="font-size:11px;font-weight:900;background:#eef2ff;color:#4338ca;padding:2px 8px;border-radius:7px;border:1px solid #c7d2fe;white-space:nowrap;">#${esc(unified)}</span>` : ''}
-          ${it.priceText ? `<span style="font-size:11.5px;font-weight:900;background:#ecfdf5;color:#047857;padding:2px 8px;border-radius:7px;border:1px solid #a7f3d0;white-space:nowrap;">${esc(it.priceText)}</span>` : ''}
+          ${it.priceText ? `<span style="font-size:11.5px;font-weight:900;background:#ecfdf5;color:#047857;padding:2px 8px;border-radius:7px;border:1px solid #a7f3d0;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box;">${esc(it.priceText)}</span>` : ''}
         </div>
       </div>`;
     })
