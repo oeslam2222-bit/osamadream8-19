@@ -1,3 +1,4 @@
+import { getOctoberStock, readBranchStock } from '../../services/branchDirectory';
 import {
   AlertCircle,
   AlertTriangle,
@@ -31,23 +32,27 @@ interface ProductCardProps {
   onToggleFavorite: (productId: string) => void;
   currentQty: number;
   onQtyChange: (productId: string, delta: number) => void;
+  onQtySet?: (productId: string, value: number) => void;
   onAddToCart: (product: Product) => void;
   onSelectProduct: (product: Product) => void;
   currentActiveBranch: string;
   showAllWarehouses: boolean;
   setShowAllWarehouses: (v: boolean) => void;
+  /**
+   * بوابة الباركود المعتمد (المندوب): لو معبّي، زر الإضافة بيتبدّل بشارة
+   * «باركود غير معتمد» والسبب بالعربي في الـ title — نفس سلوك عرض الجدول.
+   */
+  addBlockedReason?: string | null;
 }
 
 const getProductBranchStock = (p: Product, branch: string) => getBranchStockForProduct(p, branch);
 
 const getWarehouseStock = (p: Product, warehouseKey: string): number => {
   if (warehouseKey === 'مخزون اكتوبر' || warehouseKey.includes('اكتوبر') || warehouseKey.includes('أكتوبر')) {
-    return p.mainWarehouseActual || (p.branchStocks?.['مخزون اكتوبر'] ?? p.branchStocks?.['الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)'] ?? 0);
+    return getOctoberStock(p);
   }
-  if (p.branchStocks) {
-    if (p.branchStocks[warehouseKey] !== undefined) return p.branchStocks[warehouseKey];
-    if (p.branchStocks[`فرع ${warehouseKey}`] !== undefined) return p.branchStocks[`فرع ${warehouseKey}`];
-  }
+  const fromMap = readBranchStock(p.branchStocks, warehouseKey);
+  if (fromMap !== undefined) return fromMap;
   return getBranchStockForProduct(p, `فرع ${warehouseKey}`);
 };
 
@@ -95,11 +100,13 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
     onToggleFavorite,
     currentQty,
     onQtyChange,
+    onQtySet,
     onAddToCart,
     onSelectProduct,
     currentActiveBranch,
     showAllWarehouses,
     setShowAllWarehouses,
+    addBlockedReason,
   } = props;
 
   const p = product;
@@ -112,7 +119,8 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
     piecePrice: p.piecePrice ?? p.salesPrice,
     cartonPrice: p.cartonPrice,
     factor: p.cartonQuantity ?? p.factor,
-  }), [p.piecePrice, p.salesPrice, p.cartonPrice, p.cartonQuantity, p.factor]);
+    saleUnit: p.saleUnit,
+  }), [p.piecePrice, p.salesPrice, p.cartonPrice, p.cartonQuantity, p.factor, p.saleUnit]);
   const promoInfo = useMemo(() => resolveProductPromotion(p, promotions), [p, promotions]);
   const displayName = useMemo(() => stripPlaceholderText(p.name), [p.name]);
 
@@ -314,14 +322,23 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
 
       <div className="cat-act space-y-2 pt-2">
         <div className="cat-actions flex items-stretch gap-2">
-          <button
-            type="button"
-            onClick={() => onAddToCart(p)}
-            className="sc-btn sc-btn--primary cat-add min-h-[46px] min-w-0 flex-1 px-3 py-2.5 text-xs font-black active:scale-[0.98]"
-          >
-            <ShoppingCart className="h-4 w-4" />
-            <span className="cat-add__t">إضافة للفاتورة</span>
-          </button>
+          {addBlockedReason ? (
+            <span
+              title={addBlockedReason}
+              className="sc-btn cat-add min-h-[46px] min-w-0 flex-1 px-3 py-2.5 text-[10px] font-black leading-tight text-center text-amber-800 bg-amber-50 border border-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:border-amber-400/40"
+            >
+              باركود غير معتمد
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onAddToCart(p)}
+              className="sc-btn sc-btn--primary cat-add min-h-[46px] min-w-0 flex-1 px-3 py-2.5 text-xs font-black active:scale-[0.98]"
+            >
+              <ShoppingCart className="h-4 w-4" />
+              <span className="cat-add__t">إضافة للفاتورة</span>
+            </button>
+          )}
 
           <div className="cat-qty tg-num flex min-h-[46px] shrink-0 items-center justify-between overflow-hidden rounded-xl">
             <button
@@ -332,9 +349,22 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
             >
               +
             </button>
-            <span className="cat-qty__v flex-1 text-center text-xs font-black font-mono">
-              {currentQty}
-            </span>
+            {onQtySet ? (
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                value={currentQty}
+                aria-label="عدد القطع"
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => onQtySet(p.id, Math.max(1, Math.floor(Number(e.target.value)) || 1))}
+                className="cat-qty__v flex-1 min-w-0 w-full text-center text-xs font-black font-mono bg-transparent outline-none"
+              />
+            ) : (
+              <span className="cat-qty__v flex-1 text-center text-xs font-black font-mono">
+                {currentQty}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => onQtyChange(p.id, -1)}

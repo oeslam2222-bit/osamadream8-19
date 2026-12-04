@@ -50,13 +50,13 @@ const sectionBadgeTheme: Record<string, { bg: string; text: string; darkBg: stri
 const navItems: Array<{ id: string; label: string; icon: any; roles: string[]; badge?: number; promo?: boolean }> = [
   { id: 'home', label: 'الرئيسية', icon: Home, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper', 'legal_advisor'] },
   { id: 'product_sales', label: 'مبيعات الأصناف', icon: Package, roles: ['admin', 'developer', 'branch_manager', 'supervisor'] },
-  { id: 'invoices', label: 'أوامر البيع والاعتمادات', icon: Receipt, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
+  { id: 'invoices', label: 'الطلبات', icon: Receipt, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
   { id: 'catalog', label: 'الكتالوج', icon: Package, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
   { id: 'customers', label: 'العملاء', icon: Users, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
   { id: 'reps', label: 'المناديب', icon: Users, roles: ['admin', 'branch_manager', 'supervisor', 'developer'] },
   { id: 'collection', label: 'تحصيل', icon: Wallet, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
   { id: 'returns', label: 'المرتجعات', icon: Calendar, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper'] },
-  { id: 'legal_advisor', label: 'المستشار القانوني', icon: ShieldCheck, roles: ['admin', 'developer', 'legal_advisor'] },
+  { id: 'legal_advisor', label: 'القانوني', icon: ShieldCheck, roles: ['admin', 'developer', 'legal_advisor'] },
   { id: 'offers', label: 'العروض', icon: Wallet, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'], promo: true },
   { id: 'targets', label: 'التارجت', icon: ShieldCheck, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
   { id: 'visits', label: 'الزيارات', icon: Calendar, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
@@ -64,7 +64,7 @@ const navItems: Array<{ id: string; label: string; icon: any; roles: string[]; b
   { id: 'guide', label: 'الدليل', icon: Package, roles: [] },
   { id: 'users', label: 'الفريق', icon: Users, roles: ['admin', 'developer', 'branch_manager', 'supervisor'] },
   { id: 'permissions', label: 'الصلاحيات', icon: ShieldCheck, roles: ['admin', 'developer'] },
-  { id: 'pending_sync', label: 'مزامنة معلقة', icon: Wallet, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper', 'legal_advisor'] },
+  { id: 'pending_sync', label: 'المزامنة', icon: Wallet, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper', 'legal_advisor'] },
   { id: 'settings', label: 'الإعدادات', icon: Settings, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper', 'legal_advisor'] },
 ];
 
