@@ -59,6 +59,8 @@ button.cp-x {
 .cp-body {
   padding: 14px 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -188,7 +190,7 @@ button.cp-cancel {
   background: var(--app-card-secondary, #f8fafc);
 }
 .cp-file__i { flex: 1; min-width: 0; }
-.cp-file__n { font-size: 12px; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: right; }
+.cp-file__n { font-size: 12px; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; unicode-bidi: plaintext; text-align: right; }
 .cp-file__m { font-size: 11px; font-weight: 700; color: var(--app-text-muted, #64748b); margin-top: 2px; }
 button.cp-file__b {
   padding: 8px 12px;
@@ -204,8 +206,22 @@ button.cp-file__b {
 button.cp-file__b--p { background: #16a34a; border-color: #16a34a; color: #fff; }
 @media (max-width: 520px) {
   .cp-ov { padding: 0; align-items: flex-end; }
-  .cp-box { max-width: none; max-height: 94vh; border-radius: 20px 20px 0 0; }
+  .cp-box {
+    max-width: none;
+    max-height: 94vh;
+    max-height: 94dvh;
+    border-radius: 20px 20px 0 0;
+  }
   .cp-row2 { grid-template-columns: 1fr; }
+  /* أزرار اللمس 44px على الأقل */
+  button.cp-x { width: 44px; height: 44px; border-radius: 12px; }
+  button.cp-seg__b { padding: 12px 8px; font-size: 12.5px; }
+  .cp-sel { padding: 12px 10px; }
+  button.cp-file__b { padding: 11px 14px; }
+  .cp-opt { padding: 12px; }
+  .cp-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .cp-sum__n { font-size: 17px; }
+  .cp-sum__l { font-size: 9.5px; line-height: 1.35; }
 }
 
 /* بحث الأصناف + معاينة الصور بعد الفلترة (نفس شكل كارت الـ PDF) */
@@ -253,8 +269,6 @@ button.cp-search__x {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  max-height: 342px;
-  overflow-y: auto;
   padding: 2px;
 }
 .cp-pv__c {
@@ -299,8 +313,11 @@ button.cp-search__x {
   line-height: 1.35;
   text-align: center;
   padding: 6px 6px 0;
-  height: 35px;
+  height: 31px;
   overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 .cp-pv__m {
   display: flex;
@@ -312,8 +329,8 @@ button.cp-search__x {
 .cp-pv__b {
   font-size: 9px;
   font-weight: 900;
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: var(--app-primary-tint, #eff6ff);
+  color: var(--app-primary-text, #1d4ed8);
   border-radius: 999px;
   padding: 1px 6px;
   max-width: 100%;
@@ -324,8 +341,9 @@ button.cp-search__x {
 .cp-pv__k {
   font-size: 9px;
   font-weight: 800;
-  background: #f1f5f9;
-  color: #334155;
+  background: var(--app-card-secondary, #f1f5f9);
+  color: var(--app-text-muted, #334155);
+  border: 1px solid var(--app-border, #e2e8f0);
   border-radius: 6px;
   padding: 1px 5px;
 }
@@ -339,5 +357,31 @@ button.cp-search__x {
   border-radius: 12px;
 }
 @media (max-width: 520px) {
-  .cp-pv { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 300px; }
+  .cp-pv { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 768px) {
+  .cp-box { max-width: 700px; }
+  .cp-pv { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cp-pv__n { height: 34px; font-size: 11px; }
+  button.cp-seg__b { padding: 11px 10px; }
+  button.cp-go, button.cp-cancel { padding: 13px 16px; }
+}
+@media (min-width: 1100px) {
+  .cp-box { max-width: 760px; }
+}
+
+/* إصلاح ترتيب القواعد: .cp-search/.cp-sel معرّفين بعد أول @media،
+   فلازم التجاوب يتكرر في آخر الملف عشان يغلب القاعدة الأساسية. */
+@media (max-width: 520px) {
+  /* منع تكبير iOS التلقائي عند الكتابة (الخط لازم 16px) */
+  .cp-search input { font-size: 16px; padding: 11px 0; }
+  .cp-sel { font-size: 16px; }
+}
+
+/* تفاصيل صغيرة: لون العلامة + حلقة تركيز للكيبورد */
+.cp-opt input { accent-color: #e11d48; }
+.cp-box :is(button, select, input, label):focus-visible {
+  outline: 2px solid #e11d48;
+  outline-offset: 2px;
+  border-radius: 8px;
 }
