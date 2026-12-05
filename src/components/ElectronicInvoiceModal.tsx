@@ -176,37 +176,30 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
   const isDeveloperRole = profileRole === 'developer' || currentUser?.role === 'developer';
 
   // Fetch dynamics status, order number, and error from orders table
-  const fetchOrderDynamicsState = async () => {
-    if (!currentInv?.id) return;
+  const fetchOrderDynamicsState = async (targetId?: string) => {
+    const orderId = targetId ?? currentInv?.id;
+    if (!orderId) return;
     try {
       let res: any = await supabase
         .from('orders')
         .select('dynamics_status, dynamics_order_no, dynamics_error, d365_status')
-        .eq('id', currentInv.id)
+        .eq('id', orderId)
         .maybeSingle();
       // العمود الجديد لسه ما اتنفذش (supabase/add_d365_status_tracking.sql).
       if (res.error) {
         res = await supabase
           .from('orders')
           .select('dynamics_status, dynamics_order_no, dynamics_error')
-          .eq('id', currentInv.id)
+          .eq('id', orderId)
           .maybeSingle();
       }
       const { data, error } = res;
 
       if (!error && data) {
-        if (data.dynamics_status) {
-          setDynamicsStatus(data.dynamics_status);
-        }
-        if (data.dynamics_order_no) {
-          setDynamicsOrderNo(data.dynamics_order_no);
-        }
-        if (data.dynamics_error) {
-          setDynamicsError(data.dynamics_error);
-        }
-        if (data.d365_status) {
-          setD365Status(data.d365_status);
-        }
+        setDynamicsStatus(data.dynamics_status || 'pending');
+        setDynamicsOrderNo(data.dynamics_order_no || null);
+        setDynamicsError(data.dynamics_error || null);
+        setD365Status(data.d365_status || null);
       }
     } catch (err) {
       console.warn('Could not read dynamics state from orders table:', err);
@@ -214,7 +207,14 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
   };
 
   useEffect(() => {
-    fetchOrderDynamicsState();
+    setDynamicsStatus(currentInv?.dynamicsStatus || 'pending');
+    setDynamicsOrderNo(currentInv?.dynamicsOrderNo || null);
+    setDynamicsError(currentInv?.dynamicsError || null);
+    setD365Status(currentInv?.d365Status || null);
+    setQueueRow(null);
+    if (currentInv?.id) {
+      fetchOrderDynamicsState(currentInv.id);
+    }
   }, [currentInv?.id]);
 
   // حالة الإرسال من الطابور: بانتظار الاعتماد / جاري الإرسال / تم SOxxxx /
@@ -320,6 +320,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
       // المرحلة 2: الطلبية تدخل طابور السيرفر (`d365-push`) — المتصفح
       // ما بيلمسش رابط Power Automate ولا الباركود.
       const outcome = await enqueueInvoiceDispatch(currentInv.id);
+      await refreshQueueRow();
 
       if (outcome.state === 'sending') {
         setDynamicsStatus('sending');
@@ -330,7 +331,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
 
       if (outcome.state !== 'sent') {
         const msg = outcome.errors[0] || outcome.message || 'فشل إرسال الطلبية إلى Dynamics';
-        setDynamicsStatus('failed');
+        setDynamicsStatus(outcome.state === 'needs_review' ? 'needs_review' : 'failed');
         setDynamicsError(msg);
         setDynamicsErrorToast(`فشل إرسال الأمر: ${msg}`);
         setTimeout(() => setDynamicsErrorToast(null), 7000);
@@ -702,7 +703,9 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
               {dispatchView.detail}
             </span>
           )}
-          {isAuthorizedRole && queueRow?.status === 'needs_review' && (
+          {isAuthorizedRole &&
+            (queueRow?.status === 'needs_review' ||
+              (queueRow?.status === 'failed' && Number(queueRow?.attempt_count ?? 0) >= 3)) && (
             <span className="inline-flex items-center gap-1.5 mr-auto">
               <button
                 type="button"
@@ -1379,7 +1382,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
                 <div className="flex justify-between items-center text-slate-400">
                   <span>الحد الائتماني المعتمد:</span>
                   {creditLimit <= 0 ? (
-                    <span className="font-bold text-[#d97706] text-[10px] bg-[var(--app-warn)] border border-[var(--app-warn)] px-2 py-0.5 rounded">
+                    <span className="font-bold text-amber-300 text-[10px] bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 rounded">
                       لا يوجد حد ائتماني (سداد نقدي)
                     </span>
                   ) : (

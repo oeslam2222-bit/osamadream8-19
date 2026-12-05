@@ -36,6 +36,7 @@ import { EncouragementProvider } from './components/EncouragementSystem';
 import { InvoiceProvider } from './context/invoiceContext';
 import { CustomerProvider } from './context/customerContext';
 import { Customer, Invoice, UserRole } from './types';
+import { buildOrderCreatedToastMessage } from './services/offlineSyncHelpers';
 
 export const ROLE_ALLOWED_TABS: Record<UserRole, string[]> = {
   developer: [
@@ -493,44 +494,39 @@ const MainLayout: React.FC = () => {
         />
       </div>
       
-      {/* شريط حالة الاتصال والمزامنة — أوفلاين أو فيه فواتير معلّقة في انتظار الرفع */}
+      {/* شريط حالة الاتصال والمزامنة — أوفلاين أو فيه فواتير/تغييرات معلّقة في انتظار الرفع */}
       {(isOffline || pendingTotal > 0) && (
-        <div className={`shell-status lg:col-span-2 text-white text-xs py-1.5 px-3 sm:px-4 font-bold flex items-center justify-center gap-2 shadow-inner flex-wrap text-center ${
+        <div className={`shell-status lg:col-span-2 text-white text-[11px] sm:text-xs py-1 px-2.5 sm:px-4 font-bold flex items-center justify-center gap-1.5 sm:gap-2 shadow-inner flex-wrap text-center ${
             isOffline ? 'bg-[var(--app-warn)]' : 'bg-[var(--app-ok)]'
           }`} role="status">
           {isOffline ? <WifiOff className="w-3.5 h-3.5 shrink-0" /> : <Wifi className="w-3.5 h-3.5 shrink-0" />}
           {isOffline && (
-            <span>وضع عدم الاتصال — البيانات محفوظة محليًا وترتفع تلقائيًا عند عودة الشبكة</span>
+            <span className="truncate max-w-[230px] sm:max-w-none">
+              وضع عدم الاتصال — الحفظ محلي والرفع تلقائي
+            </span>
           )}
           {pendingTotal > 0 && (
             <button
               type="button"
               onClick={() => setSyncCenterOpen(true)}
-              className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-black cursor-pointer hover:bg-white/30 transition"
+              className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[10.5px] sm:text-[11px] font-black cursor-pointer hover:bg-white/30 transition"
             >
-              {pendingTotal.toLocaleString('ar-EG')} عملية في انتظار الرفع
+              {pendingTotal.toLocaleString('ar-EG')} عملية معلّقة
             </button>
           )}
           <button
             type="button"
             onClick={() => setActiveTab('pending_sync')}
-            className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-black cursor-pointer hover:bg-white/25 transition"
+            className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-black cursor-pointer hover:bg-white/25 transition"
           >
             مزامنة معلقة
-          </button>
-          <button
-            type="button"
-            onClick={() => setSyncCenterOpen(true)}
-            className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-black cursor-pointer hover:bg-white/25 transition"
-          >
-            مركز المزامنة
           </button>
           {!isOffline && pendingTotal > 0 && (
             <button
               type="button"
               onClick={handleManualFlush}
               disabled={manualSyncRunning}
-              className="inline-flex items-center gap-1 rounded-full bg-white text-[var(--app-ok-text)] px-2.5 py-0.5 text-[11px] font-black cursor-pointer disabled:opacity-60 hover:opacity-90 transition"
+              className="inline-flex items-center gap-1 rounded-full bg-white text-[var(--app-ok-text)] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11px] font-black cursor-pointer disabled:opacity-60 hover:opacity-90 transition"
             >
               {manualSyncRunning ? (
                 <>
@@ -777,8 +773,8 @@ const MainLayout: React.FC = () => {
             onInvoiceCreated={(inv) => {
               setIsOrderModalOpen(false);
               setOrderInitialCustomer(null);
-              // البقاء في نفس الصفحة (كتالوج / عملاء / رئيسية) مع تأكيد الحفظ المحلي والأوفلاين
-              setAppToastMsg(`تم حفظ أمر البيع #${inv.invoiceNumber} محلياً بنجاح في وضع الأوفلاين! المزامنة مستمرة بالخلفية.`);
+              const isOnlineNow = !isOffline && (typeof navigator === 'undefined' || navigator.onLine !== false);
+              setAppToastMsg(buildOrderCreatedToastMessage(inv.invoiceNumber, isOnlineNow));
               setTimeout(() => setAppToastMsg(null), 4500);
             }}
           />

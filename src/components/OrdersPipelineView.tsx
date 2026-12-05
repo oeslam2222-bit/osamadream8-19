@@ -92,8 +92,8 @@ const STAGE_TONE: Record<StageKey, string> = {
 
 const STAGES: { key: StageKey; title: string; desc: string }[] = [
   { key: 'supervisor', title: 'اعتماد المشرف/الفرع', desc: 'المشرف أو مدير الفرع يراجع ويحيل للإدارة' },
-  { key: 'admin', title: 'اعتماد الإدارة', desc: 'اعتماد نهائي وصرف المخزون' },
-  { key: 'prep', title: 'تجهيز الطلبية', desc: 'تحضير الأصناف ومعالجة النواقص/التوريد' },
+  { key: 'admin', title: 'اعتماد الإدارة', desc: 'اعتماد نهائي وإحالة لنظام Dynamics' },
+  { key: 'prep', title: 'تجهيز الطلبية', desc: 'تحضير الأصناف ومعالجة التوريد' },
   { key: 'delivery', title: 'توصيل', desc: 'الطلب في الطريق للتسليم' },
   { key: 'closed', title: 'استلام وإغلاق', desc: 'تم التسليم وإقفال الطلب' },
   { key: 'cancelled', title: 'إلغاء الطلب', desc: 'طلبات منتهية بالإلغاء' },

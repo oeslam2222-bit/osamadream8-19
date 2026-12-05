@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { normalizeCloudinaryConfig } from '../services/cloudinaryService';
+import { MicrosoftConnectionsPanel } from './MicrosoftConnectionsPanel';
 
 interface SystemSettingsAndAboutModalProps {
   isOpen: boolean;
@@ -504,6 +505,12 @@ export const SystemSettingsAndAboutModal: React.FC<SystemSettingsAndAboutModalPr
                   </div>
                 )}
               </div>
+              )}
+
+              {canManageCloudinary && (
+                <div className="pt-1">
+                  <MicrosoftConnectionsPanel />
+                </div>
               )}
             </div>
           )}

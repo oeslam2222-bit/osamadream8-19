@@ -100,6 +100,7 @@ import {
   ItemSalesSector,
   saveItemSalesAggregates,
 } from '../services/itemSalesAggregateService';
+import { VirtualTableBody } from './ui/VirtualWindow';
 
 interface CustomerItemSalesViewProps {
   onOpenNewOrderForCustomer?: (customer: Customer, prefilledItemCode?: string) => void;
@@ -241,6 +242,10 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   const detailedRequestedRef = React.useRef(false);
   const pendingDetailedReloadRef = React.useRef(false);
   const [aggFromCache, setAggFromCache] = useState(false);
+  const itemPivotScrollRef = useRef<HTMLDivElement | null>(null);
+  const familyPivotScrollRef = useRef<HTMLDivElement | null>(null);
+  const branchItemPivotScrollRef = useRef<HTMLDivElement | null>(null);
+  const branchFamilyPivotScrollRef = useRef<HTMLDivElement | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isBackgroundSyncing, setIsBackgroundSyncing] = useState(false);
   const [supabaseCount, setSupabaseCount] = useState<number | null>(null);
@@ -2350,7 +2355,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
                   <h3 className="text-sm font-black text-[var(--app-text)]">الصنف (البرند) بالشهور</h3>
-                  <p className="text-[10px] text-[var(--app-text-muted)] font-bold mt-0.5">قيمة وكمية مبيعات كل صنف موزعة على الشهور (أعلى 50 صنف حسب الإجمالي)</p>
+                  <p className="text-[10px] text-[var(--app-text-muted)] font-bold mt-0.5">قيمة وكمية مبيعات كل صنف موزعة على الشهور (تمرير فوري Windowing)</p>
                 </div>
                 <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-[var(--app-primary-tint)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]">
                   {itemSalesByMonthPivot.length} صنف
@@ -2359,7 +2364,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               {itemSalesByMonthPivot.length === 0 || analysisMonths.length === 0 ? (
                 <div className="text-xs font-bold text-[var(--app-text-muted)] text-center py-8 border border-dashed border-[var(--app-border)] rounded-xl">لا توجد بيانات للفلاتر الحالية</div>
               ) : (
-                <div className="overflow-auto max-h-[420px] rounded-xl border border-[var(--app-border)]">
+                <div ref={itemPivotScrollRef} className="overflow-auto max-h-[420px] rounded-xl border border-[var(--app-border)]">
                   <table className="w-full min-w-[900px] text-right text-[12px]">
                     <thead className="sticky top-0 z-10 bg-[var(--app-card-secondary)] text-[var(--app-text-muted)] font-black text-[11px]">
                       <tr>
@@ -2370,9 +2375,16 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                         <th className="px-4 py-3 text-left whitespace-nowrap">الإجمالي</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[var(--app-border)]">
-                      {itemSalesByMonthPivot.slice(0, 50).map((row) => (
-                        <tr key={row.key} className="hover:bg-[var(--app-card-hover)] transition">
+                    <VirtualTableBody
+                      items={itemSalesByMonthPivot}
+                      scrollContainerRef={itemPivotScrollRef}
+                      colSpan={analysisMonths.length + 2}
+                      estimateRowHeight={56}
+                      overscan={8}
+                      className="divide-y divide-[var(--app-border)]"
+                      getRowKey={(row) => row.key}
+                      renderRow={(row) => (
+                        <tr className="hover:bg-[var(--app-card-hover)] transition">
                           <td className="px-4 py-3 font-black text-[var(--app-text)] whitespace-nowrap max-w-[260px] truncate sticky right-0 bg-[var(--app-card)]" title={row.name}>{row.name}</td>
                           {analysisMonths.map((m) => {
                             const cell = row.months[m];
@@ -2392,8 +2404,8 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                             <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(row.totalQty).toLocaleString('ar-EG')} كرتونة</div>
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
+                      )}
+                    />
                   </table>
                 </div>
               )}
@@ -2403,7 +2415,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
                   <h3 className="text-sm font-black text-[var(--app-text)]">الصنف بالعائلة بالشهور</h3>
-                  <p className="text-[10px] text-[var(--app-text-muted)] font-bold mt-0.5">قيمة وكمية مبيعات كل عائلة موزعة على الشهور</p>
+                  <p className="text-[10px] text-[var(--app-text-muted)] font-bold mt-0.5">قيمة وكمية مبيعات كل عائلة موزعة على الشهور (تمرير فوري Windowing)</p>
                 </div>
                 <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-[var(--app-secondary-tint)] text-[var(--app-secondary-text)] border border-[var(--app-secondary-border)]">
                   {familySalesByMonthPivot.length} عائلة
@@ -2412,7 +2424,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               {familySalesByMonthPivot.length === 0 || analysisMonths.length === 0 ? (
                 <div className="text-xs font-bold text-[var(--app-text-muted)] text-center py-8 border border-dashed border-[var(--app-border)] rounded-xl">لا توجد بيانات للفلاتر الحالية</div>
               ) : (
-                <div className="overflow-auto max-h-[420px] rounded-xl border border-[var(--app-border)]">
+                <div ref={familyPivotScrollRef} className="overflow-auto max-h-[420px] rounded-xl border border-[var(--app-border)]">
                   <table className="w-full min-w-[900px] text-right text-[12px]">
                     <thead className="sticky top-0 z-10 bg-[var(--app-card-secondary)] text-[var(--app-text-muted)] font-black text-[11px]">
                       <tr>
@@ -2423,9 +2435,16 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                         <th className="px-4 py-3 text-left whitespace-nowrap">الإجمالي</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[var(--app-border)]">
-                      {familySalesByMonthPivot.map((row) => (
-                        <tr key={row.family} className="hover:bg-[var(--app-card-hover)] transition">
+                    <VirtualTableBody
+                      items={familySalesByMonthPivot}
+                      scrollContainerRef={familyPivotScrollRef}
+                      colSpan={analysisMonths.length + 2}
+                      estimateRowHeight={56}
+                      overscan={8}
+                      className="divide-y divide-[var(--app-border)]"
+                      getRowKey={(row) => row.family}
+                      renderRow={(row) => (
+                        <tr className="hover:bg-[var(--app-card-hover)] transition">
                           <td className="px-4 py-3 font-black text-[var(--app-text)] whitespace-nowrap max-w-[260px] truncate sticky right-0 bg-[var(--app-card)]" title={row.family}>{row.family}</td>
                           {analysisMonths.map((m) => {
                             const cell = row.months[m];
@@ -2445,8 +2464,8 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                             <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(row.totalQty).toLocaleString('ar-EG')} كرتونة</div>
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
+                      )}
+                    />
                   </table>
                 </div>
               )}
@@ -2456,7 +2475,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
                   <h3 className="text-sm font-black text-[var(--app-text)]">مبيعات الفروع بالصنف بالشهور</h3>
-                  <p className="text-[10px] text-[var(--app-text-muted)] font-bold mt-0.5">تفصيل مبيعات كل فرع على مستوى الصنف موزعة بالشهور (أعلى 80 صف)</p>
+                  <p className="text-[10px] text-[var(--app-text-muted)] font-bold mt-0.5">تفصيل مبيعات كل فرع على مستوى الصنف موزعة بالشهور (تمرير فوري Windowing)</p>
                 </div>
                 <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-[var(--app-primary-tint)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]">
                   {branchItemSalesByMonth.length} صف
@@ -2465,7 +2484,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               {branchItemSalesByMonth.length === 0 || analysisMonths.length === 0 ? (
                 <div className="text-xs font-bold text-[var(--app-text-muted)] text-center py-8 border border-dashed border-[var(--app-border)] rounded-xl">لا توجد بيانات للفلاتر الحالية</div>
               ) : (
-                <div className="overflow-auto max-h-[420px] rounded-xl border border-[var(--app-border)]">
+                <div ref={branchItemPivotScrollRef} className="overflow-auto max-h-[420px] rounded-xl border border-[var(--app-border)]">
                   <table className="w-full min-w-[980px] text-right text-[12px]">
                     <thead className="sticky top-0 z-10 bg-[var(--app-card-secondary)] text-[var(--app-text-muted)] font-black text-[11px]">
                       <tr>
@@ -2477,9 +2496,16 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                         <th className="px-4 py-3 text-left whitespace-nowrap">الإجمالي</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[var(--app-border)]">
-                      {branchItemSalesByMonth.slice(0, 80).map((row) => (
-                        <tr key={`${row.branch}-${row.itemKey}`} className="hover:bg-[var(--app-card-hover)] transition">
+                    <VirtualTableBody
+                      items={branchItemSalesByMonth}
+                      scrollContainerRef={branchItemPivotScrollRef}
+                      colSpan={analysisMonths.length + 3}
+                      estimateRowHeight={56}
+                      overscan={8}
+                      className="divide-y divide-[var(--app-border)]"
+                      getRowKey={(row) => `${row.branch}-${row.itemKey}`}
+                      renderRow={(row) => (
+                        <tr className="hover:bg-[var(--app-card-hover)] transition">
                           <td className="px-4 py-3 font-black text-[var(--app-text)] whitespace-nowrap sticky right-0 bg-[var(--app-card)]">{row.branch}</td>
                           <td className="px-4 py-3 font-bold text-[var(--app-text)] whitespace-nowrap max-w-[220px] truncate" title={row.itemName}>{row.itemName}</td>
                           {analysisMonths.map((m) => {
@@ -2500,8 +2526,8 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                             <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(row.totalQty).toLocaleString('ar-EG')}</div>
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
+                      )}
+                    />
                   </table>
                 </div>
               )}
@@ -2511,7 +2537,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
                   <h3 className="text-sm font-black text-[var(--app-text)]">مبيعات الفروع بالعائلة بالشهور</h3>
-                  <p className="text-[10px] text-[var(--app-text-muted)] font-bold mt-0.5">تفصيل مبيعات كل فرع على مستوى العائلة موزعة بالشهور</p>
+                  <p className="text-[10px] text-[var(--app-text-muted)] font-bold mt-0.5">تفصيل مبيعات كل فرع على مستوى العائلة موزعة بالشهور (تمرير فوري Windowing)</p>
                 </div>
                 <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-[var(--app-secondary-tint)] text-[var(--app-secondary-text)] border border-[var(--app-secondary-border)]">
                   {branchFamilySalesByMonth.length} صف
@@ -2520,7 +2546,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               {branchFamilySalesByMonth.length === 0 || analysisMonths.length === 0 ? (
                 <div className="text-xs font-bold text-[var(--app-text-muted)] text-center py-8 border border-dashed border-[var(--app-border)] rounded-xl">لا توجد بيانات للفلاتر الحالية</div>
               ) : (
-                <div className="overflow-auto max-h-[420px] rounded-xl border border-[var(--app-border)]">
+                <div ref={branchFamilyPivotScrollRef} className="overflow-auto max-h-[420px] rounded-xl border border-[var(--app-border)]">
                   <table className="w-full min-w-[980px] text-right text-[12px]">
                     <thead className="sticky top-0 z-10 bg-[var(--app-card-secondary)] text-[var(--app-text-muted)] font-black text-[11px]">
                       <tr>
@@ -2532,9 +2558,16 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                         <th className="px-4 py-3 text-left whitespace-nowrap">الإجمالي</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[var(--app-border)]">
-                      {branchFamilySalesByMonth.map((row) => (
-                        <tr key={`${row.branch}-${row.family}`} className="hover:bg-[var(--app-card-hover)] transition">
+                    <VirtualTableBody
+                      items={branchFamilySalesByMonth}
+                      scrollContainerRef={branchFamilyPivotScrollRef}
+                      colSpan={analysisMonths.length + 3}
+                      estimateRowHeight={56}
+                      overscan={8}
+                      className="divide-y divide-[var(--app-border)]"
+                      getRowKey={(row) => `${row.branch}-${row.family}`}
+                      renderRow={(row) => (
+                        <tr className="hover:bg-[var(--app-card-hover)] transition">
                           <td className="px-4 py-3 font-black text-[var(--app-text)] whitespace-nowrap sticky right-0 bg-[var(--app-card)]">{row.branch}</td>
                           <td className="px-4 py-3 font-black text-[var(--app-text)] whitespace-nowrap max-w-[220px] truncate" title={row.family}>{row.family}</td>
                           {analysisMonths.map((m) => {
@@ -2555,8 +2588,8 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                             <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(row.totalQty).toLocaleString('ar-EG')} كرتونة</div>
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
+                      )}
+                    />
                   </table>
                 </div>
               )}

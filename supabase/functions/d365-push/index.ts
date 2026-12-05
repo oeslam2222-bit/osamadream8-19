@@ -288,6 +288,24 @@ Deno.serve(async (req) => {
 
   // ── 4) إجراءات الإدارة ─────────────────────────────────────────────────
   if (existing?.status === 'sent' && action === 'push') {
+    if (
+      existing.sales_order &&
+      ((order as any).dynamics_status !== 'sent' || !(order as any).dynamics_order_no)
+    ) {
+      await updateOrderState({
+        dynamics_status: 'sent',
+        dynamics_order_no: existing.sales_order,
+        dynamics_sent_at: existing.processed_at || new Date().toISOString(),
+        dynamics_sent_by: callerRow?.name || 'الإدارة',
+        dynamics_error: null,
+      });
+      await updateOrderPrices(
+        existing.order_total !== null && existing.order_total !== undefined
+          ? Number(existing.order_total)
+          : undefined,
+      );
+      await markD365Open();
+    }
     return json({ ...safeResponseOf(existing), status: 'sent', duplicate: true }, 200);
   }
 
@@ -427,8 +445,34 @@ Deno.serve(async (req) => {
     return json({ status: 'rejected', errors: validation.errors.map((e) => e.message) }, 422);
   }
 
+  let customerCode = String((order as any).customer_code ?? '').trim();
+  if (!customerCode) {
+    const custId = String((order as any).customer_id ?? '').trim();
+    const custName = String((order as any).customer_name ?? '').trim();
+    const branchName = String((order as any).branch_name ?? '').trim();
+    if (custId) {
+      const { data: custById } = await admin
+        .from('customers')
+        .select('code')
+        .eq('id', custId)
+        .maybeSingle();
+      if (custById?.code) customerCode = String(custById.code).trim();
+    }
+    if (!customerCode && custName) {
+      let q = admin.from('customers').select('code').eq('name', custName);
+      if (branchName) q = q.eq('branch_name', branchName);
+      const { data: custMatches } = await q.limit(2);
+      if (Array.isArray(custMatches) && custMatches.length === 1 && custMatches[0]?.code) {
+        customerCode = String(custMatches[0].code).trim();
+      }
+    }
+    if (customerCode) {
+      await updateOrderState({ customer_code: customerCode });
+    }
+  }
+
   const built = buildD365PushPayload({
-    customerCode: String((order as any).customer_code ?? '').trim(),
+    customerCode,
     invoiceNumber,
     requestedShippingDate: resolveShippingDate(
       (order as any).requested_shipping_date || (order as any).date || (order as any).created_at,
@@ -554,9 +598,65 @@ Deno.serve(async (req) => {
     }
 
     if (httpStatus < 200 || httpStatus >= 300) {
+      const secretTokens = sentLines
+        .map((line) => String(line.barcode ?? '').trim())
+        .filter((token) => token.length >= 4);
+      const cleanText = (raw: string) => {
+        let out = String(raw ?? '').replace(/https?:\/\/\S+/gi, '[url]');
+        for (const secret of secretTokens) {
+          if (secret) out = out.split(secret).join('[***]');
+        }
+        return out.replace(/\s+/g, ' ').trim().slice(0, 280);
+      };
+
+      let parsedErrBody: any = null;
+      try {
+        parsedErrBody = bodyText ? JSON.parse(bodyText) : null;
+      } catch {
+        parsedErrBody = null;
+      }
+
+      if (parsedErrBody && typeof parsedErrBody === 'object') {
+        const structured = parseD365FlowResponse(parsedErrBody);
+        if (
+          (httpStatus === 400 || httpStatus === 422) &&
+          structured.status === 'failed' &&
+          !structured.salesOrder &&
+          structured.errors.length > 0
+        ) {
+          const reason = cleanText(structured.errors.join(' | '));
+          await finalizeQueue({
+            status: 'failed',
+            error_code: 'HEADER_CREATION_FAILED',
+            last_error: reason,
+            response: toSafeFlowResult(structured),
+            processed_at: new Date().toISOString(),
+          });
+          await updateOrderState({ dynamics_status: 'failed', dynamics_error: reason });
+          return json(
+            {
+              ...toSafeFlowResult(structured),
+              status: 'failed',
+              invoice_number: invoiceNumber,
+              errors: [reason],
+              code: 'HEADER_CREATION_FAILED',
+              mock: mockMode,
+            },
+            200,
+          );
+        }
+      }
+
+      const rawErrDetail = parsedErrBody
+        ? parseD365FlowResponse(parsedErrBody).errors.join(' | ') ||
+          String((parsedErrBody as any)?.error?.message ?? (parsedErrBody as any)?.message ?? '')
+        : bodyText;
+      const sanitizedDetail = cleanText(rawErrDetail);
+      const detailSuffix = sanitizedDetail ? ` (${sanitizedDetail})` : '';
+
       return await markNeedsReview(
         httpStatus === 429 || httpStatus === 408 ? 'FLOW_UNAVAILABLE' : 'GATEWAY_ERROR',
-        `الـflow رجّع HTTP ${httpStatus} — الأوردر قد يكون اتعمل في Dynamics. راجع الفاتورة رقم ${invoiceNumber} قبل أي إعادة إرسال.`,
+        `الـflow رجّع HTTP ${httpStatus}${detailSuffix} — الأوردر قد يكون اتعمل في Dynamics. راجع الفاتورة رقم ${invoiceNumber} قبل أي إعادة إرسال.`,
       );
     }
 

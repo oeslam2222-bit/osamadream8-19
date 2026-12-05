@@ -122,6 +122,11 @@ import {
   type ApprovalEvent,
 } from '../services/orderLifecycle';
 import { applyDispatchOutcome } from '../services/orderIntegrationPersistence';
+import {
+  shouldBlockByStock,
+  shouldMutateStockOnOrders,
+  shouldFlagZeroStockShortage,
+} from '../services/stockPolicy';
 import { isProductOrderable } from '../services/barcodeGuard';
 import { resolveSellingUnit, sellingFactor } from '../services/productPricing';
 import { sendInvoiceToPowerAutomate } from '../services/powerAutomateService';
@@ -238,6 +243,11 @@ import {
   resetQueuedMutationAttempts,
   clearQueuedMutations,
 } from '../services/offlineQueueService';
+import {
+  buildVisitSavedMessage,
+  partitionBatchOutcomes,
+  runSingleFlight,
+} from '../services/offlineSyncHelpers';
 import { currentUserRef } from '../services/currentUserRef';
 
 /**
@@ -1428,6 +1438,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         (localCount > 0 || stamp?.empty === true);
       if (unchanged) return;
 
+      // مزامنة تدريجية للتعديلات فقط لو عندنا بيانات أهداف محلية ولم ينقص العدد
+      const canIncrementalTargets =
+        localCount > 0 &&
+        stamp !== null &&
+        stored !== null &&
+        typeof stamp.count === 'number' &&
+        typeof stored.count === 'number' &&
+        stamp.count >= stored.count;
+      if (canIncrementalTargets) {
+        const inc = await fetchTargetsIncremental(targetFetchScope).catch(() => null);
+        if (cancelled) return;
+        if (inc?.success && !inc.isFullFetch) {
+          const incomingRows = (inc.targets || []).map(mapTargetRowToRecord);
+          if (incomingRows.length > 0) {
+            setTargets((prev) => mergeTargetsIncremental(prev, incomingRows));
+          }
+          if (stamp && (stamp.count !== null || stamp.maxUpdatedAt !== null)) {
+            saveTargetContentStamp(stamp, targetFetchScope);
+          }
+          return;
+        }
+      }
+
       const result = await fetchTargetsRecentMonths(monthsWindow, targetFetchScope);
       if (cancelled) return;
       if (result.success && result.targets && result.targets.length > 0) {
@@ -2407,35 +2440,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPendingInvoicesCount(next.length);
   };
 
-  const flushPendingInvoices = async (): Promise<{ success: boolean; syncedCount: number }> => {
-    const queued = (await idbGet<Invoice[]>(STORAGE_KEYS.PENDING_INVOICES)) || [];
-    if (queued.length === 0) {
-      setPendingInvoicesCount(0);
-      return { success: true, syncedCount: 0 };
-    }
-    if (!navigator.onLine) {
-      return { success: false, syncedCount: 0 };
-    }
+  const flushInvoicesInFlightRef = useRef<Promise<{ success: boolean; syncedCount: number }> | null>(null);
+  const flushQueueInFlightRef = useRef<Promise<{ success: boolean; syncedCount: number }> | null>(null);
 
-    try {
-      // Batch save with zero freezing and minimal Supabase egress
-      const batchResult = await saveInvoicesToSupabase(queued);
-      if (batchResult.success) {
-        await idbSet(STORAGE_KEYS.PENDING_INVOICES, []);
+  const flushPendingInvoices = (): Promise<{ success: boolean; syncedCount: number }> =>
+    runSingleFlight(flushInvoicesInFlightRef, async () => {
+      const queued = (await idbGet<Invoice[]>(STORAGE_KEYS.PENDING_INVOICES)) || [];
+      if (queued.length === 0) {
         setPendingInvoicesCount(0);
-        // الطلبيات اللي اتعملت أوفلاين هي الأكتر عرضة لرقم متكرر — ناخد رقم السيرفر.
-        adoptServerInvoiceNumbers(await fetchServerInvoiceNumbers(queued));
-        return { success: true, syncedCount: queued.length };
-      } else {
+        return { success: true, syncedCount: 0 };
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         setPendingInvoicesCount(queued.length);
         return { success: false, syncedCount: 0 };
       }
-    } catch (e) {
-      console.warn('flushPendingInvoices error:', e);
-      setPendingInvoicesCount(queued.length);
-      return { success: false, syncedCount: 0 };
-    }
-  };
+
+      try {
+        // Batch save with zero freezing and minimal Supabase egress
+        const batchResult = await saveInvoicesToSupabase(queued);
+        if (batchResult.success) {
+          await idbSet(STORAGE_KEYS.PENDING_INVOICES, []);
+          setPendingInvoicesCount(0);
+          // الطلبيات اللي اتعملت أوفلاين هي الأكتر عرضة لرقم متكرر — ناخد رقم السيرفر.
+          adoptServerInvoiceNumbers(await fetchServerInvoiceNumbers(queued));
+          return { success: true, syncedCount: queued.length };
+        } else {
+          setPendingInvoicesCount(queued.length);
+          return { success: false, syncedCount: 0 };
+        }
+      } catch (e) {
+        console.warn('flushPendingInvoices error:', e);
+        setPendingInvoicesCount(queued.length);
+        return { success: false, syncedCount: 0 };
+      }
+    });
 
   /**
    * ترقيم الطلبيات: DRM-<سنة>-<المندوب>-<مسلسل>. المسلسل كان بيتحسب من الطلبيات
@@ -2902,208 +2940,212 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
    * Drain the offline outbox, grouped per table so a device that spent a whole
    * shift offline costs a handful of requests instead of one per tap.
    */
-  const flushOfflineQueue = async (): Promise<{ success: boolean; syncedCount: number }> => {
-    const allQueued = await getQueuedMutations();
-    const dead = allQueued.filter((q) => isDeadLetter(q));
-    const queued = allQueued.filter((q) => !isDeadLetter(q));
-    // dead letters are not retried — they stay in the queue for manual review
-    // (surfaced via deadLetterCount) and no longer spam the server.
-    if (dead.length > 0) {
-      console.warn(`[offline-queue] ${dead.length} permanently-failed mutation(s) skipped (>= ${MAX_ATTEMPTS} attempts).`);
-    }
-    if (queued.length === 0) {
-      setOfflineQueueCount(0);
-      setDeadLetterCount(dead.length);
-      return { success: dead.length === 0, syncedCount: 0 };
-    }
-    if (!navigator.onLine) {
-      setOfflineQueueCount(queued.length);
-      return { success: false, syncedCount: 0 };
-    }
-
-    const done: string[] = [];
-    const failed: string[] = [];
-    const group = (entity: QueuedMutation['entity'], op: QueuedMutation['op']) =>
-      queued.filter((item) => item.entity === entity && item.op === op);
-
-    /**
-     * أنى نطاق يناسب اللي اتبع فعلاً.
-     *
-     * كان الـ flush بينشر scope: 'all' مع forcePurge — يعني مندوب واحد
-     * يسجّل زيارة offline ويرجع نت، كل الـ 299 جهاز بيمسح كاشه بالكامل
-     * ويعيد تحميل الكتالوج والعملاء والأهداف والفواتير. زيارة واحدة كانت
-     * بتكلّف datacenter كامل.
-     *
-     * الطبقات اللي checkAndSyncDataVersion بيعرف يحدّثها هي بس:
-     * products / customers / targets / invoices / visits. الجداول التانية
-     * في الـ queue (users, forecasts, forecast_plans, customer_comments) مفيش
-     * ليها فرع في إعادة الجلب ولا اشتراك realtime — يعني نشر 'all' عشانها
-     * ما كانش بيعمل حاجة، كان بيبعت تعريفة وخلاص.
-     *
-     * فبنحسب النطاق الحقيقي: نطاق واحد → نطاقه، أكتر من واحد → 'all'
-     * (سلوك النهارده، وبيحصل نادر — الـ Excel imports ما بتمشيش من الـ queue).
-     */
-    const resolveFlushScope = (): SyncScope => {
-      const touched = new Set<SyncScope>();
-      if (invoiceDeletes.length > 0 || invoiceUpserts.length > 0) touched.add('invoices');
-      if (visitDeletes.length > 0 || visitUpserts.length > 0) touched.add('visits');
-      if (customerDeletes.length > 0 || customerUpserts.length > 0) touched.add('customers');
-      if (productReplaces.length > 0) touched.add('products');
-      if (targetReplaces.length > 0) touched.add('targets');
-
-      if (touched.size === 0) return 'all';
-      if (touched.size === 1) return touched.values().next().value as SyncScope;
-      return 'all';
-    };
-
-    // Deletes first, so a row that was recreated later is not wiped by an older delete.
-    const invoiceDeletes = group('invoices', 'delete');
-    if (invoiceDeletes.length > 0) {
-      const results = await Promise.all(
-        invoiceDeletes.map((item) => deleteInvoiceFromSupabase(item.entityId))
-      );
-      (results.every((r) => r.success) ? done : failed).push(...invoiceDeletes.map((i) => i.id));
-    }
-
-    const invoiceUpserts = group('invoices', 'upsert');
-    if (invoiceUpserts.length > 0) {
-      const res = await saveInvoicesToSupabase(invoiceUpserts.map((i) => i.payload as Invoice));
-      (res.success ? done : failed).push(...invoiceUpserts.map((i) => i.id));
-    }
-
-    const visitDeletes = group('visits', 'delete');
-    if (visitDeletes.length > 0) {
-      const results = await Promise.all(
-        visitDeletes.map((item) => deleteVisitFromSupabase(item.entityId))
-      );
-      (results.every((r) => r.success) ? done : failed).push(...visitDeletes.map((i) => i.id));
-    }
-
-    const visitUpserts = group('visits', 'upsert');
-    if (visitUpserts.length > 0) {
-      const res = await saveVisitsToSupabase(visitUpserts.map((i) => i.payload as CustomerVisit));
-      (res.success ? done : failed).push(...visitUpserts.map((i) => i.id));
-      if (res.success) {
-        const syncedIds = new Set(visitUpserts.map((i) => i.entityId));
-        setVisits((prev) => {
-          const next = prev.map((v) => syncedIds.has(v.id) ? { ...v, syncStatus: 'synced' as const } : v);
-          persistVisits(next);
-          return next;
-        });
+  const flushOfflineQueue = (): Promise<{ success: boolean; syncedCount: number }> =>
+    runSingleFlight(flushQueueInFlightRef, async () => {
+      const allQueued = await getQueuedMutations();
+      const dead = allQueued.filter((q) => isDeadLetter(q));
+      const queued = allQueued.filter((q) => !isDeadLetter(q));
+      // dead letters are not retried — they stay in the queue for manual review
+      // (surfaced via deadLetterCount) and no longer spam the server.
+      if (dead.length > 0) {
+        console.warn(`[offline-queue] ${dead.length} permanently-failed mutation(s) skipped (>= ${MAX_ATTEMPTS} attempts).`);
       }
-    }
-
-    const customerDeletes = group('customers', 'delete');
-    if (customerDeletes.length > 0) {
-      const results = await Promise.all(
-        customerDeletes.map((item) => deleteCustomerFromSupabase(item.entityId))
-      );
-      (results.every((r) => r.success) ? done : failed).push(...customerDeletes.map((i) => i.id));
-    }
-
-    const customerUpserts = group('customers', 'upsert');
-    for (const item of customerUpserts) {
-      const res = await saveCustomerToSupabase(item.payload as Customer);
-      (res.success ? done : failed).push(item.id);
-    }
-
-    const userDeletes = group('users', 'delete');
-    if (userDeletes.length > 0) {
-      const results = await Promise.all(
-        userDeletes.map((item) => deleteUserFromSupabase(item.entityId))
-      );
-      (results.every((r) => r.success) ? done : failed).push(...userDeletes.map((i) => i.id));
-    }
-
-    const userUpserts = group('users', 'upsert');
-    for (const item of userUpserts) {
-      const res = await saveUserToSupabase(item.payload as User);
-      (res.success ? done : failed).push(item.id);
-    }
-
-    // Products and targets are authoritative full-table writes, so they are sent
-    // from the live local state rather than from a snapshot taken while offline.
-    // Read through the refs: this flush also runs from timers that captured an
-    // early render, where the state variables would still be empty.
-    const productReplaces = group('products', 'replace');
-    if (productReplaces.length > 0 && productsRef.current.length > 0) {
-      const res = await saveProductsWithDirtyStock();
-      (res.success ? done : failed).push(...productReplaces.map((i) => i.id));
-    }
-
-    const targetReplaces = group('targets', 'replace');
-    if (targetReplaces.length > 0 && targetsRef.current.length > 0) {
-      const res = await saveTargetsToSupabase(targetsRef.current);
-      (res.success ? done : failed).push(...targetReplaces.map((i) => i.id));
-    }
-
-    // Forecast rows are keyed per (month, week, customer), so each one is an
-    // independent upsert and the queued payload can be sent as-is.
-    const forecastUpserts = group('forecasts', 'upsert');
-    if (forecastUpserts.length > 0) {
-      const res = await saveForecastsToSupabase(
-        forecastUpserts.map((i) => i.payload as CollectionForecastRecord)
-      );
-      (res.success ? done : failed).push(...forecastUpserts.map((i) => i.id));
-    }
-
-    const forecastDeletes = group('forecasts', 'delete');
-    if (forecastDeletes.length > 0) {
-      const results = await Promise.all(
-        forecastDeletes.map((item) => deleteForecastFromSupabase(item.entityId))
-      );
-      (results.every((r) => r.success) ? done : failed).push(...forecastDeletes.map((i) => i.id));
-    }
-
-    // The month plan is one row per month, so only the newest queued copy matters.
-    const planUpserts = group('forecast_plans', 'upsert');
-    if (planUpserts.length > 0) {
-      const last = planUpserts[planUpserts.length - 1];
-      const res = await saveForecastMonthPlanToSupabase(last.payload);
-      (res.success ? done : failed).push(...planUpserts.map((i) => i.id));
-    }
-
-    const commentUpserts = group('customer_comments', 'upsert');
-    if (commentUpserts.length > 0) {
-      const res = await saveCustomerCommentsToSupabase(
-        commentUpserts.map((i) => i.payload as CustomerCommentRecord)
-      );
-      (res.success ? done : failed).push(...commentUpserts.map((i) => i.id));
-    }
-
-    // Comment deletes run after the upserts so an edit-then-delete queued in the
-    // same offline stretch does not leave the row behind.
-    const commentDeletes = group('customer_comments', 'delete');
-    if (commentDeletes.length > 0) {
-      const results = await Promise.all(
-        commentDeletes.map((item) => deleteCustomerCommentFromSupabase(item.entityId))
-      );
-      (results.every((r) => r.success) ? done : failed).push(...commentDeletes.map((i) => i.id));
-    }
-
-    if (done.length > 0) await removeQueuedMutations(done);
-    if (failed.length > 0) {
-      await markQueuedMutationFailure(failed, 'تعذر الإرسال إلى قاعدة البيانات');
-    }
-    await refreshOfflineQueueCount();
-
-    if (done.length > 0) {
-      // المناديب عند مزامنة زيارات/فواتير أوفلاين ماينشروش ختم إصدار عام لكل 500 جهاز؛
-      // التحديثات الفورية بتوصل للمشرفين والمديرين عبر Realtime وبصمات المحتوى.
-      const flushScope = resolveFlushScope();
-      const isFieldRepRoutineFlush =
-        currentUserRef.current?.role === 'sales_rep' &&
-        (flushScope === 'visits' || flushScope === 'invoices');
-      if (!isFieldRepRoutineFlush) {
-        publishDataVersionUpdate({
-          scope: flushScope,
-          notes: `مزامنة تلقائية بعد العمل بدون إنترنت (${done.length} تغيير)`,
-        }).catch(() => {});
+      if (queued.length === 0) {
+        setOfflineQueueCount(0);
+        setDeadLetterCount(dead.length);
+        return { success: dead.length === 0, syncedCount: 0 };
       }
-    }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setOfflineQueueCount(queued.length);
+        return { success: false, syncedCount: 0 };
+      }
 
-    return { success: failed.length === 0, syncedCount: done.length };
-  };
+      const done: string[] = [];
+      const failedByReason = new Map<string, string[]>();
+      const recordBatchFailure = (ids: string[], error?: string) => {
+        if (ids.length === 0) return;
+        const reason = (error && error.trim()) || 'تعذر الإرسال إلى قاعدة البيانات';
+        const existing = failedByReason.get(reason);
+        if (existing) existing.push(...ids);
+        else failedByReason.set(reason, [...ids]);
+      };
+      const recordPerItemResults = (
+        items: QueuedMutation[],
+        results: Array<{ success: boolean; error?: string }>
+      ) => {
+        const partitioned = partitionBatchOutcomes(
+          items.map((i) => i.id),
+          results
+        );
+        done.push(...partitioned.done);
+        partitioned.failedByReason.forEach((ids, reason) => recordBatchFailure(ids, reason));
+      };
+      const group = (entity: QueuedMutation['entity'], op: QueuedMutation['op']) =>
+        queued.filter((item) => item.entity === entity && item.op === op);
+
+      const resolveFlushScope = (): SyncScope => {
+        const touched = new Set<SyncScope>();
+        if (invoiceDeletes.length > 0 || invoiceUpserts.length > 0) touched.add('invoices');
+        if (visitDeletes.length > 0 || visitUpserts.length > 0) touched.add('visits');
+        if (customerDeletes.length > 0 || customerUpserts.length > 0) touched.add('customers');
+        if (productReplaces.length > 0) touched.add('products');
+        if (targetReplaces.length > 0) touched.add('targets');
+
+        if (touched.size === 0) return 'all';
+        if (touched.size === 1) return touched.values().next().value as SyncScope;
+        return 'all';
+      };
+
+      // Deletes first, so a row that was recreated later is not wiped by an older delete.
+      const invoiceDeletes = group('invoices', 'delete');
+      if (invoiceDeletes.length > 0) {
+        const results = await Promise.all(
+          invoiceDeletes.map((item) => deleteInvoiceFromSupabase(item.entityId))
+        );
+        recordPerItemResults(invoiceDeletes, results);
+      }
+
+      const invoiceUpserts = group('invoices', 'upsert');
+      if (invoiceUpserts.length > 0) {
+        const res = await saveInvoicesToSupabase(invoiceUpserts.map((i) => i.payload as Invoice));
+        if (res.success) done.push(...invoiceUpserts.map((i) => i.id));
+        else recordBatchFailure(invoiceUpserts.map((i) => i.id), res.error);
+      }
+
+      const visitDeletes = group('visits', 'delete');
+      if (visitDeletes.length > 0) {
+        const results = await Promise.all(
+          visitDeletes.map((item) => deleteVisitFromSupabase(item.entityId))
+        );
+        recordPerItemResults(visitDeletes, results);
+      }
+
+      const visitUpserts = group('visits', 'upsert');
+      if (visitUpserts.length > 0) {
+        const res = await saveVisitsToSupabase(visitUpserts.map((i) => i.payload as CustomerVisit));
+        if (res.success) {
+          done.push(...visitUpserts.map((i) => i.id));
+          const syncedIds = new Set(visitUpserts.map((i) => i.entityId));
+          setVisits((prev) => {
+            const next = prev.map((v) => syncedIds.has(v.id) ? { ...v, syncStatus: 'synced' as const } : v);
+            persistVisits(next);
+            return next;
+          });
+        } else {
+          recordBatchFailure(visitUpserts.map((i) => i.id), res.error);
+        }
+      }
+
+      const customerDeletes = group('customers', 'delete');
+      if (customerDeletes.length > 0) {
+        const results = await Promise.all(
+          customerDeletes.map((item) => deleteCustomerFromSupabase(item.entityId))
+        );
+        recordPerItemResults(customerDeletes, results);
+      }
+
+      const customerUpserts = group('customers', 'upsert');
+      for (const item of customerUpserts) {
+        const res = await saveCustomerToSupabase(item.payload as Customer);
+        if (res.success) done.push(item.id);
+        else recordBatchFailure([item.id], res.error);
+      }
+
+      const userDeletes = group('users', 'delete');
+      if (userDeletes.length > 0) {
+        const results = await Promise.all(
+          userDeletes.map((item) => deleteUserFromSupabase(item.entityId))
+        );
+        recordPerItemResults(userDeletes, results);
+      }
+
+      const userUpserts = group('users', 'upsert');
+      for (const item of userUpserts) {
+        const res = await saveUserToSupabase(item.payload as User);
+        if (res.success) done.push(item.id);
+        else recordBatchFailure([item.id], res.error);
+      }
+
+      // Products and targets are authoritative full-table writes, so they are sent
+      // from the live local state rather than from a snapshot taken while offline.
+      const productReplaces = group('products', 'replace');
+      if (productReplaces.length > 0 && productsRef.current.length > 0) {
+        const res = await saveProductsWithDirtyStock();
+        if (res.success) done.push(...productReplaces.map((i) => i.id));
+        else recordBatchFailure(productReplaces.map((i) => i.id), res.error);
+      }
+
+      const targetReplaces = group('targets', 'replace');
+      if (targetReplaces.length > 0 && targetsRef.current.length > 0) {
+        const res = await saveTargetsToSupabase(targetsRef.current);
+        if (res.success) done.push(...targetReplaces.map((i) => i.id));
+        else recordBatchFailure(targetReplaces.map((i) => i.id), res.error);
+      }
+
+      const forecastUpserts = group('forecasts', 'upsert');
+      if (forecastUpserts.length > 0) {
+        const res = await saveForecastsToSupabase(
+          forecastUpserts.map((i) => i.payload as CollectionForecastRecord)
+        );
+        if (res.success) done.push(...forecastUpserts.map((i) => i.id));
+        else recordBatchFailure(forecastUpserts.map((i) => i.id), res.error);
+      }
+
+      const forecastDeletes = group('forecasts', 'delete');
+      if (forecastDeletes.length > 0) {
+        const results = await Promise.all(
+          forecastDeletes.map((item) => deleteForecastFromSupabase(item.entityId))
+        );
+        recordPerItemResults(forecastDeletes, results);
+      }
+
+      // The month plan is one row per month, so only the newest queued copy matters.
+      const planUpserts = group('forecast_plans', 'upsert');
+      if (planUpserts.length > 0) {
+        const last = planUpserts[planUpserts.length - 1];
+        const res = await saveForecastMonthPlanToSupabase(last.payload);
+        if (res.success) done.push(...planUpserts.map((i) => i.id));
+        else recordBatchFailure(planUpserts.map((i) => i.id), res.error);
+      }
+
+      const commentUpserts = group('customer_comments', 'upsert');
+      if (commentUpserts.length > 0) {
+        const res = await saveCustomerCommentsToSupabase(
+          commentUpserts.map((i) => i.payload as CustomerCommentRecord)
+        );
+        if (res.success) done.push(...commentUpserts.map((i) => i.id));
+        else recordBatchFailure(commentUpserts.map((i) => i.id), res.error);
+      }
+
+      const commentDeletes = group('customer_comments', 'delete');
+      if (commentDeletes.length > 0) {
+        const results = await Promise.all(
+          commentDeletes.map((item) => deleteCustomerCommentFromSupabase(item.entityId))
+        );
+        recordPerItemResults(commentDeletes, results);
+      }
+
+      if (done.length > 0) await removeQueuedMutations(done);
+      for (const [reason, ids] of failedByReason.entries()) {
+        await markQueuedMutationFailure(ids, reason);
+      }
+      await refreshOfflineQueueCount();
+
+      if (done.length > 0) {
+        const flushScope = resolveFlushScope();
+        const isFieldRepRoutineFlush =
+          currentUserRef.current?.role === 'sales_rep' &&
+          (flushScope === 'visits' || flushScope === 'invoices');
+        if (!isFieldRepRoutineFlush) {
+          publishDataVersionUpdate({
+            scope: flushScope,
+            notes: `مزامنة تلقائية بعد العمل بدون إنترنت (${done.length} تغيير)`,
+          }).catch(() => {});
+        }
+      }
+
+      return { success: failedByReason.size === 0, syncedCount: done.length };
+    });
 
   const productSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const targetSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -3376,50 +3418,156 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       let pushedCustomersCount = 0;
       let removedCustomersCount = 0;
 
-      // 2. Fetch remote users and invoices if requested
+      // 2. Fetch remote users, invoices, products & customers — Delta-First via stamps & cursors
       if (direction === 'fetch' || direction === 'both') {
-        // بنفس منطق مسار الإقلاع: كلمات المرور للأجهزة الإدارية فقط — المسار
-        // القديم كان بيسحب عمود password لأي حد يفتح صفحة العملاء ويدوس مزامنة.
         const credentialsForRole =
           currentUser.role === 'admin' || currentUser.role === 'developer';
-        const fetchRes = await fetchUsersFromSupabase(true, { includeCredentials: credentialsForRole });
-        if (fetchRes.success && fetchRes.users && fetchRes.users.length > 0) {
-          fetchedUsersCount = fetchRes.users.length;
-          setUsers(sanitizeAndDeduplicateUsers(fetchRes.users).deduplicated);
+        const lastUsersSync = Number(localStorage.getItem(USERS_LAST_SYNC_KEY) || 0);
+        const usersFresh = users.length > 0 && Date.now() - lastUsersSync < USERS_SYNC_TTL_MS;
+        if (!usersFresh) {
+          const fetchRes = await fetchUsersFromSupabase(true, { includeCredentials: credentialsForRole });
+          if (fetchRes.success) {
+            try { localStorage.setItem(USERS_LAST_SYNC_KEY, String(Date.now())); } catch {}
+          }
+          if (fetchRes.success && fetchRes.users && fetchRes.users.length > 0) {
+            fetchedUsersCount = fetchRes.users.length;
+            setUsers(sanitizeAndDeduplicateUsers(fetchRes.users).deduplicated);
+          }
         }
 
-        const invRes = await fetchInvoicesFromSupabase(
-          buildInvoiceFetchScope(currentUser, users, activeApiSector)
-        );
-        if (invRes.success && invRes.invoices) {
-          const remoteInvoices = invRes.invoices;
-          fetchedInvoicesCount = remoteInvoices.length;
-          setInvoices((previous) => {
-            const merged = new Map<string, Invoice>();
-            previous.forEach((invoice) => merged.set(invoice.id, invoice));
-            remoteInvoices.forEach((invoice) => merged.set(invoice.id, invoice));
-            const next = Array.from(merged.values());
-            return next;
-          });
+        const invScope = buildInvoiceFetchScope(currentUser, users, activeApiSector);
+        const invScopeKey = invoiceScopeKey(invScope);
+        const [invStamp, prodStamp, custStamp] = await Promise.all([
+          fetchInvoiceContentStamp(invScope).catch(() => null),
+          fetchProductContentStamp(productSectorScope).catch(() => null),
+          fetchCustomerContentStamp(customerFetchScope).catch(() => null),
+        ]);
+
+        const storedInvStamp = readInvoiceContentStamp(invScopeKey);
+        const invUnchanged =
+          invStamp !== null &&
+          storedInvStamp !== null &&
+          invStamp.count === storedInvStamp.count &&
+          invStamp.maxCreatedAt === storedInvStamp.maxCreatedAt &&
+          invStamp.table === storedInvStamp.table &&
+          invoicesRef.current.length > 0;
+        if (!invUnchanged) {
+          const canIncInv =
+            invStamp !== null &&
+            storedInvStamp !== null &&
+            !!storedInvStamp.maxCreatedAt &&
+            typeof invStamp.count === 'number' &&
+            typeof storedInvStamp.count === 'number' &&
+            invStamp.count >= storedInvStamp.count &&
+            invStamp.table === storedInvStamp.table &&
+            invoicesRef.current.length > 0;
+          const invRes = canIncInv
+            ? await fetchInvoicesFromSupabase(invScope, {
+                updatedSince: storedInvStamp!.maxCreatedAt!,
+                stampColumn: invStamp!.stampColumn,
+              })
+            : await fetchInvoicesFromSupabase(invScope);
+          if (invRes.success && invRes.invoices) {
+            if (invStamp) saveInvoiceContentStamp(invScopeKey, invStamp);
+            const remoteInvoices = invRes.invoices;
+            fetchedInvoicesCount = remoteInvoices.length;
+            setInvoices((previous) => {
+              const merged = new Map<string, Invoice>();
+              previous.forEach((invoice) => merged.set(invoice.id, invoice));
+              remoteInvoices.forEach((invoice) => merged.set(invoice.id, invoice));
+              return Array.from(merged.values());
+            });
+          }
         }
 
-        const productRes = await fetchProductsFromSupabase({ sector: productSectorScope });
-        if (productRes.success) {
-          const validProducts = sanitizeProducts(productRes.products || []);
-          setProducts(validProducts);
-          idbSet(getProductsCacheKey(), validProducts);
+        const storedProdStamp = readProductContentStamp(activeSec);
+        const prodUnchanged =
+          prodStamp !== null &&
+          storedProdStamp !== null &&
+          prodStamp.count === storedProdStamp.count &&
+          prodStamp.maxUpdatedAt === storedProdStamp.maxUpdatedAt &&
+          productsRef.current.length > 0;
+        if (!prodUnchanged) {
+          let handledProdDelta = false;
+          const canIncProd =
+            productsRef.current.length > 0 &&
+            (prodStamp?.count ?? 0) >= (storedProdStamp?.count ?? 0) &&
+            (await isProductsTableAuthoritative());
+          if (canIncProd) {
+            const incProd = await fetchProductsIncremental(productSectorScope).catch(() => null);
+            if (incProd?.success && !incProd.isFullFetch) {
+              handledProdDelta = true;
+              const incoming = sanitizeProducts(incProd.products || []);
+              if (incoming.length > 0) {
+                const merged = sanitizeProducts(mergeProductsIncremental(productsRef.current, incoming));
+                setProducts(merged);
+                idbSet(getProductsCacheKey(), merged);
+              }
+              if (prodStamp && (prodStamp.count !== null || prodStamp.maxUpdatedAt !== null)) {
+                saveProductContentStamp(prodStamp, activeSec);
+              }
+            }
+          }
+          if (!handledProdDelta) {
+            const productRes = await fetchProductsFromSupabase({ sector: productSectorScope });
+            if (productRes.success) {
+              const validProducts = sanitizeProducts(productRes.products || []);
+              setProducts(validProducts);
+              idbSet(getProductsCacheKey(), validProducts);
+              if (prodStamp && (prodStamp.count !== null || prodStamp.maxUpdatedAt !== null)) {
+                saveProductContentStamp(prodStamp, activeSec);
+              }
+            }
+          }
         }
-      }
 
-      // 2b. Fetch customers from Supabase
-      if (direction === 'fetch' || direction === 'both') {
-        const custRes = await fetchCustomersFromSupabase(customerFetchScope);
-        if (custRes.success && !(custRes as any).emptyDueToThrottle) {
-          const linked = linkCustomersToUsers(sanitizeCustomers(custRes.customers || []), users);
-          const validCustomers = deduplicateCustomersArray(linked);
-          setCustomers(validCustomers);
-          idbSet(getCustomersCacheKey(), validCustomers);
-          saveLocalCustomersFingerprint(validCustomers, currentUser?.id, activeSec);
+        const storedCustStamp = readCustomerContentStamp(currentUser?.id, activeSec);
+        const custUnchanged =
+          custStamp !== null &&
+          storedCustStamp !== null &&
+          custStamp.count === storedCustStamp.count &&
+          custStamp.maxUpdatedAt === storedCustStamp.maxUpdatedAt &&
+          customersRef.current.length > 0;
+        if (!custUnchanged) {
+          let handledCustDelta = false;
+          const canIncCust =
+            customersRef.current.length > 0 &&
+            !!storedCustStamp?.maxUpdatedAt &&
+            typeof custStamp?.count === 'number' &&
+            typeof storedCustStamp?.count === 'number' &&
+            custStamp.count >= storedCustStamp.count;
+          if (canIncCust) {
+            const incCust = await fetchCustomersFromSupabase(customerFetchScope, {
+              updatedSince: storedCustStamp!.maxUpdatedAt!,
+            }).catch(() => null);
+            if (incCust?.success && !(incCust as any).emptyDueToThrottle) {
+              const incoming = sanitizeCustomers(incCust.customers || []);
+              const linkedInc = linkCustomersToUsers(incoming, users);
+              const merged = deduplicateCustomersArray(
+                mergeCustomersIncremental(customersRef.current, linkedInc)
+              );
+              if (merged.length >= custStamp!.count!) {
+                handledCustDelta = true;
+                if (incoming.length > 0) {
+                  setCustomers(merged);
+                  idbSet(getCustomersCacheKey(), merged);
+                  saveLocalCustomersFingerprint(merged, currentUser?.id, activeSec);
+                }
+                if (custStamp) saveCustomerContentStamp(custStamp, currentUser?.id, activeSec);
+              }
+            }
+          }
+          if (!handledCustDelta) {
+            const custRes = await fetchCustomersFromSupabase(customerFetchScope);
+            if (custRes.success && !(custRes as any).emptyDueToThrottle) {
+              const linked = linkCustomersToUsers(sanitizeCustomers(custRes.customers || []), users);
+              const validCustomers = deduplicateCustomersArray(linked);
+              setCustomers(validCustomers);
+              idbSet(getCustomersCacheKey(), validCustomers);
+              saveLocalCustomersFingerprint(validCustomers, currentUser?.id, activeSec);
+              if (custStamp) saveCustomerContentStamp(custStamp, currentUser?.id, activeSec);
+            }
+          }
         }
       }
       if (direction === 'push' || direction === 'both') {
@@ -3575,15 +3723,41 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         }
         noStampPulledAtRef.current = Date.now();
         customerDownloadInFlightRef.current = true;
-        let custRes: Awaited<ReturnType<typeof fetchCustomersFromSupabase>>;
+        let custRes: Awaited<ReturnType<typeof fetchCustomersFromSupabase>> | null = null;
+        let usedIncrementalNoStamp = false;
         try {
-          custRes = await fetchCustomersFromSupabase(customerFetchScope);
+          const canIncNoStamp =
+            (customersRef.current?.length || 0) > 0 &&
+            !!storedStampNow?.maxUpdatedAt &&
+            typeof stampNow?.count === 'number' &&
+            typeof storedStampNow?.count === 'number' &&
+            stampNow.count >= storedStampNow.count;
+          if (canIncNoStamp) {
+            const incRes = await fetchCustomersFromSupabase(customerFetchScope, {
+              updatedSince: storedStampNow!.maxUpdatedAt!,
+            }).catch(() => null);
+            if (incRes?.success) {
+              const linkedInc = linkCustomersToUsers(sanitizeCustomers(incRes.customers || []), users);
+              const merged = deduplicateCustomersArray(
+                mergeCustomersIncremental(customersRef.current || [], linkedInc)
+              );
+              if (merged.length >= stampNow!.count!) {
+                usedIncrementalNoStamp = true;
+                custRes = { success: true, customers: merged };
+              }
+            }
+          }
+          if (!usedIncrementalNoStamp) {
+            custRes = await fetchCustomersFromSupabase(customerFetchScope);
+          }
         } finally {
           customerDownloadInFlightRef.current = false;
         }
-        if (custRes.success && custRes.customers && custRes.customers.length > 0) {
+        if (custRes?.success && custRes.customers && custRes.customers.length > 0) {
           if (stampNow) saveCustomerContentStamp(stampNow, ctxSnap.userId, ctxSnap.sector);
-          const linked = linkCustomersToUsers(sanitizeCustomers(custRes.customers), users);
+          const linked = usedIncrementalNoStamp
+            ? custRes.customers
+            : linkCustomersToUsers(sanitizeCustomers(custRes.customers), users);
           const valid = deduplicateCustomersArray(linked);
           const nextFingerprint = buildCustomersFingerprint(valid);
           setCustomers((current) => {
@@ -3817,13 +3991,21 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
        * keeps rendering the last good data instead of going blank.
        */
       const purgedScopes: SyncScope[] = [];
-      if (freshProducts) purgedScopes.push('products');
-      if (freshCustomers) purgedScopes.push('customers');
-      if (freshTargets) purgedScopes.push('targets');
-      if (freshInvoices) purgedScopes.push('invoices');
-      if (freshVisits) purgedScopes.push('visits');
+      const productsChanged = Boolean(freshProducts && freshProducts !== productsRef.current);
+      const customersChanged = Boolean(freshCustomers && freshCustomers !== customersRef.current);
+      const targetsChanged = Boolean(freshTargets && freshTargets !== targetsRef.current);
+      const invoicesChanged = Boolean(freshInvoices && freshInvoices !== invoicesRef.current);
+      const visitsChanged = Boolean(freshVisits && freshVisits !== visitsRef.current);
 
-      if (purgedScopes.length === 0) {
+      if (productsChanged) purgedScopes.push('products');
+      if (customersChanged) purgedScopes.push('customers');
+      if (targetsChanged) purgedScopes.push('targets');
+      if (invoicesChanged) purgedScopes.push('invoices');
+      if (visitsChanged) purgedScopes.push('visits');
+
+      const anySucceeded = Boolean(freshProducts || freshCustomers || freshTargets || freshInvoices || freshVisits);
+
+      if (!anySucceeded) {
         // Nothing arrived. Keep every local cache and every pending offline
         // record exactly as it is — losing them would be far worse than
         // staying one version behind for a minute.
@@ -3835,11 +4017,15 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         return { updated: false, version: remoteMeta.version, message: staleMsg };
       }
 
-      for (const one of purgedScopes) {
-        await purgeLocalDataCaches(one, {
-          userId: ctxSnap.userId || undefined,
-          sector: ctxSnap.sector === 'electrical' ? 'electrical' : 'home',
-        });
+      // امسح كاش IndexedDB فقط لما يكون الإصدار طالب forcePurge وفعلاً فيه نطاق اتغيّر،
+      // غير كده الكاش بيتحدث بالدمج مباشرة من غير هدر.
+      if (remoteMeta.forcePurge) {
+        for (const one of purgedScopes) {
+          await purgeLocalDataCaches(one, {
+            userId: ctxSnap.userId || undefined,
+            sector: ctxSnap.sector === 'electrical' ? 'electrical' : 'home',
+          });
+        }
       }
 
       // Commit: everything below writes the fresh lists into React state and
@@ -4440,6 +4626,25 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
                 if (areContentStampsEqual(storedPStamp, remotePStamp)) {
                   return;
                 }
+                // جرّب سحب الأصناف المتحدثة فقط الأول لو الكتالوج موجود محلياً والعدد لم ينقص
+                const canIncBootProd =
+                  productsRef.current.length > 0 &&
+                  (remotePStamp.count ?? 0) >= (storedPStamp?.count ?? 0) &&
+                  (await isProductsTableAuthoritative());
+                if (canIncBootProd) {
+                  const incProd = await fetchProductsIncremental(productSectorScope).catch(() => null);
+                  if (bootCancelled) return;
+                  if (incProd?.success && !incProd.isFullFetch) {
+                    const incoming = sanitizeProducts(incProd.products || []);
+                    if (incoming.length > 0) {
+                      const merged = sanitizeProducts(mergeProductsIncremental(productsRef.current, incoming));
+                      setProducts(merged);
+                      idbSet(prodKey, merged).catch(() => {});
+                    }
+                    saveProductContentStamp(remotePStamp, ctxSnap.sector);
+                    return;
+                  }
+                }
                 const pRes = await fetchProductsFromSupabase({ sector: productSectorScope });
                 if (bootCancelled) return;
                 if (pRes.success && pRes.products && pRes.products.length > 0) {
@@ -4991,14 +5196,22 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
   }, []);
 
   // Safety net: a device that reconnects without firing the online event (or that
-  // was closed while work sat in the queue) still drains the outbox shortly after boot.
+  // was closed while work sat in the queue) still drains both queues shortly after boot.
   useEffect(() => {
     let cancelled = false;
     const kick = async () => {
       if (cancelled || !isSupabaseConfigured || !currentUserRef.current || !navigator.onLine) return;
-      const pending = await refreshOfflineQueueCount().catch(() => 0);
-      if (pending === 0) return;
-      await flushOfflineQueue().catch(() => {});
+      const [pendingOutbox, pendingInvList] = await Promise.all([
+        refreshOfflineQueueCount().catch(() => 0),
+        idbGet<Invoice[]>(STORAGE_KEYS.PENDING_INVOICES).catch(() => null),
+      ]);
+      const hasPendingInv = Array.isArray(pendingInvList) && pendingInvList.length > 0;
+      if (hasPendingInv) {
+        await flushPendingInvoices().catch(() => {});
+      }
+      if (pendingOutbox > 0) {
+        await flushOfflineQueue().catch(() => {});
+      }
     };
     const timer = setTimeout(kick, 4000);
     const interval = setInterval(kick, 60000);
@@ -6212,6 +6425,10 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     const prod = products.find((p) => p.id === productId);
     if (!prod) return { available: false, remainingPieces: 0, message: 'الصنف غير موجود بالسيستم' };
 
+    if (!shouldBlockByStock()) {
+      return { available: true, remainingPieces: Math.max(1, requestedCartons || 1) };
+    }
+
     const branchActual = prod.branchStockActual || 0;
     const branchAvailable = typeof prod.branchStockReserved === 'number'
       ? Math.min(branchActual, Math.max(0, prod.branchStockReserved))
@@ -6325,25 +6542,27 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     const totalReserved = branchReservedCount + mainReservedCount;
     const totalAvailable = availableInBranch + availableInWarehouse;
 
-    if (totalAvailable <= 0 && totalReserved <= 0) {
-      return {
-        success: false,
-        message: `⚠️ الصنف (${latestProd.name}) غير متوفر حاليًا: الرصيد صفر بالفرع وبمخزن أكتوبر.`
-      };
-    }
+    if (shouldBlockByStock()) {
+      if (totalAvailable <= 0 && totalReserved <= 0) {
+        return {
+          success: false,
+          message: `⚠️ الصنف (${latestProd.name}) غير متوفر حاليًا: الرصيد صفر بالفرع وبمخزن أكتوبر.`
+        };
+      }
 
-    if (totalAvailable <= 0) {
-      return {
-        success: false,
-        message: `⚠️ تنبيه رصيد محجوز: الصنف (${latestProd.name}) غير متاح للبيع حالياً!\n(الرصيد الفعلي بالمخزن: ${totalActual} كرتونة، ولكن تم حجز ${totalReserved} كرتونة لطلبيات أخرى قيد مراجعة المشرف ⬅️ المتاح الصافي: 0 كرتونة).`
-      };
-    }
+      if (totalAvailable <= 0) {
+        return {
+          success: false,
+          message: `⚠️ تنبيه رصيد محجوز: الصنف (${latestProd.name}) غير متاح للبيع حالياً!\n(الرصيد الفعلي بالمخزن: ${totalActual} كرتونة، ولكن تم حجز ${totalReserved} كرتونة لطلبيات أخرى قيد مراجعة المشرف ⬅️ المتاح الصافي: 0 كرتونة).`
+        };
+      }
 
-    if (cartonsToAdd > totalAvailable) {
-      return {
-        success: false,
-        message: `⚠️ الكمية المطلوبة (${cartonsToAdd} كرتونة) أكبر من الرصيد المتاح للطلب (${totalAvailable} كرتونة) للصنف (${latestProd.name}).\n(المتاح بالفرع: ${availableInBranch} كرتونة • متاح بأكتوبر: ${availableInWarehouse} كرتونة • محجوز لطلبيات أخرى: ${totalReserved} كرتونة).`
-      };
+      if (cartonsToAdd > totalAvailable) {
+        return {
+          success: false,
+          message: `⚠️ الكمية المطلوبة (${cartonsToAdd} كرتونة) أكبر من الرصيد المتاح للطلب (${totalAvailable} كرتونة) للصنف (${latestProd.name}).\n(المتاح بالفرع: ${availableInBranch} كرتونة • متاح بأكتوبر: ${availableInWarehouse} كرتونة • محجوز لطلبيات أخرى: ${totalReserved} كرتونة).`
+        };
+      }
     }
 
     const scopedPromos = filterPromotionsForUser(promotionsRef.current, currentUserRef.current, products);
@@ -6420,6 +6639,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
                 orderType: 'carton',
                 quantityDescription: describeCartQty(newCartonCount, newPieceCount, enrichedProd.saleUnit),
                 fulfillFromMainWarehouse:
+                  shouldFlagZeroStockShortage() &&
                   availableInBranch < newCartonCount + newPieceCount / salesFactor &&
                   availableInWarehouse > 0,
               }
@@ -6443,7 +6663,9 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
             totalPrice,
             quantityDescription: describeCartQty(cartonsToAdd, piecesToAdd, enrichedProd.saleUnit),
             fulfillFromMainWarehouse:
-              availableInBranch < totalRequiredCartonFraction && availableInWarehouse > 0,
+              shouldFlagZeroStockShortage() &&
+              availableInBranch < totalRequiredCartonFraction &&
+              availableInWarehouse > 0,
           },
         ];
       }
@@ -6701,6 +6923,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     });
 
     const protectReserved = (prod: Product): Product => {
+      if (!shouldMutateStockOnOrders()) return prod;
       const activePending = reservedPiecesByProduct.get(prod.id) || 0;
       const branchActual = Math.max(0, prod.branchStockActual || 0);
       const warehouseActual = Math.max(0, prod.mainWarehouseActual || 0);
@@ -6958,7 +7181,8 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         // Stock availability in active branch vs. October central warehouse
         const bStock = getBranchStockForProduct(currentProd, orderBranch);
         const oStock = currentProd.mainWarehouseActual || 0;
-        const isShortage = cCount > bStock;
+        const flagShortage = shouldFlagZeroStockShortage();
+        const isShortage = flagShortage && cCount > bStock;
         const shortageCartons = isShortage ? Math.max(0, cCount - Math.max(0, bStock)) : 0;
         const needsOctoberSupply = isShortage;
         const octoberSupplyStatus = isShortage
@@ -7170,97 +7394,95 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       } catch {}
     }
 
-    // Reserve stock immediately to prevent double-booking by multiple sales reps.
-    // Physical actual stock is deducted only upon supervisor/manager approval.
-    setProducts((prev) => {
-      // مطابقة السلة بالهوية مش بالـid: بعد رفع شيت جديد id الصنف ممكن يتغيّر
-      // والسلة بتمسك الـid القديم → الحجز كان بيتخطى بصمت (المخزون ما اتحجزش).
-      const cartByCurrentId = new Map<string, CartItem>();
-      for (const c of cart) {
-        const current = findProductByIdentity(prev, c.product);
-        if (current) cartByCurrentId.set(current.id, c);
-      }
-      return prev.map((p) => {
-        const cartItem = cartByCurrentId.get(p.id);
-        if (!cartItem) return p;
-        const cartonUnits = cartItem.cartonCount;
-
-        if (cartItem.fulfillFromMainWarehouse) {
-          // Explicit full central warehouse reservation
-          const mainUnits = Math.min(cartonUnits, Math.max(0, p.mainWarehouseReserved));
-          const updatedBranchStocks = p.branchStocks ? { ...p.branchStocks } : undefined;
-          if (updatedBranchStocks) {
-            for (const bKey of Object.keys(updatedBranchStocks)) {
-              if (isBranchMatch(bKey, 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)', { allowUnassigned: false })) {
-                updatedBranchStocks[bKey] = Math.max(0, (updatedBranchStocks[bKey] || 0) - mainUnits);
-              }
-            }
-          }
-          return {
-            ...p,
-            branchStocks: updatedBranchStocks || p.branchStocks,
-            mainWarehouseActual: isDirectManager ? Math.max(0, p.mainWarehouseActual - mainUnits) : p.mainWarehouseActual,
-            mainWarehouseReserved: Math.max(0, p.mainWarehouseReserved - mainUnits),
-          };
-        } else {
-          // Smart priority: take available from branch first, and remaining shortage from central warehouse
-          const availableInBranch = Math.max(0, p.branchStockReserved);
-          const takeFromBranch = Math.min(cartonUnits, availableInBranch);
-          const takeFromMain = Math.max(0, cartonUnits - takeFromBranch);
-
-          const updatedBranchStocks = p.branchStocks ? { ...p.branchStocks } : undefined;
-          if (updatedBranchStocks && orderBranch) {
-            for (const bKey of Object.keys(updatedBranchStocks)) {
-              if (isBranchMatch(bKey, orderBranch, { allowUnassigned: false })) {
-                updatedBranchStocks[bKey] = Math.max(0, (updatedBranchStocks[bKey] || 0) - takeFromBranch);
-              }
-            }
-          }
-          if (updatedBranchStocks && takeFromMain > 0) {
-            for (const bKey of Object.keys(updatedBranchStocks)) {
-              if (isBranchMatch(bKey, 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)', { allowUnassigned: false })) {
-                updatedBranchStocks[bKey] = Math.max(0, (updatedBranchStocks[bKey] || 0) - takeFromMain);
-              }
-            }
-          }
-
-          return {
-            ...p,
-            branchStocks: updatedBranchStocks || p.branchStocks,
-            branchStockActual: isDirectManager ? Math.max(0, p.branchStockActual - takeFromBranch) : p.branchStockActual,
-            branchStockReserved: Math.max(0, p.branchStockReserved - takeFromBranch),
-            mainWarehouseActual: isDirectManager ? Math.max(0, p.mainWarehouseActual - takeFromMain) : p.mainWarehouseActual,
-            mainWarehouseReserved: Math.max(0, p.mainWarehouseReserved - takeFromMain),
-          };
+    if (shouldMutateStockOnOrders()) {
+      // Reserve stock immediately to prevent double-booking by multiple sales reps.
+      // Physical actual stock is deducted only upon supervisor/manager approval.
+      setProducts((prev) => {
+        const cartByCurrentId = new Map<string, CartItem>();
+        for (const c of cart) {
+          const current = findProductByIdentity(prev, c.product);
+          if (current) cartByCurrentId.set(current.id, c);
         }
-      });
-    });
+        return prev.map((p) => {
+          const cartItem = cartByCurrentId.get(p.id);
+          if (!cartItem) return p;
+          const cartonUnits = cartItem.cartonCount;
 
-    cart.forEach((item) => {
-      const prod = findProductByIdentity(products, item.product);
-      const isFromMain = item.fulfillFromMainWarehouse;
-      const beforeReserved = prod ? (isFromMain ? prod.mainWarehouseReserved : prod.branchStockReserved) : 0;
+          if (cartItem.fulfillFromMainWarehouse) {
+            const mainUnits = Math.min(cartonUnits, Math.max(0, p.mainWarehouseReserved));
+            const updatedBranchStocks = p.branchStocks ? { ...p.branchStocks } : undefined;
+            if (updatedBranchStocks) {
+              for (const bKey of Object.keys(updatedBranchStocks)) {
+                if (isBranchMatch(bKey, 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)', { allowUnassigned: false })) {
+                  updatedBranchStocks[bKey] = Math.max(0, (updatedBranchStocks[bKey] || 0) - mainUnits);
+                }
+              }
+            }
+            return {
+              ...p,
+              branchStocks: updatedBranchStocks || p.branchStocks,
+              mainWarehouseActual: isDirectManager ? Math.max(0, p.mainWarehouseActual - mainUnits) : p.mainWarehouseActual,
+              mainWarehouseReserved: Math.max(0, p.mainWarehouseReserved - mainUnits),
+            };
+          } else {
+            const availableInBranch = Math.max(0, p.branchStockReserved);
+            const takeFromBranch = Math.min(cartonUnits, availableInBranch);
+            const takeFromMain = Math.max(0, cartonUnits - takeFromBranch);
 
-      recordInventoryTransaction({
-        productId: prod?.id || item.product.id,
-        productCode: item.product.code,
-        productName: item.product.name,
-        type: isDirectManager ? 'صرف واعتماد مشرف' : 'حجز طلبية مندوب',
-        quantityPieces: item.cartonCount,
-        branchStockBefore: beforeReserved,
-        branchStockAfter: Math.max(0, beforeReserved - item.cartonCount),
-        branchName: isFromMain ? 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)' : (currentUser?.branchName || 'الفرع الرئيسي'),
-        userName: currentUser?.name || 'المندوب',
-        userRole: currentUser?.role || 'sales_rep',
-        invoiceId: primaryInvoice.id,
-        invoiceNumber: newInvoiceNumber,
-        notes: isFromMain
-          ? `حجز صنف نواقص من المخزن المركزي بأكتوبر للطلبية #${newInvoiceNumber}`
-          : isDirectManager
-          ? `اعتماد وصرف فوري للطلبية #${newInvoiceNumber}`
-          : `حجز رصيد للطلبية #${newInvoiceNumber} لمنع تكرار الحجز (قيد مراجعة واعتماد المشرف)`,
+            const updatedBranchStocks = p.branchStocks ? { ...p.branchStocks } : undefined;
+            if (updatedBranchStocks && orderBranch) {
+              for (const bKey of Object.keys(updatedBranchStocks)) {
+                if (isBranchMatch(bKey, orderBranch, { allowUnassigned: false })) {
+                  updatedBranchStocks[bKey] = Math.max(0, (updatedBranchStocks[bKey] || 0) - takeFromBranch);
+                }
+              }
+            }
+            if (updatedBranchStocks && takeFromMain > 0) {
+              for (const bKey of Object.keys(updatedBranchStocks)) {
+                if (isBranchMatch(bKey, 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)', { allowUnassigned: false })) {
+                  updatedBranchStocks[bKey] = Math.max(0, (updatedBranchStocks[bKey] || 0) - takeFromMain);
+                }
+              }
+            }
+
+            return {
+              ...p,
+              branchStocks: updatedBranchStocks || p.branchStocks,
+              branchStockActual: isDirectManager ? Math.max(0, p.branchStockActual - takeFromBranch) : p.branchStockActual,
+              branchStockReserved: Math.max(0, p.branchStockReserved - takeFromBranch),
+              mainWarehouseActual: isDirectManager ? Math.max(0, p.mainWarehouseActual - takeFromMain) : p.mainWarehouseActual,
+              mainWarehouseReserved: Math.max(0, p.mainWarehouseReserved - takeFromMain),
+            };
+          }
+        });
       });
-    });
+
+      cart.forEach((item) => {
+        const prod = findProductByIdentity(products, item.product);
+        const isFromMain = item.fulfillFromMainWarehouse;
+        const beforeReserved = prod ? (isFromMain ? prod.mainWarehouseReserved : prod.branchStockReserved) : 0;
+
+        recordInventoryTransaction({
+          productId: prod?.id || item.product.id,
+          productCode: item.product.code,
+          productName: item.product.name,
+          type: isDirectManager ? 'صرف واعتماد مشرف' : 'حجز طلبية مندوب',
+          quantityPieces: item.cartonCount,
+          branchStockBefore: beforeReserved,
+          branchStockAfter: Math.max(0, beforeReserved - item.cartonCount),
+          branchName: isFromMain ? 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)' : (currentUser?.branchName || 'الفرع الرئيسي'),
+          userName: currentUser?.name || 'المندوب',
+          userRole: currentUser?.role || 'sales_rep',
+          invoiceId: primaryInvoice.id,
+          invoiceNumber: newInvoiceNumber,
+          notes: isFromMain
+            ? `حجز صنف نواقص من المخزن المركزي بأكتوبر للطلبية #${newInvoiceNumber}`
+            : isDirectManager
+            ? `اعتماد وصرف فوري للطلبية #${newInvoiceNumber}`
+            : `حجز رصيد للطلبية #${newInvoiceNumber} لمنع تكرار الحجز (قيد مراجعة واعتماد المشرف)`,
+        });
+      });
+    }
 
     // كتابة الفاتورة في IndexedDB هنا مش تحسين شكلي: بدونها الفاتورة اللي
     // اتعملت أوف لاين بتتخزن في PENDING_INVOICES بس، والدمج في الحالة
@@ -7449,80 +7671,78 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       });
       if (!reachCheck.ok) return { success: false, message: reachCheck.reason };
 
-      // Deduct physical stock only after admin final approval: branch first, then central warehouse.
-      // المطابقة بالهوية مش بالـid: بعد رفع شيت جديد id الصنف ممكن يتغيّر، والفاتورة
-      // ماسكة الـid القديم → كان بيرفض الاعتماد برسالة "الصنف غير موجود في المخزون".
-      const allocations = new Map<string, { branch: number; main: number }>();
-      for (const invItem of inv.items) {
-        const product =
-          products.find((p) => p.id === invItem.productId) ||
-          findProductByIdentity(products, {
-            id: invItem.productId,
-            code: invItem.productCode,
-            unifiedCode: invItem.unifiedCode,
-            name: invItem.productName,
-          } as Product);
-        if (!product) return { success: false, message: `الصنف (${invItem.productName}) غير موجود في المخزون` };
-        const requested = Math.max(0, invItem.cartonCount || 0);
-        const branchAvailable = Math.max(0, getBranchStockForProduct(product, inv.branchName));
-        const mainAvailable = Math.max(0, product.mainWarehouseActual);
-        const branch = Math.min(requested, branchAvailable);
-        const main = requested - branch;
-        if (main > mainAvailable) {
-          return {
-            success: false,
-            message: `لا يمكن اعتماد الطلبية: الصنف (${product.name}) يحتاج ${requested} كرتونة، المتاح ${branchAvailable} بالفرع و${mainAvailable} بالمخزن الرئيسي.` ,
-          };
-        }
-        // المفتاح بيكون id الصنف **الحالي** في الكتالوج (مش id القديم في الفاتورة).
-        allocations.set(product.id, { branch, main });
-      }
-
-      setProducts((prev) => prev.map((p) => {
-        const allocation = allocations.get(p.id);
-        if (!allocation) return p;
-        const updatedBranchStocks = p.branchStocks ? { ...p.branchStocks } : undefined;
-        if (updatedBranchStocks && allocation.branch > 0) {
-          const branchKey = Object.keys(updatedBranchStocks).find((key) =>
-            isBranchMatch(key, inv.branchName, { allowUnassigned: false })
-          );
-          if (branchKey) {
-            updatedBranchStocks[branchKey] = Math.max(0, Number(updatedBranchStocks[branchKey] || 0) - allocation.branch);
+      if (shouldMutateStockOnOrders()) {
+        // Deduct physical stock only after admin final approval: branch first, then central warehouse.
+        const allocations = new Map<string, { branch: number; main: number }>();
+        for (const invItem of inv.items) {
+          const product =
+            products.find((p) => p.id === invItem.productId) ||
+            findProductByIdentity(products, {
+              id: invItem.productId,
+              code: invItem.productCode,
+              unifiedCode: invItem.unifiedCode,
+              name: invItem.productName,
+            } as Product);
+          if (!product) return { success: false, message: `الصنف (${invItem.productName}) غير موجود في المخزون` };
+          const requested = Math.max(0, invItem.cartonCount || 0);
+          const branchAvailable = Math.max(0, getBranchStockForProduct(product, inv.branchName));
+          const mainAvailable = Math.max(0, product.mainWarehouseActual);
+          const branch = Math.min(requested, branchAvailable);
+          const main = requested - branch;
+          if (main > mainAvailable) {
+            return {
+              success: false,
+              message: `لا يمكن اعتماد الطلبية: الصنف (${product.name}) يحتاج ${requested} كرتونة، المتاح ${branchAvailable} بالفرع و${mainAvailable} بالمخزن الرئيسي.` ,
+            };
           }
+          allocations.set(product.id, { branch, main });
         }
-        return {
-          ...p,
-          ...(updatedBranchStocks ? { branchStocks: updatedBranchStocks } : {}),
-          branchStockActual: updatedBranchStocks ? p.branchStockActual : Math.max(0, p.branchStockActual - allocation.branch),
-          mainWarehouseActual: Math.max(0, p.mainWarehouseActual - allocation.main),
-        };
-      }));
 
-      // Log transaction
-      inv.items.forEach((item) => {
-        const prod = findInvoiceProduct(item);
-        const currentActual = prod ? prod.branchStockActual : 0;
-        recordInventoryTransaction({
-          productId: prod?.id || item.productId,
-          productCode: item.productCode,
-          productName: item.productName,
-          type: 'صرف واعتماد مشرف',
-          quantityPieces: item.cartonCount,
-          branchStockBefore: currentActual,
-          branchStockAfter: Math.max(0, currentActual - item.cartonCount),
-          branchName: inv.branchName,
-          userName: currentUser?.name || 'الإدارة',
-          userRole: currentUser?.role || 'admin',
-          invoiceId: inv.id,
-          invoiceNumber: inv.invoiceNumber,
-          notes: notes ? `اعتماد نهائي وصرف: ${notes}` : `تم الاعتماد النهائي وصرف الطلبية من المخزن بواسطة ${currentUser?.name}`,
+        setProducts((prev) => prev.map((p) => {
+          const allocation = allocations.get(p.id);
+          if (!allocation) return p;
+          const updatedBranchStocks = p.branchStocks ? { ...p.branchStocks } : undefined;
+          if (updatedBranchStocks && allocation.branch > 0) {
+            const branchKey = Object.keys(updatedBranchStocks).find((key) =>
+              isBranchMatch(key, inv.branchName, { allowUnassigned: false })
+            );
+            if (branchKey) {
+              updatedBranchStocks[branchKey] = Math.max(0, Number(updatedBranchStocks[branchKey] || 0) - allocation.branch);
+            }
+          }
+          return {
+            ...p,
+            ...(updatedBranchStocks ? { branchStocks: updatedBranchStocks } : {}),
+            branchStockActual: updatedBranchStocks ? p.branchStockActual : Math.max(0, p.branchStockActual - allocation.branch),
+            mainWarehouseActual: Math.max(0, p.mainWarehouseActual - allocation.main),
+          };
+        }));
+
+        // Log transaction
+        inv.items.forEach((item) => {
+          const prod = findInvoiceProduct(item);
+          const currentActual = prod ? prod.branchStockActual : 0;
+          recordInventoryTransaction({
+            productId: prod?.id || item.productId,
+            productCode: item.productCode,
+            productName: item.productName,
+            type: 'صرف واعتماد مشرف',
+            quantityPieces: item.cartonCount,
+            branchStockBefore: currentActual,
+            branchStockAfter: Math.max(0, currentActual - item.cartonCount),
+            branchName: inv.branchName,
+            userName: currentUser?.name || 'الإدارة',
+            userRole: currentUser?.role || 'admin',
+            invoiceId: inv.id,
+            invoiceNumber: inv.invoiceNumber,
+            notes: notes ? `اعتماد نهائي وصرف: ${notes}` : `تم الاعتماد النهائي وصرف الطلبية من المخزن بواسطة ${currentUser?.name}`,
+          });
         });
-      });
+      }
 
       const updatedInv: Invoice = {
         ...inv,
         status: 'معتمدة' as OrderStatus,
-        // سجل الاعتماد النهائي: من اعتمد، دوره، ووقته بالضبط (بيُحفظ في Supabase).
         lifecycleState: 'ManagementApproved',
         lifecycleUpdatedAt: nowIso,
         approvalTrail: appendApprovalEvent(inv.approvalTrail, approvalEvent('management', 'ManagementApproved')),
@@ -7530,15 +7750,9 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         managementApprovedByName: currentUser?.name || inv.managementApprovedByName,
         managementApprovedAt: nowIso,
         managementApprovalNote: notes || inv.managementApprovalNote,
-        // معرّف الطلب الفريد (Idempotency) — نفس القيمة في كل محاولة إرسال،
-        // فالـ Power Automate ما ينشئش Header مكرراً عند إعادة المحاولة.
         requestId: inv.requestId || buildRequestId(invoiceId),
-        // الرصيد اتأكد فعلاً قبل الخصم (الحلقة اللي فوق: المتاح بالفرع + المخزن).
         stockCheckStatus: 'ok',
         stockCheckAt: nowIso,
-        // ملاحظة: ما نكتبش `reservationStatus: 'reserved'` — الحجز الحقيقي
-        // حجز Dynamics، ولحد ما يتم فعلاً ما ينفعش ندّعي إنه حصل.
-        // Final approval = financial execution completed → archive the order (hidden from active lists).
         isArchived: true,
         archivedAt: new Date().toISOString(),
         archivedBy: currentUser?.name || 'الإدارة',
@@ -7557,30 +7771,18 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         userRole: currentUser?.role || 'admin',
         branchName: inv.branchName,
         action: 'approve_invoice',
-        actionTitle: `الاعتماد النهائي وصرف الفاتورة #${inv.invoiceNumber}`,
-        details: `العميل: ${inv.customerName} • المندوب: ${inv.repName} • تم الاعتماد النهائي من الإدارة وخصم المخزون الفعلي من ${inv.branchName} (${inv.totalCartons} كرتونة) • القيمة: ${inv.estimatedGrandTotal.toLocaleString('ar-EG', { minimumFractionDigits: 2 })} ج.م ${notes ? `• ملاحظة: ${notes}` : ''}`,
+        actionTitle: `الاعتماد النهائي للفاتورة #${inv.invoiceNumber}`,
+        details: `العميل: ${inv.customerName} • المندوب: ${inv.repName} • تم الاعتماد النهائي من الإدارة (${inv.totalCartons} كرتونة)${shouldMutateStockOnOrders() ? ` وخصم المخزون الفعلي من ${inv.branchName}` : ' بدون تعديل أرصدة المخزن'} • القيمة: ${inv.estimatedGrandTotal.toLocaleString('ar-EG', { minimumFractionDigits: 2 })} ج.م ${notes ? `• ملاحظة: ${notes}` : ''}`,
         invoiceId: inv.id,
         invoiceNumber: inv.invoiceNumber,
         badgeType: 'success',
       });
 
-      // ════════════════════════════════════════════════════════════════
-      // **لا رفع تلقائي إلى Dynamics.**
-      // الاعتماد النهائي للإدارة (المرحلة 2) **بعد** مراجعة الفاتورة من
-      // المشرف + مدير الفرع (المرحلة 1) لا يرفع الأمر لوحده.
-      // الرفع لـ Microsoft Dynamics 365 عبر Power Automate يحصل **بضغط زر
-      // واحد فقط** من الإدارة (`dispatchOrderToMicrosoft` /
-      // «إرسال الطلبية للنظام»)، محميًا ببوابة `canDispatchToDynamics`
-      // (لا رفع قبل اعتماد نهائي مسجّل + فحص مخزون + Idempotency + تأكيد
-      // من داخل Dynamics). لا نستدعي `sendOrderToMicrosoft365` هنا.
-      // ════════════════════════════════════════════════════════════════
-
       return {
         success: true,
         message:
-          `تم الاعتماد النهائي للطلبية #${inv.invoiceNumber} من الإدارة وخصم المخزون الفعلي (${inv.totalCartons} كرتونة) من الفرع بنجاح! ` +
-          `لم يُرفع الأمر إلى Dynamics بعد — اضغط «إرسال الطلبية للنظام» للرفع بزر واحد.` +
-          (getMicrosoftWebhookUrl() ? '' : ' (رابط Dynamics غير مهيأ على هذا الجهاز — أضفه من إعدادات الشركة)'),
+          `تم الاعتماد النهائي للطلبية #${inv.invoiceNumber} من الإدارة بنجاح! ` +
+          `لم يُرفع الأمر إلى Dynamics بعد — اضغط «إرسال الطلبية للنظام» للرفع بزر واحد.`,
       };
     }
 
@@ -7693,69 +7895,69 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       if (!rejectGate.allowed) return { success: false, message: rejectGate.reason };
     }
 
-    // Restore reserved stock back to available stock (in Cartons)
-    // مطابقة بالهوية مش بالـid: id القديم ممكن ما يتغيّر بعد رفع شيت →
-    // كان بيتم تخطي فك الحجز عند الرفض بصمت (الرصيد بيفضل محجوز).
-    const rejectItemsByCurrentId = new Map<string, (typeof inv.items)[number]>();
-    for (const it of inv.items) {
-      const current = findInvoiceProduct(it);
-      if (current) rejectItemsByCurrentId.set(current.id, it);
-    }
-    setProducts((prev) => {
-      return prev.map((p) => {
-        const invItem = rejectItemsByCurrentId.get(p.id);
-        if (!invItem) return p;
-        const updatedBranchStocks = p.branchStocks ? { ...p.branchStocks } : undefined;
-        if (invItem.fulfilledFrom === 'main_warehouse') {
-          if (updatedBranchStocks) {
-            for (const bKey of Object.keys(updatedBranchStocks)) {
-              if (isBranchMatch(bKey, 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)', { allowUnassigned: false })) {
-                updatedBranchStocks[bKey] = (updatedBranchStocks[bKey] || 0) + invItem.cartonCount;
+    if (shouldMutateStockOnOrders()) {
+      // Restore reserved stock back to available stock (in Cartons)
+      const rejectItemsByCurrentId = new Map<string, (typeof inv.items)[number]>();
+      for (const it of inv.items) {
+        const current = findInvoiceProduct(it);
+        if (current) rejectItemsByCurrentId.set(current.id, it);
+      }
+      setProducts((prev) => {
+        return prev.map((p) => {
+          const invItem = rejectItemsByCurrentId.get(p.id);
+          if (!invItem) return p;
+          const updatedBranchStocks = p.branchStocks ? { ...p.branchStocks } : undefined;
+          if (invItem.fulfilledFrom === 'main_warehouse') {
+            if (updatedBranchStocks) {
+              for (const bKey of Object.keys(updatedBranchStocks)) {
+                if (isBranchMatch(bKey, 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)', { allowUnassigned: false })) {
+                  updatedBranchStocks[bKey] = (updatedBranchStocks[bKey] || 0) + invItem.cartonCount;
+                }
               }
             }
-          }
-          return {
-            ...p,
-            branchStocks: updatedBranchStocks || p.branchStocks,
-            mainWarehouseReserved: p.mainWarehouseReserved + invItem.cartonCount,
-          };
-        } else {
-          if (updatedBranchStocks && inv.branchName) {
-            for (const bKey of Object.keys(updatedBranchStocks)) {
-              if (isBranchMatch(bKey, inv.branchName, { allowUnassigned: false })) {
-                updatedBranchStocks[bKey] = (updatedBranchStocks[bKey] || 0) + invItem.cartonCount;
+            return {
+              ...p,
+              branchStocks: updatedBranchStocks || p.branchStocks,
+              mainWarehouseReserved: p.mainWarehouseReserved + invItem.cartonCount,
+            };
+          } else {
+            if (updatedBranchStocks && inv.branchName) {
+              for (const bKey of Object.keys(updatedBranchStocks)) {
+                if (isBranchMatch(bKey, inv.branchName, { allowUnassigned: false })) {
+                  updatedBranchStocks[bKey] = (updatedBranchStocks[bKey] || 0) + invItem.cartonCount;
+                }
               }
             }
+            return {
+              ...p,
+              branchStocks: updatedBranchStocks || p.branchStocks,
+              branchStockReserved: p.branchStockReserved + invItem.cartonCount,
+            };
           }
-          return {
-            ...p,
-            branchStocks: updatedBranchStocks || p.branchStocks,
-            branchStockReserved: p.branchStockReserved + invItem.cartonCount,
-          };
-        }
+        });
       });
-    });
 
-    // Log transaction
-    inv.items.forEach((item) => {
-      const prod = findInvoiceProduct(item);
-      const reservedBefore = prod ? prod.branchStockReserved : 0;
-      recordInventoryTransaction({
-        productId: prod?.id || item.productId,
-        productCode: item.productCode,
-        productName: item.productName,
-        type: 'إلغاء حجز وإرجاع',
-        quantityPieces: item.cartonCount,
-        branchStockBefore: reservedBefore,
-        branchStockAfter: reservedBefore + item.cartonCount,
-        branchName: inv.branchName,
-        userName: currentUser?.name || 'المشرف',
-        userRole: currentUser?.role || 'supervisor',
-        invoiceId: inv.id,
-        invoiceNumber: inv.invoiceNumber,
-        notes: `تم رفض الطلبية وإرجاع الرصيد المحجوز للمخزن. السبب: ${reason}`,
+      // Log transaction
+      inv.items.forEach((item) => {
+        const prod = findInvoiceProduct(item);
+        const reservedBefore = prod ? prod.branchStockReserved : 0;
+        recordInventoryTransaction({
+          productId: prod?.id || item.productId,
+          productCode: item.productCode,
+          productName: item.productName,
+          type: 'إلغاء حجز وإرجاع',
+          quantityPieces: item.cartonCount,
+          branchStockBefore: reservedBefore,
+          branchStockAfter: reservedBefore + item.cartonCount,
+          branchName: inv.branchName,
+          userName: currentUser?.name || 'المشرف',
+          userRole: currentUser?.role || 'supervisor',
+          invoiceId: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          notes: `تم رفض الطلبية وإرجاع الرصيد المحجوز للمخزن. السبب: ${reason}`,
+        });
       });
-    });
+    }
 
     setInvoices((prev) =>
       prev.map((i) => {
@@ -7776,18 +7978,17 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         const updated: Invoice = {
           ...i,
           status: 'مرفوضة / ملغاة' as OrderStatus,
-          // سجل الاعتماد: القرار الأخير بيلغّي أي موافقة سابقة (hasManagementApproval
-          // بيرجّع آخر قرار فقط، والرفض بيعتبره إلغاءً للموافقة).
           lifecycleState: 'Rejected',
           lifecycleUpdatedAt: rejectAt,
           approvalTrail: appendApprovalEvent(i.approvalTrail, rejectEvent),
           cancellationReason: reason,
           cancelledBy: currentUser?.name || 'مشرف المبيعات',
           cancelledAt: `${new Date().toISOString().slice(0, 10)} ${new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: true })}`,
-          // الحجز اتحرّر بالرفض — نثبّته صراحةً عشان لا يُصدر فاتورة بعده.
           reservationStatus: i.reservationStatus === 'reserved' ? 'released' : i.reservationStatus,
           reservationAt: i.reservationStatus === 'reserved' ? rejectAt : i.reservationAt,
-          restoredStockDetails: `تم استرجاع ${inv.totalCartons} كرتونة إلى مخزن الفرع`,
+          restoredStockDetails: shouldMutateStockOnOrders()
+            ? `تم استرجاع ${inv.totalCartons} كرتونة إلى مخزن الفرع`
+            : i.restoredStockDetails,
           notes: `${i.notes ? i.notes + ' | ' : ''}سبب الرفض: ${reason}`,
         };
         saveInvoiceWithQueue(updated).catch((e) => console.warn('Supabase reject update failed:', e));
@@ -7801,8 +8002,8 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       userRole: currentUser?.role || 'supervisor',
       branchName: inv.branchName,
       action: 'cancel_invoice',
-      actionTitle: `رفض/إلغاء الطلبية #${inv.invoiceNumber} وفك الحجز`,
-      details: `السبب: ${reason} • تم إعادة ${inv.totalCartons} كرتونة فوراً إلى رصيد مخزن الفرع المتاح.`,
+      actionTitle: `رفض/إلغاء الطلبية #${inv.invoiceNumber}`,
+      details: `السبب: ${reason}${shouldMutateStockOnOrders() ? ` • تم إعادة ${inv.totalCartons} كرتونة فوراً إلى رصيد مخزن الفرع المتاح.` : ''}`,
       invoiceId: inv.id,
       invoiceNumber: inv.invoiceNumber,
       badgeType: 'danger',
@@ -7810,7 +8011,9 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
     return {
       success: true,
-      message: `تم إلغاء الطلبية #${inv.invoiceNumber} وفك حجز ${inv.totalCartons} كرتونة وإعادتها للرصيد المتاح!`,
+      message: shouldMutateStockOnOrders()
+        ? `تم إلغاء الطلبية #${inv.invoiceNumber} وفك حجز ${inv.totalCartons} كرتونة وإعادتها للرصيد المتاح!`
+        : `تم رفض/إلغاء الطلبية #${inv.invoiceNumber} بنجاح.`,
     };
   };
 
@@ -7974,10 +8177,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
     // If order is marked as Returned or Cancelled after stock was deducted/approved:
     if (isNowReturnedOrCancelled) {
-      if (wasDeductedOrApproved) {
-        // Restore physical actual AND reserved stock in Cartons
-        // مطابقة بالهوية مش بالـid: id القديم ممكن ما يتغيّر بعد رفع شيت →
-        // كان بيتم تخطي إرجاع الرصيد بصمت (المخزون بيفضل ناقص).
+      if (shouldMutateStockOnOrders() && wasDeductedOrApproved) {
         const itemsByCurrentId = new Map<string, (typeof inv.items)[number]>();
         for (const it of inv.items) {
           const current = findInvoiceProduct(it);
@@ -8014,7 +8214,6 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           })
         );
 
-        // Record inventory audit logs for each returned item
         inv.items.forEach((item) => {
           const prod = findInvoiceProduct(item);
           const currentActual = prod ? prod.branchStockActual : 0;
@@ -8037,10 +8236,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
                 : `إلغاء الطلبية #${inv.invoiceNumber} واسترداد الرصيد بالكامل إلى المخزن`,
           });
         });
-      } else if (wasPending) {
-        // Only reserved stock was held -> release reserved stock
-        // مطابقة بالهوية مش بالـid: id القديم ممكن ما يتغيّر بعد رفع شيت →
-        // كان بيتم تخطي فك الحجز بصمت (الرصيد بيفضل محجوز للأبد).
+      } else if (shouldMutateStockOnOrders() && wasPending) {
         const pendingItemsByCurrentId = new Map<string, (typeof inv.items)[number]>();
         for (const it of inv.items) {
           const current = findInvoiceProduct(it);
@@ -8106,15 +8302,16 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         const updated: Invoice = {
           ...i,
           status,
-          // Archive lifecycle: when the order enters an executed status it is archived
-          // (hidden from active lists) — unless it is being returned/cancelled, which reactivates it.
           isArchived: isNowReturnedOrCancelled ? false : EXECUTED_INVOICE_STATUSES.includes(status),
           archivedAt: isNowReturnedOrCancelled || !EXECUTED_INVOICE_STATUSES.includes(status) ? i.archivedAt : new Date().toISOString(),
           archivedBy: isNowReturnedOrCancelled || !EXECUTED_INVOICE_STATUSES.includes(status) ? i.archivedBy : (currentUser?.name || 'النظام'),
           cancellationReason: isNowReturnedOrCancelled ? (reason || i.cancellationReason || 'إلغاء الطلبية') : i.cancellationReason,
           cancelledBy: isNowReturnedOrCancelled ? (currentUser?.name || 'مسؤول النظام') : i.cancelledBy,
           cancelledAt: isNowReturnedOrCancelled ? `${new Date().toISOString().slice(0, 10)} ${new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: true })}` : i.cancelledAt,
-          restoredStockDetails: isNowReturnedOrCancelled ? `تم استرجاع ${inv.totalCartons} كرتونة إلى المخزن` : i.restoredStockDetails,
+          restoredStockDetails:
+            isNowReturnedOrCancelled && shouldMutateStockOnOrders()
+              ? `تم استرجاع ${inv.totalCartons} كرتونة إلى المخزن`
+              : i.restoredStockDetails,
           notes: reason
             ? `${i.notes ? i.notes + ' | ' : ''}تحديث الحالة إلى (${status}): ${reason}`
             : i.notes,
@@ -8139,7 +8336,9 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
     let message = `تم تحديث حالة الطلبية #${inv.invoiceNumber} بنجاح إلى: ${status}`;
     if (status === 'مرتجع') {
-      message = `تم تسجيل الطلبية #${inv.invoiceNumber} كـ (مرتجع) وإرجاع كافة الكراتين والأرصدة إلى المخزن بنجاح!`;
+      message = shouldMutateStockOnOrders()
+        ? `تم تسجيل الطلبية #${inv.invoiceNumber} كـ (مرتجع) وإرجاع كافة الكراتين والأرصدة إلى المخزن بنجاح!`
+        : `تم تسجيل الطلبية #${inv.invoiceNumber} كـ (مرتجع) وتحديث حساب العميل بنجاح!`;
     } else if (status === 'تم التسليم') {
       message = `تم تأكيد تسليم الطلبية #${inv.invoiceNumber} للعميل بنجاح!`;
     } else if (status === 'قيد التوصيل') {
@@ -8200,24 +8399,26 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     let transferredCount = 0;
     let totalCartons = 0;
 
-    (inv.items || []).forEach((it) => {
-      if (it.isShortage && it.shortageCartons && it.shortageCartons > 0) {
-        const prod = products.find((p) => p.id === it.productId || p.code === it.productCode);
-        if (prod) {
-          const pullQty = Math.min(it.shortageCartons, Math.max(0, prod.mainWarehouseActual || 0));
-          if (pullQty > 0) {
-            adjustStock(
-              prod.id,
-              pullQty,
-              -pullQty,
-              `سحب وتوريد نواقص الفاتورة #${inv.invoiceNumber} من مخزن أكتوبر لصالح ${inv.branchName}`
-            );
-            transferredCount++;
-            totalCartons += pullQty;
+    if (shouldMutateStockOnOrders()) {
+      (inv.items || []).forEach((it) => {
+        if (it.isShortage && it.shortageCartons && it.shortageCartons > 0) {
+          const prod = products.find((p) => p.id === it.productId || p.code === it.productCode);
+          if (prod) {
+            const pullQty = Math.min(it.shortageCartons, Math.max(0, prod.mainWarehouseActual || 0));
+            if (pullQty > 0) {
+              adjustStock(
+                prod.id,
+                pullQty,
+                -pullQty,
+                `سحب وتوريد نواقص الفاتورة #${inv.invoiceNumber} من مخزن أكتوبر لصالح ${inv.branchName}`
+              );
+              transferredCount++;
+              totalCartons += pullQty;
+            }
           }
         }
-      }
-    });
+      });
+    }
 
     const now = new Date();
     const timeStr = `${now.toISOString().slice(0, 10)} ${now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`;
@@ -8344,10 +8545,8 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       dynamicsReturnStatus: sentToDynamics ? 'pending' : 'not_required',
     };
 
-    // 1. Restock to inventory if requested and condition is good
-    if (restockToInventory) {
-      // مطابقة بالهوية مش بالـid: id القديم ممكن ما يتغيّر بعد رفع شيت →
-      // المرتجع كان بيتخطى والرصيد ما بيرجعش للمخزن.
+    // 1. Restock to inventory if requested, condition is good, and automatic stock mutations are enabled
+    if (restockToInventory && shouldMutateStockOnOrders()) {
       const returnedByCurrentId = new Map<string, ReturnedItem>();
       for (const it of returnedItems) {
         const current = findInvoiceProduct(it);
@@ -8368,7 +8567,6 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         })
       );
 
-      // Record inventory transactions for each returned item
       returnedItems.forEach((retItem) => {
         if (retItem.condition !== 'damaged' && retItem.condition !== 'expired' && retItem.cartonCount > 0) {
           const prod = findInvoiceProduct(retItem);
@@ -8477,7 +8675,8 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     return {
       success: true,
       message:
-        `تم تسجيل إذن المرتجع #${returnVoucherNumber} بنجاح (${isFullReturn ? 'مرتجع كلي' : 'مرتجع جزئي'}) بقيمة ${totalRefundAmount.toLocaleString()} ج.م وتحديث المخزون وحساب العميل!` +
+        `تم تسجيل إذن المرتجع #${returnVoucherNumber} بنجاح (${isFullReturn ? 'مرتجع كلي' : 'مرتجع جزئي'}) بقيمة ${totalRefundAmount.toLocaleString()} ج.م وتحديث حساب العميل` +
+        (shouldMutateStockOnOrders() ? ' والمخزون!' : '!') +
         (sentToDynamics
           ? ` ⚠️ الطلبية دي ليها أمر بيع في Dynamics (${inv.dynamicsOrderNo}) — لازم المرتجع يتسجّل هناك يدوياً، وبعدها علّم عليه "اتسجّل في Dynamics".`
           : ''),
@@ -8789,9 +8988,9 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
               lines: outcome.lines.map((line) => ({
                 itemNumber: line.itemNumber,
                 quantity: line.quantity ?? '',
-                salesUnit: '',
-                salesPrice: '',
-                lineAmount: '',
+                salesUnit: line.unit ?? '',
+                salesPrice: line.unitPrice ?? '',
+                lineAmount: line.lineAmount ?? '',
                 description: line.description,
               })),
               receivedAt: new Date().toISOString(),
@@ -9315,7 +9514,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     }
 
     const newVisitId = `visit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const isOnlineNow = typeof navigator !== 'undefined' && navigator.onLine;
+    const isOnlineNow = typeof navigator === 'undefined' ? !isOffline : navigator.onLine !== false && !isOffline;
     const newVisitObj: CustomerVisit = {
       ...visit,
       id: newVisitId,
@@ -9405,7 +9604,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
     return {
       success: true,
-      message: 'تم حفظ الزيارة بنجاح وتأكيد تثبيتها في قاعدة البيانات ✅',
+      message: buildVisitSavedMessage(isOnlineNow),
       visit: newVisitObj,
     };
   };

@@ -5,6 +5,7 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
+  ClipboardCheck,
   RotateCcw,
   ShieldAlert,
   Target,
@@ -20,6 +21,12 @@ import { formatCurrency } from '../services/invoiceService';
 import type { LucideIcon } from 'lucide-react';
 import { openAppTab, openCustomerProfile } from '../services/appNav';
 import { detectChanges, loadStore, type NotifEvent, type EventKind } from '../services/notificationEvents';
+import {
+  buildDailyPerformanceReport,
+  computeDebtMonitor,
+  computeTargetMilestones,
+  resolveLatestTargetPeriod,
+} from '../services/executiveAlertsService';
 export { openAppTab, openCustomerProfile };
 
 interface AppNotification {
@@ -57,6 +64,9 @@ const EVENT_LOOK: Record<EventKind, { kind: AppNotification['kind']; icon: Lucid
   return: { kind: 'visit', icon: RotateCcw, accent: 'text-[var(--app-risk-text)]', iconBg: 'bg-[var(--app-risk-tint)] text-[var(--app-risk-text)]' },
   target: { kind: 'target', icon: Target, accent: 'text-[var(--app-ok-text)]', iconBg: 'bg-[var(--app-ok-tint)] text-[var(--app-ok-text)]' },
   forecast: { kind: 'target', icon: TrendingUp, accent: 'text-[var(--app-navy-text)]', iconBg: 'bg-[var(--app-navy-tint)] text-[var(--app-navy-text)]' },
+  order: { kind: 'system', icon: ClipboardCheck, accent: 'text-[var(--app-primary-text)]', iconBg: 'bg-[var(--app-primary-tint)] text-[var(--app-primary-text)]' },
+  debt_limit: { kind: 'customer', icon: ShieldAlert, accent: 'text-[var(--app-risk-text)]', iconBg: 'bg-[var(--app-risk-tint)] text-[var(--app-risk-text)]' },
+  target_pace: { kind: 'target', icon: TrendingUp, accent: 'text-[var(--app-ok-text)]', iconBg: 'bg-[var(--app-ok-tint)] text-[var(--app-ok-text)]' },
 };
 
 /** بصمة قصيرة لمجموعة عناصر — تتغير لو دخل أو خرج عنصر */
@@ -223,8 +233,9 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
     if (!currentUser) return;
     const visibleCustomers = getVisibleCustomers ? getVisibleCustomers() : customers;
     const visibleVisits = getVisibleVisits ? getVisibleVisits() : visits;
+    const visibleInvoices = getVisibleInvoices ? getVisibleInvoices() : invoices;
     // البيانات لسه ماتحمّلتش — مانلمسش الصورة المحفوظة
-    if (visibleCustomers.length === 0 && visibleVisits.length === 0) return;
+    if (visibleCustomers.length === 0 && visibleVisits.length === 0 && visibleInvoices.length === 0) return;
     // نستنى البيانات تستقر (التحميل بيوصل على دفعات)
     const t = window.setTimeout(() => {
       const now = new Date();
@@ -245,6 +256,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
           visits: visibleVisits as any,
           targets: visibleTargets as any,
           forecasts: fc,
+          invoices: visibleInvoices as any,
           year: now.getFullYear(),
           month: now.getMonth() + 1,
           monthLabel: MONTH_AR[now.getMonth()],
@@ -255,14 +267,17 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
       setEvents(list);
     }, 3000);
     return () => window.clearTimeout(t);
-  }, [customers, visits, targets, forecasts, currentUser, userSuffix, sectorKey, getVisibleCustomers, getVisibleVisits, getVisibleTargets]);
+  }, [customers, visits, invoices, targets, forecasts, currentUser, userSuffix, sectorKey, getVisibleCustomers, getVisibleVisits, getVisibleInvoices, getVisibleTargets]);
 
   const rawNotifications = useMemo<AppNotification[]>(() => {
     const list: AppNotification[] = [];
     const visibleInvoices = getVisibleInvoices ? getVisibleInvoices() : invoices;
     const visibleVisits = getVisibleVisits ? getVisibleVisits() : visits;
+    const visibleCustomers = getVisibleCustomers ? getVisibleCustomers() : customers;
+    const visibleTargets = getVisibleTargets ? getVisibleTargets() : targets;
     const role = currentUser?.role;
     const isManager = role === 'supervisor' || role === 'branch_manager' || role === 'admin' || role === 'developer';
+    const isSalesScope = role === 'sales_rep' || isManager;
     const today = todayKey();
 
     // 1) الأحداث الجديدة (بتظهر مرة واحدة بس لما يحصل تغيير)
@@ -341,7 +356,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
         detail: `إجمالي ${formatCurrency(br.reduce((s, i) => s + (i.estimatedGrandTotal || 0), 0))}`,
         icon: ShieldAlert, actionTab: 'invoices', actionLabel: 'الطلبات', items: invItems(br),
       });
-      if (role !== 'supervisor') {
+      if (role === 'admin' || role === 'developer') {
         const adm = invByStatus('في انتظار اعتماد الإدارة');
         pushAction('inv-admin', adm.map((i) => String(i.id)), {
           priority: 'high', tone: 'risk', title: `${adm.length} طلبية مستنية اعتماد الإدارة`,
@@ -356,10 +371,126 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
       });
     }
 
+    // 3) تنبيهات المديونية، اقتراب الهدف، والتقرير اليومي (بيانات محلية بدون أي egress إضافي)
+    if (isSalesScope && (visibleCustomers.length > 0 || visibleTargets.length > 0 || visibleInvoices.length > 0 || visibleVisits.length > 0)) {
+      const debtMonitor = computeDebtMonitor(visibleCustomers, visibleInvoices, today);
+
+      if (debtMonitor.creditExceeded.length > 0) {
+        pushAction('debt-limit-exceeded', debtMonitor.creditExceeded.map((x) => String(x.customer.id)), {
+          priority: 'high',
+          tone: 'risk',
+          title: `${debtMonitor.totalExceededCount} عميل متجاوز حد المديونية`,
+          detail: `إجمالي التجاوز ${formatCurrency(debtMonitor.totalOverage)} — يلزم متابعة التحصيل`,
+          icon: ShieldAlert,
+          actionTab: 'all_customers',
+          actionLabel: 'تحليل العملاء',
+          items: debtMonitor.creditExceeded.slice(0, 15).map((x) => ({
+            id: String(x.customer.id),
+            label: x.customer.name || x.customer.code || 'عميل',
+            sub: `الحد ${formatCurrency(x.creditLimit)} • الرصيد ${formatCurrency(x.balance)} (${x.utilizationPct}%)`,
+            value: x.overage > 0 ? `+${formatCurrency(x.overage)}` : formatCurrency(x.balance),
+            customerId: String(x.customer.id),
+          })),
+        });
+      }
+
+      if (debtMonitor.overdueCustomers.length > 0) {
+        const topOverdue = debtMonitor.overdueCustomers.slice(0, 10);
+        pushAction('overdue-dues-top', topOverdue.map((x) => `${x.customer.id}:${Math.round(x.dues)}`), {
+          priority: 'medium',
+          tone: 'warn',
+          title: `مستحقات متأخرة على ${debtMonitor.totalOverdueCount} عميل`,
+          detail: `إجمالي المستحق ${formatCurrency(debtMonitor.totalDuesAmount)} • مرتب حسب الأقدم في التحصيل`,
+          icon: Wallet,
+          actionTab: 'collection',
+          actionLabel: 'متابعة التحصيل',
+          items: topOverdue.map((x) => ({
+            id: String(x.customer.id),
+            label: x.customer.name || x.customer.code || 'عميل',
+            sub: x.daysSinceCollection !== null
+              ? `آخر حركة تحصيل منذ ${x.daysSinceCollection} يوم`
+              : 'بدون تاريخ تحصيل مسجّل',
+            value: formatCurrency(x.dues),
+            customerId: String(x.customer.id),
+          })),
+        });
+      }
+
+      if (visibleTargets.length > 0) {
+        const now = new Date();
+        const period = resolveLatestTargetPeriod(visibleTargets, now.getFullYear(), now.getMonth() + 1);
+        const milestones = computeTargetMilestones(visibleTargets, period.year, period.month);
+
+        if (milestones.approaching.length > 0) {
+          pushAction('target-approaching', milestones.approaching.map((m) => `${m.id}:${Math.round(m.percent)}`), {
+            priority: 'medium',
+            tone: 'warn',
+            title: role === 'sales_rep'
+              ? `اقتربت من الهدف (${milestones.approaching[0].percent}%)`
+              : `${milestones.approaching.length} هدف قريب من الإغلاق (85%+)`,
+            detail: `شهر ${MONTH_AR[(period.month - 1 + 12) % 12] || period.month} — دفعة بسيطة تقفّل التارجت`,
+            icon: Target,
+            actionTab: 'targets',
+            actionLabel: 'التارجت',
+            items: milestones.approaching.slice(0, 15).map((m) => ({
+              id: m.id,
+              label: `${m.repName} (${m.metric === 'sales' ? 'مبيعات' : 'تحصيل'})`,
+              sub: `${m.branch} • متبقي ${formatCurrency(m.remaining)}`,
+              value: `${m.percent}%`,
+            })),
+          });
+        }
+
+        if (milestones.achieved.length > 0) {
+          pushAction('target-achieved', milestones.achieved.map((m) => m.id), {
+            priority: 'low',
+            tone: 'warn',
+            title: role === 'sales_rep'
+              ? `أنجزت ${milestones.achieved.length} بند من التارجت (100%+)`
+              : `${milestones.achieved.length} بند تارجت مكتمل (100%+)`,
+            detail: `تحقيق إجمالي البيع ${milestones.overallSalesPct}% • التحصيل ${milestones.overallCollectionPct}%`,
+            icon: TrendingUp,
+            actionTab: 'targets',
+            actionLabel: 'التارجت',
+            items: milestones.achieved.slice(0, 15).map((m) => ({
+              id: m.id,
+              label: `${m.repName} (${m.metric === 'sales' ? 'مبيعات' : 'تحصيل'})`,
+              sub: `${m.branch} • ${formatCurrency(m.achieved)}`,
+              value: `${m.percent}%`,
+            })),
+          });
+        }
+      }
+
+      const daily = buildDailyPerformanceReport({
+        customers: visibleCustomers,
+        visits: visibleVisits,
+        invoices: visibleInvoices,
+        targets: visibleTargets,
+        role,
+        todayKey: today,
+      });
+
+      if (daily.todayOrdersCount > 0 || daily.todayCollectedTotal > 0 || daily.todayVisitsCount > 0) {
+        list.push({
+          id: `daily-digest-${today}-${daily.todayOrdersCount}-${Math.round(daily.todaySalesTotal)}-${Math.round(daily.todayCollectedTotal)}-${daily.todayVisitsCount}`,
+          kind: 'system',
+          priority: 'low',
+          title: `ملخص اليوم (${today}): بيع ${formatCurrency(daily.todaySalesTotal)}`,
+          detail: `تحصيل اليوم ${formatCurrency(daily.todayCollectedTotal)} • ${daily.todayOrdersCount} طلبية • ${daily.todayVisitsCount} زيارة`,
+          icon: CalendarCheck,
+          accent: 'text-[var(--app-primary-text)]',
+          iconBg: 'bg-[var(--app-primary-tint)] text-[var(--app-primary-text)]',
+          actionTab: 'home',
+          actionLabel: 'التقرير اليومي',
+        });
+      }
+    }
+
     return list.sort((a, b) => (b.ts || 0) - (a.ts || 0) || priorityOrder[a.priority] - priorityOrder[b.priority]);
   }, [
-    events, invoices, visits, currentUser,
-    getVisibleInvoices, getVisibleVisits,
+    events, invoices, visits, customers, targets, currentUser,
+    getVisibleInvoices, getVisibleVisits, getVisibleCustomers, getVisibleTargets,
   ]);
 
   // استبعاد الإشعارات التي تم إخفاؤها نهائياً (Dismissed like Facebook)

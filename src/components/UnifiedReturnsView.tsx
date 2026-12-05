@@ -217,8 +217,8 @@ export const UnifiedReturnsView: React.FC = () => {
     });
   }, [isCreateModalOpen, selectedCustomer, returnRepGps, visits, currentUser?.id]);
 
-  const handleExportReturnExcel = (visit: CustomerVisit) => {
-    alert('تصدير Excel معطل — متاح للفواتير فقط');
+  const handleExportReturnExcel = (_visit: CustomerVisit) => {
+    showErrorToast('تصدير Excel معطل — متاح للفواتير فقط');
   };
 
   // Extract all return visits
@@ -1114,7 +1114,7 @@ export const UnifiedReturnsView: React.FC = () => {
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
           dir="rtl"
         >
-          <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-6 animate-in zoom-in-95 duration-150">
+          <div role="dialog" aria-modal="true" aria-label="تسجيل إذن مرتجع جديد" className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-6 animate-in zoom-in-95 duration-150">
             {/* Modal Header */}
             <div className="bg-gradient-to-r from-[var(--app-warn)] to-[var(--app-warn)] text-slate-950 p-4 sm:p-5 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -1180,7 +1180,7 @@ export const UnifiedReturnsView: React.FC = () => {
                         type="button"
                         onClick={() => void captureReturnGps()}
                         disabled={returnGpsLoading}
-                        className="inline-flex items-center gap-1 rounded-lg border border-current/25 bg-white/80 px-2 py-1 text-[11px] font-black cursor-pointer hover:bg-white"
+                        className="inline-flex items-center gap-1 rounded-lg border border-current/25 bg-white/90 dark:bg-slate-800/90 px-2 py-1 text-[11px] font-black cursor-pointer hover:bg-white dark:hover:bg-slate-800"
                       >
                         <RefreshCw className={`w-3 h-3 ${returnGpsLoading ? 'animate-spin' : ''}`} />
                         تحديث GPS

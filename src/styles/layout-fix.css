@@ -8,8 +8,11 @@
    ========================================================================== */
 
 :root { --shell-side-w: 0px; }
-@media (min-width: 768px)  { :root { --shell-side-w: 84px; } }   /* تابلت: أيقونات بس */
-@media (min-width: 1024px) { :root { --shell-side-w: 246px; } }  /* لابتوب/ويب */
+@media (min-width: 768px)  { :root { --shell-side-w: 70px; } }   /* تابلت: أيقونات بس */
+@media (min-width: 1024px) {
+  :root { --shell-side-w: 224px; }  /* لابتوب/ويب */
+  .tantawy-shell.sidebar-collapsed { --shell-side-w: 68px; }
+}
 
 /* إلغاء كل الإزاحات القديمة */
 .ds-topbar,
@@ -71,8 +74,8 @@ html, body { overflow-x: clip !important; }
 .shell-main > div {
   max-width: 1440px;
   margin-inline: auto;
-  padding-inline: clamp(8px, 2vw, 24px) !important;
-  padding-block: clamp(8px, 1.5vw, 20px) !important;
+  padding-inline: clamp(8px, 1.5vw, 18px) !important;
+  padding-block: clamp(8px, 1.1vw, 14px) !important;
   box-sizing: border-box;
 }
 
@@ -125,7 +128,7 @@ html, body { overflow-x: clip !important; }
   .app-main img, .app-main svg, .app-main canvas { max-width: 100%; }
 
   /* المحتوى ما يستخباش تحت القائمة السفلية */
-  .shell-main { padding-bottom: calc(var(--ds-bottom-h, 64px) + env(safe-area-inset-bottom) + 12px); }
+  .shell-main { padding-bottom: calc(var(--ds-bottom-h, 54px) + env(safe-area-inset-bottom) + 10px); }
   .shell-foot { display: none; }
 }
 
@@ -138,40 +141,66 @@ html, body { overflow-x: clip !important; }
 }
 
 .shell-side .ds-sidebar {
-  padding: 16px 12px 12px !important;
+  padding: 12px 10px 10px !important;
   gap: 4px;
   scrollbar-width: none;
+  transition: padding .18s ease;
 }
 .shell-side .ds-sidebar:hover { scrollbar-width: thin; }
 .shell-side .ds-sidebar::-webkit-scrollbar { width: 0; }
 .shell-side .ds-sidebar:hover::-webkit-scrollbar { width: 6px; }
 
-/* اللوجو */
-.shell-side .ds-sidebar__brand { padding: 0 6px 14px !important; margin-bottom: 8px; gap: 10px; }
-.shell-side .ds-sidebar__logo { width: 40px !important; height: 40px !important; border-radius: 12px !important; }
+/* اللوجو + زر طي القائمة الجانبية */
+.shell-side .ds-sidebar__brand {
+  padding: 0 4px 10px !important;
+  margin-bottom: 6px;
+  gap: 8px;
+  align-items: center;
+}
+.shell-side .ds-sidebar__logo { width: 34px !important; height: 34px !important; border-radius: 10px !important; flex-shrink: 0; }
+.shell-side .ds-sidebar__brand-text strong { font-size: 13.5px !important; line-height: 1.2; }
+.shell-side .ds-sidebar__brand-text span { font-size: 10px !important; }
+.shell-side .ds-sidebar__collapse-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: rgba(226, 236, 248, 0.72);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
+}
+.shell-side .ds-sidebar__collapse-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
 
 /* كارت المستخدم: سطر واحد مضغوط بدل الكارت الكبير (التفاصيل في قائمة الحساب فوق) */
 .shell-side .ds-sidebar__user {
-  padding: 8px 10px !important;
+  padding: 7px 8px !important;
   margin: 0 0 6px !important;
-  border-radius: 12px !important;
+  border-radius: 10px !important;
   background: rgba(255, 255, 255, 0.05) !important;
   border: 1px solid rgba(255, 255, 255, 0.08) !important;
   box-shadow: none !important;
-  gap: 10px !important;
+  gap: 8px !important;
   align-items: center !important;
 }
-.shell-side .ds-sidebar__user-avatar { width: 34px !important; height: 34px !important; }
-.shell-side .ds-sidebar__user-name { font-size: 13px !important; color: #fff !important; }
-.shell-side .ds-sidebar__user-role { font-size: 11.5px !important; color: #8fb3d9 !important; font-weight: 600 !important; }
+.shell-side .ds-sidebar__user-avatar { width: 30px !important; height: 30px !important; flex-shrink: 0; }
+.shell-side .ds-sidebar__user-name { font-size: 12.5px !important; color: #fff !important; }
+.shell-side .ds-sidebar__user-role { font-size: 11px !important; color: #8fb3d9 !important; font-weight: 600 !important; }
 .shell-side .ds-sidebar__user-branch { display: none !important; }
 
 /* عناوين الأقسام */
-.shell-side .ds-sidebar__section {
-  font-size: 11.5px !important;
+.shell-side .ds-sidebar__section,
+.shell-side .ds-sidebar__group-label {
+  font-size: 10.5px !important;
   font-weight: 700 !important;
   color: rgba(226, 236, 248, 0.45) !important;
-  padding: 14px 12px 6px !important;
+  padding: 10px 10px 4px !important;
   margin: 0 !important;
   letter-spacing: 0;
 }
@@ -180,23 +209,23 @@ html, body { overflow-x: clip !important; }
 .shell-side .ds-sidebar__nav { gap: 2px !important; }
 .shell-side .ds-sidebar__item {
   position: relative;
-  min-height: 40px !important;
-  padding: 0 12px !important;
-  gap: 12px !important;
-  border-radius: 10px !important;
+  min-height: 36px !important;
+  padding: 0 10px !important;
+  gap: 10px !important;
+  border-radius: 9px !important;
   border: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
   color: rgba(226, 236, 248, 0.78) !important;
   transition: background-color .15s ease, color .15s ease;
 }
-.shell-side .ds-sidebar__label { font-size: 14px !important; font-weight: 600 !important; color: inherit !important; }
+.shell-side .ds-sidebar__label { font-size: 13px !important; font-weight: 600 !important; color: inherit !important; }
 .shell-side .ds-sidebar__icon-badge {
-  width: 20px !important; height: 20px !important;
+  width: 18px !important; height: 18px !important;
   background: transparent !important; border: 0 !important; box-shadow: none !important;
   color: inherit !important; margin: 0 !important;
 }
-.shell-side .ds-sidebar__icon-badge svg { width: 19px !important; height: 19px !important; }
+.shell-side .ds-sidebar__icon-badge svg { width: 17px !important; height: 17px !important; }
 
 .shell-side .ds-sidebar__item:hover {
   background: rgba(255, 255, 255, 0.06) !important;
@@ -214,7 +243,7 @@ html, body { overflow-x: clip !important; }
   content: '';
   position: absolute;
   inset-inline-start: 0;
-  top: 9px; bottom: 9px;
+  top: 8px; bottom: 8px;
   width: 3px;
   border-radius: 3px;
   background: #2dd4bf;
@@ -223,14 +252,81 @@ html, body { overflow-x: clip !important; }
 /* شارة «مميز» وأي عدّاد: أصغر وما تسرقش العين */
 .shell-side .ds-sidebar__item .ds-count,
 .shell-side .ds-sidebar__item [class*="badge"]:not(.ds-sidebar__icon-badge) {
-  font-size: 11px !important;
-  padding: 1px 8px !important;
+  font-size: 10.5px !important;
+  padding: 1px 7px !important;
   min-height: 0 !important;
   box-shadow: none !important;
 }
 
+.shell-side .ds-status-dot.is-offline {
+  background: var(--app-warn, #f59e0b) !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2) !important;
+}
+
+/* الوضع المصغّر للسايدبار على الويب */
+@media (min-width: 1024px) {
+  .shell-side .ds-sidebar--collapsed {
+    padding: 12px 8px 10px !important;
+    align-items: center;
+  }
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__brand {
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 0 10px !important;
+    width: 100%;
+  }
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__brand-text,
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__user-meta,
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__group-label,
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__label,
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__promo,
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__status-text,
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__user-avatar::after {
+    display: none !important;
+  }
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__user {
+    justify-content: center !important;
+    padding: 6px !important;
+    width: 44px;
+    margin-inline: auto !important;
+  }
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__nav,
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__group {
+    width: 100%;
+  }
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__item {
+    justify-content: center !important;
+    padding: 0 !important;
+    width: 44px;
+    margin-inline: auto;
+  }
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__item[aria-current="page"]::before {
+    display: none;
+  }
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__item .ds-count {
+    position: absolute;
+    top: 2px;
+    inset-inline-end: 2px;
+    padding: 0 4px !important;
+    font-size: 9px !important;
+    line-height: 14px;
+  }
+  .shell-side .ds-sidebar--collapsed .ds-sidebar__status {
+    justify-content: center;
+    padding: 6px;
+  }
+}
+
 /* تابلت (أيقونات بس): العنصر النشط دائرة هادية */
 @media (min-width: 768px) and (max-width: 1023px) {
+  .shell-side .ds-sidebar__brand-text,
+  .shell-side .ds-sidebar__user-meta,
+  .shell-side .ds-sidebar__group-label,
+  .shell-side .ds-sidebar__label,
+  .shell-side .ds-sidebar__promo,
+  .shell-side .ds-sidebar__status-text { display: none !important; }
+  .shell-side .ds-sidebar__user { justify-content: center !important; padding: 6px !important; }
   .shell-side .ds-sidebar__item { justify-content: center !important; padding: 0 !important; }
   .shell-side .ds-sidebar__item[aria-current="page"]::before { display: none; }
 }

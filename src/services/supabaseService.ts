@@ -1082,6 +1082,15 @@ async function fetchCustomersFromSupabaseImpl(
             : (c.lastCollectionAmount !== undefined ? Number(c.lastCollectionAmount) : undefined),
         };
       });
+      // زرع مؤشر المزامنة التراكمية من الصفوف المحمّلة عشان أي مزامنة لاحقة تجيب التعديلات فقط بدل السحب الكامل
+      let nextCustCursor: SyncCursor | null = getSyncCursor('customers');
+      for (const r of rawCustomers) {
+        nextCustCursor = advanceSyncCursor(nextCustCursor, r);
+      }
+      if (nextCustCursor) {
+        setSyncCursor('customers', nextCustCursor.ts, nextCustCursor.id);
+        setLastCustomerSyncTs(nextCustCursor.ts);
+      }
       return { success: true, customers: mapped, scoped: scopedUsed, emptyDueToThrottle: scopedCustomerEmptyThrottled };
     }
 
@@ -1938,6 +1947,14 @@ export async function fetchTargetsRecentMonths(
         console.warn(`Stopgap: targets recent-months read hit the ${MAX_TARGET_PAGES}-page cap.`);
       }
     }
+    if (rows.length > 0) {
+      const scopeKey = scope
+        ? `targets::${[...(scope.branchNames || []), ...(scope.repNames || [])].sort().join('|') || 'scoped'}`
+        : 'targets';
+      let nextCursor: SyncCursor | null = getSyncCursor(scopeKey);
+      for (const r of rows) nextCursor = advanceSyncCursor(nextCursor, r);
+      if (nextCursor) setSyncCursor(scopeKey, nextCursor.ts, nextCursor.id);
+    }
     return { success: true, targets: rows, count: rows.length };
   } catch (error: any) {
     const { message } = handleSupabaseError(error, 'fetchTargetsRecentMonths');
@@ -1991,6 +2008,14 @@ async function fetchTargetsFromSupabaseImpl(
             'Older months were not loaded — check the data, not the code.'
         );
       }
+    }
+    if (rows.length > 0) {
+      const scopeKey = scope
+        ? `targets::${[...(scope.branchNames || []), ...(scope.repNames || [])].sort().join('|') || 'scoped'}`
+        : 'targets';
+      let nextCursor: SyncCursor | null = getSyncCursor(scopeKey);
+      for (const r of rows) nextCursor = advanceSyncCursor(nextCursor, r);
+      if (nextCursor) setSyncCursor(scopeKey, nextCursor.ts, nextCursor.id);
     }
     return { success: true, targets: rows };
   } catch (error: any) {
@@ -4798,6 +4823,12 @@ async function readRichProductsTable(sector?: ProductSectorScope): Promise<{ ok:
     if (!data || data.length === 0) break;
     rows.push(...data);
     if (data.length < pageSize) break;
+  }
+  if (rows.length > 0) {
+    const scopeKey = sector ? `products::${sector}` : 'products';
+    let nextCursor: SyncCursor | null = getSyncCursor(scopeKey);
+    for (const r of rows) nextCursor = advanceSyncCursor(nextCursor, r);
+    if (nextCursor) setSyncCursor(scopeKey, nextCursor.ts, nextCursor.id);
   }
   return { ok: rows.length > 0, products: rows.map(mapProductTableRow) };
 }

@@ -13,6 +13,7 @@ import { inferTargetSector } from '../services/targetService';
 import { applyCustomerSectorHeuristic, isElectricalLabel } from '../services/sectorResolver';
 import { isBranchMatch, normalizeArabicText } from '../services/arabicMatchingService';
 import { KpiCard } from './ui/KpiCard';
+import { DailyAlertsAndReportPanel } from './DailyAlertsAndReportPanel';
 import type { Customer, CustomerVisit, Invoice } from '../types';
 import '../styles/sector-seg.css';
 import '../styles/home-hero-sectors.css';
@@ -466,9 +467,10 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
   const AVATAR_COLORS = ['#3b82f6', '#059669', '#d97706', '#7c3aed', '#e11d48'];
   const avatarBg = AVATAR_COLORS[displayName.length % AVATAR_COLORS.length];
 
-  const [activeSection, setActiveSection] = useState<'today' | 'performance' | 'activity'>('today');
+  const [activeSection, setActiveSection] = useState<'today' | 'daily_report' | 'performance' | 'activity'>('today');
   const dashboardSections = [
     { id: 'today' as const, label: 'ملخص الأداء', icon: CalendarCheck },
+    { id: 'daily_report' as const, label: 'التقرير اليومي والتنبيهات', icon: ReceiptText },
     { id: 'performance' as const, label: 'الأداء والرسومات', icon: TrendingUp },
     { id: 'activity' as const, label: 'الأنشطة والاختصارات', icon: Activity },
   ];
@@ -511,7 +513,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
         <div className="tg-hero__inner">
           <div className="tg-hero__main">
             <div className="tg-chip">
-              <Activity size={14} />
+              <Activity size={12} />
               <span>{today.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
             </div>
             <div className="tg-hero__head">
@@ -530,15 +532,15 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
             </div>
             <div className="tg-hero__actions">
               <button type="button" onClick={() => onNavigate?.('catalog')} className="tg-btn">
-                <Boxes size={16} />
+                <Boxes size={14} />
                 تصفح الكتالوج
               </button>
               <button type="button" onClick={() => onNavigate?.('customers')} className="tg-btn tg-btn--ghost">
-                <Users size={16} />
+                <Users size={14} />
                 قاعدة العملاء
               </button>
               <button type="button" onClick={() => onNavigate?.('product_sales')} className="tg-btn tg-btn--ghost">
-                <PackageSearch size={16} />
+                <PackageSearch size={14} />
                 مبيعات الأصناف
               </button>
             </div>
@@ -550,7 +552,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
               return (
                 <div key={`hero-${sec.sector}`} className={`hs-card ${isHome ? 'hs-card--home' : 'hs-card--elec'}`}>
                   <div className="hs-card__top">
-                    <span className="hs-card__ico">{isHome ? <Home size={16} /> : <Zap size={16} />}</span>
+                    <span className="hs-card__ico">{isHome ? <Home size={14} /> : <Zap size={14} />}</span>
                     <span className="hs-card__name">{sec.title}</span>
                   </div>
                   <div className="hs-row">
@@ -593,19 +595,19 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
           return (
             <div
               key={`panel-${sec.sector}`}
-              className={`rounded-2xl border ${accentBorder} bg-white dark:bg-[#0F1E36] p-4 shadow-xs flex flex-col gap-3.5`}
+              className={`rounded-2xl border ${accentBorder} bg-white dark:bg-[#0F1E36] p-3 sm:p-3.5 shadow-xs flex flex-col gap-3`}
             >
               {/* Header */}
-              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-[#1E314E]">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-[#1E314E]">
+                <div className="flex items-center gap-2 min-w-0">
                   <div
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0 ${
                       isHome
                         ? 'bg-blue-100 text-blue-600 dark:bg-blue-950/80 dark:text-blue-300'
                         : 'bg-amber-100 text-amber-600 dark:bg-amber-950/80 dark:text-amber-300'
                     }`}
                   >
-                    {isHome ? <Home size={18} /> : <Zap size={18} />}
+                    {isHome ? <Home size={15} /> : <Zap size={15} />}
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white leading-tight">
@@ -719,7 +721,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
       >
         <div className="tg-offers-banner__inner">
           <div className="tg-offers-banner__icon" aria-hidden="true">
-            <Flame size={22} />
+            <Flame size={17} />
           </div>
           <div className="tg-offers-banner__body">
             <div className="tg-offers-banner__top">
@@ -773,7 +775,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
               onClick={() => setActiveSection(section.id)}
               className={`dash-tab ${isActive ? 'is-active' : ''}`}
             >
-              <Icon className="w-4 h-4" aria-hidden="true" />
+              <Icon className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{section.label}</span>
             </button>
           );
@@ -837,6 +839,25 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
               </div>
             </div>
           ))}
+        </section>
+      )}
+
+      {/* ---------- التقرير اليومي + مراقبة المديونية + اقتراب الأهداف ---------- */}
+      {activeSection === 'daily_report' && (
+        <section>
+          <DailyAlertsAndReportPanel
+            customers={scopedCustomers}
+            visits={scopedVisits}
+            invoices={scopedInvoices}
+            targets={scopedTargets}
+            role={currentUser?.role}
+            scopeLabel={
+              isAdminOrDev && selectedBranchFilter !== 'الكل'
+                ? selectedBranchFilter
+                : currentUser?.branchName || undefined
+            }
+            onNavigate={onNavigate}
+          />
         </section>
       )}
 
@@ -934,7 +955,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                   return (
                     <div key={event.id} className="tg-act">
                       <span className={`tg-act__icon${event.tone === 'emerald' ? ' tg-act__icon--emerald' : ''}`}>
-                        <Icon size={16} />
+                        <Icon size={14} />
                       </span>
                       <div className="tg-act__body">
                         <div className="tg-act__title">{event.title}</div>
@@ -962,7 +983,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                     onClick={action.onClick}
                     className={`tg-quick__btn${action.primary ? ' tg-quick__btn--primary' : ''}`}
                   >
-                    <Icon size={20} />
+                    <Icon size={16} />
                     {action.label}
                   </button>
                 );

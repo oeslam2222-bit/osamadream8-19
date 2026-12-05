@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { VirtualTableBody, VirtualList, VirtualRangeInfo } from './ui/VirtualWindow';
 import {
   Users,
   Search,
@@ -330,9 +331,11 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
     } catch {}
   }, [searchQuery, selectedBranch, selectedSupervisor, selectedRep, selectedRegion, selectedSector, activityFilter, debtFilter, debtStatusFilter, dealtFilter, orderFilter, visitFilter, collectionRateFilter, sortBy, sortOrder, CUSTOMER_FILTERS_KEY]);
 
-  // Pagination for high-performance (4000+ items) - Default to 5 customers per page
+  // Windowing (Virtual Scrolling) default for 5,000+ rows — optional paged mode still available
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(5);
+  const [pageSize, setPageSize] = useState<number | 'virtual'>('virtual');
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const [virtualRange, setVirtualRange] = useState<VirtualRangeInfo>({ start: 0, end: 0, total: 0 });
 
   // BI Charts Toggle
   const [showCharts, setShowCharts] = useState(false);
@@ -1086,13 +1089,17 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
   };
 
 
-  // Paginated Items
-  const paginatedCustomers = useMemo(() => {
-    const startIndex = (currentPage - 1) * pageSize;
-    return filteredCustomers.slice(startIndex, startIndex + pageSize);
-  }, [filteredCustomers, currentPage, pageSize]);
+  // Paginated or Windowed Items
+  const isVirtualMode = pageSize === 'virtual';
+  const numericPageSize = isVirtualMode ? Math.max(1, filteredCustomers.length) : pageSize;
 
-  const totalPages = Math.ceil(filteredCustomers.length / pageSize) || 1;
+  const paginatedCustomers = useMemo(() => {
+    if (isVirtualMode) return filteredCustomers;
+    const startIndex = (currentPage - 1) * numericPageSize;
+    return filteredCustomers.slice(startIndex, startIndex + numericPageSize);
+  }, [filteredCustomers, currentPage, isVirtualMode, numericPageSize]);
+
+  const totalPages = isVirtualMode ? 1 : Math.ceil(filteredCustomers.length / numericPageSize) || 1;
 
   // 3. High-Level KPI Calculations (O(N) memoized pass)
   const kpiStats = useMemo(() => {
@@ -2057,12 +2064,18 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
         scopedCount={userVisibleCustomers.length}
       />
 
-      {/* Main Customers Table Card (Fast, Virtual-friendly, Paginated) */}
+      {/* Main Customers Table Card (Windowed / Virtual Scrolling by default) */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         {/* Table Controls Top */}
-        <div className="p-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs text-slate-500">
+        <div className="p-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap text-xs text-slate-500">
           <div className="flex items-center gap-2 font-bold flex-wrap">
-            <span className="text-[11px]">الصفحة {currentPage} من {totalPages}</span>
+            {isVirtualMode ? (
+              <span className="text-[11px] text-slate-700">
+                يعرض المرئي فقط ({virtualRange.start.toLocaleString()}–{virtualRange.end.toLocaleString()}) من {filteredCustomers.length.toLocaleString()}
+              </span>
+            ) : (
+              <span className="text-[11px]">الصفحة {currentPage} من {totalPages}</span>
+            )}
             <span className="text-slate-300">|</span>
             <span className="inline-flex items-center gap-1 rounded-full bg-teal-pale text-teal border border-teal px-2 py-0.5 text-[11px] font-black">
               <Users className="w-3 h-3" />
@@ -2070,25 +2083,29 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
             </span>
           </div>
 
-          {/* Page Size Selector */}
+          {/* Display Mode / Page Size Selector */}
           <div className="flex items-center gap-1.5 font-bold">
-            <span>عدد الصفوف:</span>
+            <span>طريقة العرض:</span>
             <select
               value={pageSize}
-              onChange={(e) => setPageSize(Number(e.target.value))}
+              onChange={(e) => {
+                const v = e.target.value;
+                setPageSize(v === 'virtual' ? 'virtual' : Number(v));
+              }}
+              aria-label="طريقة عرض جدول العملاء"
               className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-800"
             >
-              <option value={5}>5</option>
-              <option value={10}>10</option>
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
+              <option value="virtual">تمرير فوري (Windowing — الكل)</option>
+              <option value={10}>10 لكل صفحة</option>
+              <option value={25}>25 لكل صفحة</option>
+              <option value={50}>50 لكل صفحة</option>
+              <option value={100}>100 لكل صفحة</option>
             </select>
           </div>
         </div>
 
         {/* Table Content */}
-        {paginatedCustomers.length === 0 ? (
+        {filteredCustomers.length === 0 ? (
           <div className="py-12 px-6 text-center animate-in fade-in">
             <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border border-teal-500/30 bg-gradient-to-br from-[#f4fbfd] to-[#e6f7f5] text-[var(--app-ok)] shadow-sm">
               <Users className="h-7 w-7 text-teal-600" />
@@ -2127,19 +2144,15 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
           </div>
         ) : (
           <>
-          <div className="md:hidden p-3 flex flex-col gap-3">
-            {paginatedCustomers.map((c, index) => {
+          {(() => {
+            const renderMobileCustomerCard = (c: Customer, index: number) => {
               const fin = calculateCustomerFinancials(c, 'ALL');
               const bal = resolveCustomerBalanceValue(c);
               const overdue = resolveCustomerDuesValue(c);
               const limit = c.creditLimit || 0;
-              const isOverLimit = limit > 0 && bal > limit;
               const s26 = fin.sales2026;
               const col26 = Math.abs(fin.collections2026);
               const colRate = s26 > 0 ? Math.round((col26 / s26) * 100) : 0;
-              const guaranteeInfo = getGuaranteeBadge(c.guaranteeDocs, c.guaranteeAmount, limit);
-              
-              // Avatar initial & background color
               const firstLetter = (c.name || 'ع').trim().charAt(0);
               const avatarColors = [
                 'bg-[var(--app-ok)] text-white',
@@ -2149,17 +2162,16 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
                 'bg-slate-700 text-white'
               ];
               const avatarBg = avatarColors[(c.code ? c.code.charCodeAt(c.code.length - 1) : index) % avatarColors.length];
-
-              // Customer Status logic
               const isLegal = c.isLegalPending || (c.legalStatus && c.legalStatus !== 'none');
               const statusBadge = getCustomerStatusBadge(c);
               const dealtBadge = getCustomerDealtBadge(c);
               const creditUsage = getCreditUsagePercent(c);
               const paidAmount = col26;
+              const displayRowNum = isVirtualMode ? index + 1 : (currentPage - 1) * numericPageSize + index + 1;
 
               return (
                 <div
-                  key={c.id || c.code}
+                  key={c.id || c.code || index}
                   className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 space-y-3 hover:border-[var(--app-ok)] transition"
                 >
                   {/* Card Header: Avatar + Info + Status */}
@@ -2199,7 +2211,7 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
                       ) : null}
                       <span className={`pill pill-${statusBadge.tone}`}>{statusBadge.label}</span>
                       <span className={`pill pill-${dealtBadge.tone}`}>{dealtBadge.label}</span>
-                      <span className="text-[10px] font-mono text-slate-400">#{(currentPage - 1) * pageSize + index + 1}</span>
+                      <span className="text-[10px] font-mono text-slate-400">#{displayRowNum}</span>
                     </div>
                   </div>
 
@@ -2298,113 +2310,159 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
                   </div>
                 </div>
               );
-            })}
-          </div>
-          <div className="hidden md:block overflow-x-auto">
-            <table className="cust-table w-full text-right border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-100 text-slate-700 font-extrabold border-b border-slate-200 whitespace-nowrap">
-                  <th className="p-3 text-center w-10">#</th>
-                  {visibleColumnDefs.map((def) =>
-                    def.sortKey ? (
-                      <th
-                        key={def.key}
-                        onClick={() => {
-                          if (sortBy === def.sortKey) {
-                            setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
-                          } else {
-                            setSortBy(def.sortKey as typeof sortBy);
-                            setSortOrder(def.sortKey === 'name' || def.sortKey === 'code' ? 'asc' : 'desc');
-                          }
+            };
+
+            const renderDesktopRow = (c: Customer, index: number) => {
+              const displayRowNum = isVirtualMode ? index + 1 : (currentPage - 1) * numericPageSize + index + 1;
+              return (
+                <tr
+                  key={c.id || c.code || index}
+                  onClick={() => setQuickCustomer(c)}
+                  className="hover:bg-slate-deep3 transition cursor-pointer group"
+                >
+                  <td className="p-3 text-center font-bold text-slate-400">
+                    {displayRowNum}
+                  </td>
+
+                  {visibleColumnDefs.map((def) => (
+                    <td
+                      key={def.key}
+                      className={`p-3 ${columnAlignClass(def.align)} ${
+                        def.key === 'name' || def.key === 'region' ? '' : 'whitespace-nowrap'
+                      }`}
+                    >
+                      {renderCustomerCell(def.key, c)}
+                    </td>
+                  ))}
+
+                  <td className="p-3 text-center whitespace-nowrap">
+                    <div className="flex items-center justify-center gap-1.5">
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setQuickCustomer(c);
                         }}
-                        className={`p-3 cursor-pointer hover:bg-slate-200/60 transition ${columnAlignClass(def.align)}`}
+                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
+                        title="تفاصيل سريعة"
                       >
-                        <div className={`cf-th-inner ${def.align === 'start' ? 'cf-th-inner-start' : ''}`}>
-                          <span>{def.label}</span>
-                          <ArrowUpDown className="w-3 h-3 text-slate-soft9" />
-                        </div>
-                      </th>
-                    ) : (
-                      <th key={def.key} className={`p-3 ${columnAlignClass(def.align)}`}>
-                        {def.label}
-                      </th>
-                    )
-                  )}
-                  <th className="p-3 text-center">الإجراءات</th>
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelectedCustomer(c);
+                        }}
+                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[var(--app-ok-text)] transition cursor-pointer"
+                        title="فتح الملف الكامل 360°"
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                      </button>
+                      {onOpenNewOrderForCustomer && (
+                        <button
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpenNewOrderForCustomer(c);
+                          }}
+                          className="px-2 py-1.5 rounded-lg bg-[var(--app-accent)] hover:bg-amber-deep2 text-deep-slate font-black text-[11px] transition flex items-center gap-1 cursor-pointer"
+                          title="إنشاء طلبية جديدة"
+                        >
+                          <ShoppingCart className="w-3.5 h-3.5" />
+                          <span className="hidden xl:inline">طلب</span>
+                        </button>
+                      )}
+                    </div>
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {paginatedCustomers.map((c, index) => (
-                  <tr
-                    key={c.id || c.code}
-                    onClick={() => setQuickCustomer(c)}
-                    className="hover:bg-slate-deep3 transition cursor-pointer group"
-                  >
-                    <td className="p-3 text-center font-bold text-slate-400">
-                      {(currentPage - 1) * pageSize + index + 1}
-                    </td>
+              );
+            };
 
-                    {visibleColumnDefs.map((def) => (
-                      <td
-                        key={def.key}
-                        className={`p-3 ${columnAlignClass(def.align)} ${
-                          def.key === 'name' || def.key === 'region' ? '' : 'whitespace-nowrap'
-                        }`}
-                      >
-                        {renderCustomerCell(def.key, c)}
-                      </td>
-                    ))}
+            return (
+              <>
+                <div className="md:hidden p-3">
+                  {isVirtualMode ? (
+                    <VirtualList
+                      items={filteredCustomers}
+                      estimateItemHeight={270}
+                      overscan={4}
+                      gap={12}
+                      useWindowScroll
+                      className="flex flex-col gap-3"
+                      getItemKey={(c, idx) => c.id || c.code || idx}
+                      renderItem={renderMobileCustomerCard}
+                    />
+                  ) : (
+                    <div className="flex flex-col gap-3">
+                      {paginatedCustomers.map(renderMobileCustomerCard)}
+                    </div>
+                  )}
+                </div>
 
-                    <td className="p-3 text-center whitespace-nowrap">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setQuickCustomer(c);
-                          }}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-                          title="تفاصيل سريعة"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setSelectedCustomer(c);
-                          }}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[var(--app-ok-text)] transition cursor-pointer"
-                          title="فتح الملف الكامل 360°"
-                        >
-                          <ExternalLink className="w-4 h-4" />
-                        </button>
-                        {onOpenNewOrderForCustomer && (
-                          <button
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              onOpenNewOrderForCustomer(c);
-                            }}
-                            className="px-2 py-1.5 rounded-lg bg-[var(--app-accent)] hover:bg-amber-deep2 text-deep-slate font-black text-[11px] transition flex items-center gap-1 cursor-pointer"
-                            title="إنشاء طلبية جديدة"
-                          >
-                            <ShoppingCart className="w-3.5 h-3.5" />
-                            <span className="hidden xl:inline">طلب</span>
-                          </button>
+                <div
+                  ref={tableScrollRef}
+                  className={`hidden md:block overflow-auto ${isVirtualMode ? 'max-h-[620px]' : ''}`}
+                >
+                  <table className="cust-table w-full text-right border-collapse text-xs">
+                    <thead className="sticky top-0 z-10">
+                      <tr className="bg-slate-100 text-slate-700 font-extrabold border-b border-slate-200 whitespace-nowrap">
+                        <th className="p-3 text-center w-10">#</th>
+                        {visibleColumnDefs.map((def) =>
+                          def.sortKey ? (
+                            <th
+                              key={def.key}
+                              onClick={() => {
+                                if (sortBy === def.sortKey) {
+                                  setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+                                } else {
+                                  setSortBy(def.sortKey as typeof sortBy);
+                                  setSortOrder(def.sortKey === 'name' || def.sortKey === 'code' ? 'asc' : 'desc');
+                                }
+                              }}
+                              className={`p-3 cursor-pointer hover:bg-slate-200/60 transition ${columnAlignClass(def.align)}`}
+                            >
+                              <div className={`cf-th-inner ${def.align === 'start' ? 'cf-th-inner-start' : ''}`}>
+                                <span>{def.label}</span>
+                                <ArrowUpDown className="w-3 h-3 text-slate-soft9" />
+                              </div>
+                            </th>
+                          ) : (
+                            <th key={def.key} className={`p-3 ${columnAlignClass(def.align)}`}>
+                              {def.label}
+                            </th>
+                          )
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        <th className="p-3 text-center">الإجراءات</th>
+                      </tr>
+                    </thead>
+                    {isVirtualMode ? (
+                      <VirtualTableBody
+                        items={filteredCustomers}
+                        scrollContainerRef={tableScrollRef}
+                        colSpan={visibleColumnDefs.length + 2}
+                        estimateRowHeight={62}
+                        overscan={8}
+                        className="divide-y divide-slate-100"
+                        getRowKey={(c, idx) => c.id || c.code || idx}
+                        renderRow={renderDesktopRow}
+                        onRangeChange={setVirtualRange}
+                      />
+                    ) : (
+                      <tbody className="divide-y divide-slate-100">
+                        {paginatedCustomers.map(renderDesktopRow)}
+                      </tbody>
+                    )}
+                  </table>
+                </div>
+              </>
+            );
+          })()}
           </>
         )}
 
-        {/* Pagination Footer Bar */}
-        {totalPages > 1 && (
+        {/* Pagination Footer Bar (Paged mode) or Live Virtual Window Status */}
+        {!isVirtualMode && totalPages > 1 && (
           <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between flex-wrap gap-2 text-xs">
             <div className="font-bold text-slate-500">
-              عرض {(currentPage - 1) * pageSize + 1} إلى {Math.min(currentPage * pageSize, filteredCustomers.length)} من أصل {filteredCustomers.length.toLocaleString()}
+              عرض {(currentPage - 1) * numericPageSize + 1} إلى {Math.min(currentPage * numericPageSize, filteredCustomers.length)} من أصل {filteredCustomers.length.toLocaleString()}
             </div>
 
             <div className="flex items-center gap-1">
@@ -2432,7 +2490,7 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
 
               <button
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
+                disabled={currentPage >= totalPages}
                 className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 disabled:pointer-events-none cursor-pointer font-bold flex items-center gap-1"
               >
                 <span>التالي</span>

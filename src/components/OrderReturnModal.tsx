@@ -43,6 +43,7 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
   const [restockToInventory, setRestockToInventory] = useState<boolean>(true);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [showHistory, setShowHistory] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Map of productId -> { returnCartons, returnPieces, condition, returnReason }
   const [itemReturns, setItemReturns] = useState<
@@ -232,13 +233,14 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
   };
 
   const handleSubmitReturn = () => {
+    setFormError(null);
     if (calculatedItems.length === 0) {
-      alert('يرجى تحديد كمية مرتجعة (كراتين أو قطع) لصنف واحد على الأقل قبل التأكيد.');
+      setFormError('يرجى تحديد كمية مرتجعة (كراتين أو قطع) لصنف واحد على الأقل قبل التأكيد.');
       return;
     }
 
     if (!returnReason.trim()) {
-      alert('يرجى كتابة أو اختيار سبب المرتجع.');
+      setFormError('يرجى كتابة أو اختيار سبب المرتجع.');
       return;
     }
 
@@ -257,7 +259,7 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
         }
         onClose();
       } else {
-        alert(result.message || 'حدث خطأ أثناء تسجيل المرتجع');
+        setFormError(result.message || 'حدث خطأ أثناء تسجيل المرتجع');
       }
     } finally {
       setIsSubmitting(false);
@@ -266,28 +268,28 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto animate-in fade-in">
-      <div className="bg-white rounded-3xl max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
+      <div role="dialog" aria-modal="true" aria-label="تسجيل إذن مرتجع مبيعات" className="bg-[var(--app-card)] text-[var(--app-text)] rounded-3xl max-w-4xl w-full shadow-2xl border border-[var(--app-border)] overflow-hidden flex flex-col max-h-[92vh]">
         
         {/* Modal Header */}
         <div className="bg-slate-900 text-white p-4 sm:p-5 flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[var(--app-warn)] border border-[var(--app-warn)] flex items-center justify-center text-[#d97706]">
+            <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300">
               <RotateCcw className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base sm:text-lg font-black text-white">
                   تسجيل إذن مرتجع مبيعات (كلي / جزئي)
                 </h2>
-                <span className="text-[11px] bg-[var(--app-warn)] text-[#d97706] font-mono font-black px-2 py-0.5 rounded-lg border border-[var(--app-warn)]">
+                <span className="text-[11px] bg-amber-500/20 text-amber-300 font-mono font-black px-2 py-0.5 rounded-lg border border-amber-400/40">
                   {invoice.invoiceNumber}
                 </span>
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
                   invoice.status === 'إغلاق الطلبية'
                     ? 'bg-slate-800 text-slate-300 border border-slate-700'
                     : invoice.status === 'تم التسليم'
-                    ? 'bg-[var(--app-ok)] text-[#0d9488] border border-[var(--app-ok)]'
-                    : 'bg-[var(--app-navy)] text-[#60a5fa] border border-[var(--app-navy)]'
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                    : 'bg-blue-500/20 text-blue-200 border border-blue-400/40'
                 }`}>
                   الحالة: {invoice.status}
                 </span>
@@ -401,7 +403,7 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
                   {invoice.returnRecords.map((rec) => (
                     <div
                       key={rec.id}
-                      className="bg-white/80 p-2.5 rounded-xl border border-[var(--app-navy-line)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2"
+                      className="bg-[var(--app-card)] p-2.5 rounded-xl border border-[var(--app-navy-line)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2"
                     >
                       <div className="space-y-0.5">
                         <div className="font-mono font-bold text-[var(--app-navy-text)]">
@@ -533,10 +535,10 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
                         key={item.productId}
                         className={`transition ${
                           isBeingReturned
-                            ? 'bg-[var(--app-warn-tint)] font-bold text-slate-900'
+                            ? 'bg-[var(--app-warn-tint)] font-bold text-[var(--app-text)]'
                             : isFullyReturnedPreviously
-                            ? 'bg-slate-50 opacity-60'
-                            : 'hover:bg-slate-50 text-slate-800'
+                            ? 'bg-[var(--app-card-secondary)] opacity-60'
+                            : 'hover:bg-[var(--app-card-hover)] text-[var(--app-text)]'
                         }`}
                       >
                         {/* Product Info */}
@@ -593,8 +595,8 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
                             }
                             className={`w-16 p-1.5 border rounded-lg text-center font-black text-xs focus:ring-2 focus:ring-[var(--app-warn)] ${
                               currentReturn.returnCartons > 0
-                                ? 'bg-[var(--app-warn-tint)] border-[var(--app-warn)] text-slate-950 font-black'
-                                : 'bg-white border-slate-300 text-slate-700'
+                                ? 'bg-[var(--app-warn-tint)] border-[var(--app-warn)] text-[var(--app-warn-text)] font-black'
+                                : 'bg-[var(--app-card)] border-[var(--app-border)] text-[var(--app-text)]'
                             }`}
                           />
                         </td>
@@ -616,8 +618,8 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
                             }
                             className={`w-16 p-1.5 border rounded-lg text-center font-black text-xs focus:ring-2 focus:ring-[var(--app-warn)] ${
                               currentReturn.returnPieces > 0
-                                ? 'bg-[var(--app-warn-tint)] border-[var(--app-warn)] text-slate-950 font-black'
-                                : 'bg-white border-slate-300 text-slate-700'
+                                ? 'bg-[var(--app-warn-tint)] border-[var(--app-warn)] text-[var(--app-warn-text)] font-black'
+                                : 'bg-[var(--app-card)] border-[var(--app-border)] text-[var(--app-text)]'
                             }`}
                           />
                         </td>
@@ -704,11 +706,11 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
             </div>
 
             <div className="bg-slate-900 text-white p-3 rounded-2xl">
-              <div className="text-[11px] text-slate-400 font-bold">صافي قيمة الفاتورة المتبقية</div>
-              <div className="text-base font-black text-[#d97706] mt-0.5">
+              <div className="text-[11px] text-slate-300 font-bold">صافي قيمة الفاتورة المتبقية</div>
+              <div className="text-base font-black text-amber-300 mt-0.5">
                 {formatCurrency(netEstimatedTotalAfterThisReturn)}
               </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">
+              <div className="text-[10px] text-slate-300 mt-0.5">
                 {netEstimatedTotalAfterThisReturn === 0 ? 'مرتجع كلي بالكامل' : 'مرتجع جزئي مستمر'}
               </div>
             </div>
@@ -766,6 +768,15 @@ export const OrderReturnModal: React.FC<OrderReturnModalProps> = ({
               </label>
             </div>
           </div>
+
+          {formError && (
+            <div className="rounded-xl border border-[var(--app-risk-line)] bg-[var(--app-risk-tint)] px-3.5 py-2.5 text-xs font-bold text-[var(--app-risk-text)] flex items-center justify-between gap-2" role="alert">
+              <span>{formError}</span>
+              <button type="button" onClick={() => setFormError(null)} className="cursor-pointer opacity-80 hover:opacity-100">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
         </div>
 

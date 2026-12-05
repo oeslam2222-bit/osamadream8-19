@@ -41,6 +41,7 @@ import { Customer, Invoice, PaymentMethod, Product } from '../types';
 import { ProductImage } from './ProductImage';
 import { CustomerSearchSelect } from './CustomerSearchSelect';
 import { formatCurrency } from '../services/invoiceService';
+import { shouldFlagZeroStockShortage } from '../services/stockPolicy';
 import {
   normalizeSaleUnit,
   resolveSellingUnit,
@@ -985,7 +986,11 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                           <div className="flex items-center justify-between flex-wrap gap-2 pt-2 border-t border-slate-border-soft text-xs">
                             {/* Stock Display & October Supply Badge */}
                             <div className="flex items-center gap-2 flex-wrap text-[10.5px]">
-                              {branchStock >= (item.cartonCount || 0) && (item.cartonCount || 0) > 0 ? (
+                              {!shouldFlagZeroStockShortage() ? (
+                                <span className="t-muted text-[10px] font-bold">
+                                  تحديث الكميات التلقائي معطّل • مرجع {activeBranch}: <strong className="t-navy app-num">{branchStock} ك</strong> • أكتوبر: <strong className="t-warn app-num">{octoberStock} ك</strong>
+                                </span>
+                              ) : branchStock >= (item.cartonCount || 0) && (item.cartonCount || 0) > 0 ? (
                                 <span className="app-badge ok text-[10px]">
                                   <Check className="w-3 h-3" />
                                   <span>متوفر بـ ({activeBranch}): {branchStock} كرتونة</span>

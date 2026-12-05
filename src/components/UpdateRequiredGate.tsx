@@ -26,6 +26,7 @@ export function UpdateRequiredGate({ children }: { children: React.ReactNode }) 
 
   // الحد الأدنى المنشور من القاعدة — best-effort: لو RPC مش موجود منكمل.
   useEffect(() => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     let cancelled = false;
     (async () => {
       try {

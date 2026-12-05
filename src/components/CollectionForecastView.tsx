@@ -115,7 +115,7 @@ import '../styles/forecast-board.css';
 import '../styles/collection-forecast-mobile.css';
 
 const STATUS_STYLE: Record<string, string> = {
-  draft: 'bg-slate-100 text-slate-600 border-slate-300',
+  draft: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700',
   submitted: 'bg-[var(--app-navy-tint)] text-[var(--app-navy-text)] border-[var(--app-navy-line)]',
   approved: 'bg-[var(--app-ok-tint)] text-[var(--app-ok-text)] border-[var(--app-ok-line)]',
   change_requested: 'bg-[var(--app-warn-tint)] text-[var(--app-warn-text)] border-[var(--app-warn)]',
@@ -2987,17 +2987,17 @@ const visitStats = visitStatsByCustomer.get(c.id);
 
         return (
           <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-3 sm:p-4">
-            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto border border-slate-200 space-y-4">
+            <div role="dialog" aria-modal="true" aria-label={`تفاصيل العميل ${c.name}`} className="bg-white rounded-3xl shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto border border-slate-200 space-y-4">
               {/* Modal Header */}
               <div className="sticky top-0 bg-slate-900 text-white px-5 py-4 flex items-center justify-between rounded-t-3xl z-10 border-b border-slate-800">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-2xl bg-[var(--app-ok)] text-[#0d9488] flex items-center justify-center font-black">
+                  <div className="w-9 h-9 rounded-2xl bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 flex items-center justify-center font-black">
                     <Users className="w-5 h-5" />
                   </div>
                   <div>
                     <h3 className="font-black text-base text-white flex items-center gap-2">
                       <span>{c.name}</span>
-                      <span className="text-xs font-mono font-bold text-[#0d9488] bg-white/10 px-2 py-0.5 rounded-md">
+                      <span className="text-xs font-mono font-bold text-emerald-300 bg-white/10 px-2 py-0.5 rounded-md">
                         كود: {c.code || '—'}
                       </span>
                     </h3>

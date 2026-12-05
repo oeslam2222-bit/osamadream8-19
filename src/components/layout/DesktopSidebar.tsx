@@ -1,7 +1,7 @@
 import React from 'react';
 import {
-  Home, Package, Receipt, Users, ShieldCheck, Calendar, Settings, LogOut,
-  Sun, Moon, Wallet
+  Home, Package, Receipt, Users, ShieldCheck, Calendar, Settings,
+  Wallet, ChevronRight, ChevronLeft
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
@@ -64,7 +64,7 @@ const navItems: Array<{ id: string; label: string; icon: any; roles: string[]; b
   { id: 'guide', label: 'الدليل', icon: Package, roles: [] },
   { id: 'users', label: 'الفريق', icon: Users, roles: ['admin', 'developer', 'branch_manager', 'supervisor'] },
   { id: 'permissions', label: 'الصلاحيات', icon: ShieldCheck, roles: ['admin', 'developer'] },
-  { id: 'pending_sync', label: 'المزامنة', icon: Wallet, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper', 'legal_advisor'] },
+  { id: 'pending_sync', label: 'المزامنة', icon: Wallet, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'legal_advisor'] },
   { id: 'settings', label: 'الإعدادات', icon: Settings, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper', 'legal_advisor'] },
 ];
 
@@ -82,21 +82,26 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   isSidebarCollapsed = false,
   onToggleSidebar,
 }) => {
-  const { currentUser, users, isOffline } = useApp();
+  const {
+    currentUser,
+    isOffline,
+    pendingInvoicesCount,
+    offlineQueueCount,
+    deadLetterCount,
+  } = useApp();
 
   const displayName = (currentUser?.name || '').replace(/\s*\([^)]*\)/g, '').trim() || 'مستخدم';
   const initial = displayName.charAt(0);
   const roleLabel = roleNames[currentUser?.role || '']?.label || currentUser?.role || '';
+  const totalPendingCount = (pendingInvoicesCount || 0) + (offlineQueueCount || 0) + (deadLetterCount || 0);
 
-  const supervisorName = currentUser?.supervisorId
-    ? users.find((u) => u.id === currentUser.supervisorId)?.name
-    : null;
-
-  const supervisedRepsCount = currentUser?.role === 'supervisor'
-    ? users.filter((u) => u.supervisorId === currentUser.id).length
-    : 0;
-
-  const filteredNavItems = navItems.filter((item) => item.roles.includes(currentUser?.role || ''));
+  const filteredNavItems = navItems
+    .filter((item) => item.roles.includes(currentUser?.role || ''))
+    .map((item) => (
+      item.id === 'pending_sync' && totalPendingCount > 0
+        ? { ...item, badge: totalPendingCount }
+        : item
+    ));
 
   const groupedNav = navGroups
     .map((group) => ({
@@ -108,13 +113,29 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
     .filter((group) => group.items.length > 0);
 
   return (
-    <aside className="ds-sidebar print:hidden" aria-label="القائمة الرئيسية" dir="rtl">
+    <aside
+      className={`ds-sidebar print:hidden ${isSidebarCollapsed ? 'ds-sidebar--collapsed' : ''}`}
+      aria-label="القائمة الرئيسية"
+      dir="rtl"
+    >
       <div className="ds-sidebar__brand">
         <img src="/icon.svg" alt="طنطاوي جروب" className="ds-sidebar__logo" />
-        <div className="min-w-0 flex-1">
+        <div className="ds-sidebar__brand-text min-w-0 flex-1">
           <strong>طنطاوي جروب</strong>
           <span>Dream Tantawy</span>
         </div>
+        {onToggleSidebar && (
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            className="ds-sidebar__collapse-btn hidden lg:inline-flex"
+            title={isSidebarCollapsed ? 'توسيع القائمة الجانبية' : 'تصغير القائمة الجانبية'}
+            aria-label={isSidebarCollapsed ? 'توسيع القائمة الجانبية' : 'تصغير القائمة الجانبية'}
+            aria-expanded={!isSidebarCollapsed}
+          >
+            {isSidebarCollapsed ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+          </button>
+        )}
       </div>
 
       <div className="ds-sidebar__user">
@@ -151,10 +172,11 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
+                  title={isSidebarCollapsed ? item.label : undefined}
                   className="ds-sidebar__item"
                 >
                   <div className={`ds-sidebar__icon-badge ${theme.bg} ${theme.text} ${theme.darkBg} ${theme.darkText}`}>
-                    <Icon className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+                    <Icon className="w-4 h-4 stroke-[2]" aria-hidden="true" />
                   </div>
                   <span className="ds-sidebar__label">{item.label}</span>
                   {item.promo && <span className="ds-sidebar__promo">مميز</span>}
@@ -170,11 +192,10 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
 
       <div className="ds-sidebar__footer">
         <div className="ds-sidebar__status">
-          <span className="flex items-center gap-2">
-            <span className="ds-status-dot" />
-            <span>{isOffline ? 'وضع عدم الاتصال' : 'متصل بالخادم'}</span>
+          <span className="flex items-center gap-2 min-w-0">
+            <span className={`ds-status-dot ${isOffline ? 'is-offline' : ''}`} />
+            <span className="ds-sidebar__status-text truncate">{isOffline ? 'وضع الأوفلاين' : 'متصل بالخادم'}</span>
           </span>
-          <span className="text-[10px] font-mono text-slate-400">V9.0</span>
         </div>
       </div>
     </aside>

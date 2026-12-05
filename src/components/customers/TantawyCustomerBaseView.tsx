@@ -40,6 +40,7 @@ import {
   normalizeArabicText,
 } from '../../services/arabicMatchingService';
 import { canManageLocationLock, requestLiveGps } from '../../services/geoVerificationService';
+import { VirtualCardGrid, VirtualRangeInfo } from '../ui/VirtualWindow';
 
 interface TantawyCustomerBaseViewProps {
   onOpenNewOrderForCustomer?: (customer: Customer) => void;
@@ -106,15 +107,14 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
       setSelectedRep('all');
       setSelectedBranch('all');
       setOnlyFavorites(false);
-      setDisplayLimit(10);
     }
   }, [initialSearchQuery, searchSeq]);
   const [selectedRep, setSelectedRep] = useState('all');
   const [selectedBranch, setSelectedBranch] = useState('all');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
 
-  // Pagination / Load More state (defaults to 10 matching screenshot "10 عملاء معروضين")
-  const [displayLimit, setDisplayLimit] = useState(10);
+  // Windowing (Virtual Scrolling) range & incremental sync state
+  const [virtualRange, setVirtualRange] = useState<VirtualRangeInfo>({ start: 0, end: 0, total: 0 });
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Favorite IDs stored locally
@@ -287,26 +287,10 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
     });
   }, [scopedCustomers, searchQuery, selectedRep, selectedBranch, activeSector, onlyFavorites, favoriteIds, resolveSector]);
 
-  // Displayed slice
-  const displayedCustomers = useMemo(() => {
-    return filteredCustomers.slice(0, displayLimit);
-  }, [filteredCustomers, displayLimit]);
-
-  // ملاحظة: كان فيه إيفكت هنا بيفتح أول عميل تلقائيًا على الشاشات الكبيرة.
-  // ده كان بيخلي درج التفاصيل يتفتح لوحده، وأول ما تضغط X أو Esc يقفل،
-  // الإيفكت يفتحه تاني فورًا — فالصفحة تبان «معلقة». الدرج بقى يفتح
-  // بالضغط على العميل فقط.
-
-  // Handle Load More
-  const handleLoadMore = async () => {
+  // Handle incremental delta refresh (pulls only updated customers)
+  const handleSyncUpdates = async () => {
     setIsRefreshing(true);
-    // Increase visible cards
-    setDisplayLimit((prev) => Math.min(prev + 10, filteredCustomers.length));
-    // مزامنة الخلفية مقصورة على الأدمن/المطور: المندوب نطاقه محدود من السيرفر
-    // فطوله دايمًا أقل من 5000، وكان كل «تحميل المزيد» بيسحب من الشبكة بلا داعي.
-    const isFullAccessRole =
-      currentUser?.role === 'admin' || currentUser?.role === 'developer';
-    if (isFullAccessRole && customers.length < 5000 && syncCustomersIncrementally) {
+    if (syncCustomersIncrementally) {
       try {
         await syncCustomersIncrementally();
       } catch (e) {
@@ -409,7 +393,6 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
-                setDisplayLimit(10);
               }}
               placeholder="بحث بالاسم أو كود العميل أو الهاتف..."
               className="w-full pl-4 pr-10 py-2.5 rounded-xl bg-[var(--app-card-secondary)] border border-[var(--app-border)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[var(--app-focus)] focus:border-[var(--app-primary)] transition"
@@ -431,7 +414,6 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
               value={selectedRep}
               onChange={(e) => {
                 setSelectedRep(e.target.value);
-                setDisplayLimit(10);
               }}
               className="w-full px-3 py-2.5 rounded-xl bg-[var(--app-card-secondary)] border border-[var(--app-border)] text-[var(--app-text)] text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--app-focus)] cursor-pointer"
             >
@@ -448,7 +430,6 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
               value={selectedBranch}
               onChange={(e) => {
                 setSelectedBranch(e.target.value);
-                setDisplayLimit(10);
               }}
               className="w-full px-3 py-2.5 rounded-xl bg-[var(--app-card-secondary)] border border-[var(--app-border)] text-[var(--app-text)] text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--app-focus)] cursor-pointer"
             >
@@ -466,7 +447,6 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
               value={activeSectorFilter}
               onChange={(e) => {
                 setActiveSectorFilter(e.target.value as 'home' | 'electrical');
-                setDisplayLimit(10);
               }}
               className="w-full px-3 py-2.5 rounded-xl bg-[var(--app-card-secondary)] border border-[var(--app-border)] text-[var(--app-text)] text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--app-focus)] cursor-pointer"
             >
@@ -476,21 +456,23 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
           </div>
           )}
 
-          {/* Badge: 10 عملاء معروضين */}
+          {/* Badge: Windowing visible range */}
           <div className="px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/40 text-[#2563EB] dark:text-blue-300 font-bold text-xs flex items-center gap-1.5 shadow-xs whitespace-nowrap">
             <Users className="w-3.5 h-3.5 text-[#2563EB]" />
-            <span>{displayedCustomers.length} عملاء معروضين</span>
+            <span>
+              مرئي: {virtualRange.start.toLocaleString()}–{virtualRange.end.toLocaleString()}
+            </span>
             <span className="text-slate-400 text-[10px]">من {filteredCustomers.length.toLocaleString()}</span>
           </div>
 
-          {/* Button: تحميل المزيد */}
+          {/* Button: مزامنة التحديثات فقط */}
           <button
-            onClick={handleLoadMore}
-            disabled={isRefreshing || displayedCustomers.length >= filteredCustomers.length}
+            onClick={handleSyncUpdates}
+            disabled={isRefreshing}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>تحميل المزيد</span>
+            <span>تحديث المتغيرات فقط</span>
           </button>
         </div>
       </div>
@@ -498,17 +480,24 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
       {/* Main Content Area: Cards Grid (Detail panel now lives in an overlay drawer) */}
       <div>
 
-        {/* Customer Cards Grid */}
+        {/* Customer Cards Grid (Windowed / Virtual Scrolling) */}
         <div className="space-y-4">
-          {displayedCustomers.length === 0 ? (
+          {filteredCustomers.length === 0 ? (
             <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 dark:text-slate-400">
               <Users className="w-12 h-12 mx-auto mb-3 text-slate-400 dark:text-slate-600" />
               <p className="text-base font-bold text-slate-900 dark:text-white mb-1">لا توجد نتائج مطابقة لبحثك</p>
               <p className="text-xs">جرب تغيير فلاتر الفرع أو المندوب أو كتابة جزء من الاسم أو الكود</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {displayedCustomers.map((cust, idx) => {
+            <VirtualCardGrid
+              items={filteredCustomers}
+              estimateRowHeight={350}
+              gap={16}
+              overscanRows={2}
+              gridClassName="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"
+              getItemKey={(cust, idx) => cust.id || cust.code || idx}
+              onRangeChange={setVirtualRange}
+              renderItem={(cust, idx) => {
                 const isSelected = selectedCustomer?.id === cust.id;
                 const isFav = favoriteIds.has(cust.id);
                 const debt = getCustomerDebt(cust);
@@ -518,9 +507,8 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
 
                 return (
                   <div
-                    key={cust.id}
                     onClick={() => setSelectedCustomer(cust)}
-                    className={`group relative bg-white dark:bg-[#111C2E] border rounded-2xl p-4 shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col justify-between ${
+                    className={`group relative h-full bg-white dark:bg-[#111C2E] border rounded-2xl p-4 shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col justify-between ${
                       isSelected
                         ? 'border-[#2563EB] ring-2 ring-blue-500/20'
                         : 'border-slate-200 dark:border-[#26364D] hover:border-slate-300 dark:hover:border-slate-600'
@@ -615,21 +603,8 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
                     </button>
                   </div>
                 );
-              })}
-            </div>
-          )}
-
-          {/* Pagination Footer */}
-          {displayedCustomers.length < filteredCustomers.length && (
-            <div className="flex justify-center pt-2">
-              <button
-                onClick={handleLoadMore}
-                className="px-6 py-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-[#2563EB] dark:text-cyan-400 font-bold text-xs flex items-center gap-2 shadow-xs transition cursor-pointer"
-              >
-                <RefreshCw className="w-4 h-4" />
-                <span>عرض 10 عملاء إضافيين (المتبقي: {(filteredCustomers.length - displayedCustomers.length).toLocaleString()})</span>
-              </button>
-            </div>
+              }}
+            />
           )}
         </div>
 

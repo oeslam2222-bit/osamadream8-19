@@ -42,6 +42,7 @@ import {
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
+import { shouldBlockByStock } from '../services/stockPolicy';
 import { sanitizeStoredImageUrl } from '../context/appContextHelpers';
 import { useTheme } from '../context/themeContext';
 import { ProductImage } from './ProductImage';
@@ -141,8 +142,8 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
   // فلتر السعر (من/إلى) — مثال: من 0 إلى 100000
   const [minPrice, setMinPrice] = useState<string>('');
   const [maxPrice, setMaxPrice] = useState<string>('');
-  // إخفاء الأصناف ذات الرصيد الصفري (المخزن الرئيسي ومخزن الفرع = 0) افتراضياً
-  const [onlyInStock, setOnlyInStock] = useState<boolean>(true);
+  // عرض كل الأصناف افتراضياً (عدم إخفاء الأصناف الصفرية لأن تحديث الرصيد اليومي معطل)
+  const [onlyInStock, setOnlyInStock] = useState<boolean>(false);
   // فلتر عرض الأصناف التي عليها عروض خصم خاص فقط
   const [onlyPromos, setOnlyPromos] = useState<boolean>(false);
   // عرض أرصدة كافة المخازن الـ 8 تفصيلياً (7 فروع + مخزن أكتوبر)
@@ -227,8 +228,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
         if (parsed.selectedDept !== undefined) setSelectedDept(parsed.selectedDept);
         if (parsed.selectedBrand !== undefined) setSelectedBrand(parsed.selectedBrand);
         if (parsed.selectedStatus !== undefined) setSelectedStatus(parsed.selectedStatus);
-        // المتوفر فقط هو الافتراضي دايماً (ما نرجّعش 'عرض الكل' من حفظ قديم)
-        if (parsed.onlyInStock === true) setOnlyInStock(true);
+        if (typeof parsed.onlyInStock === 'boolean') setOnlyInStock(parsed.onlyInStock);
         if (parsed.sortBy !== undefined) setSortBy(parsed.sortBy);
         if (parsed.activeSectorFilter !== undefined) {
           // القيمة القديمة 'all' غير مدعومة بعد إزالة خيار "الكل" — تُحوّل للقطاع الافتراضي.
@@ -756,14 +756,16 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     const type = isSingle ? 'piece' : (cardOrderTypes[product.id] || 'carton');
     const qty = cardQuantities[product.id] || 1;
 
-    const branchStock = getProductBranchStock(product);
-    const octoberStock = product.mainWarehouseActual || 0;
-    const totalAvail = branchStock + octoberStock;
+    if (shouldBlockByStock()) {
+      const branchStock = getProductBranchStock(product);
+      const octoberStock = product.mainWarehouseActual || 0;
+      const totalAvail = branchStock + octoberStock;
 
-    if (totalAvail <= 0) {
-      setStockErrorToast(`الصنف (${stripPlaceholderText(product.name)}) غير متوفر حالياً في أي مخزن!`);
-      setTimeout(() => setStockErrorToast(null), 3500);
-      return;
+      if (totalAvail <= 0) {
+        setStockErrorToast(`الصنف (${stripPlaceholderText(product.name)}) غير متوفر حالياً في أي مخزن!`);
+        setTimeout(() => setStockErrorToast(null), 3500);
+        return;
+      }
     }
 
     const res = addToCart(product, type, qty, 0);
@@ -819,14 +821,14 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
 
   // عدد الفلاتر المتقدمة المفعّلة — بيظهر كشعار على زر "المزيد من الفلتر"
   const activeAdvancedCount =
-    (onlyInStock ? 0 : 1) + (onlyPromos ? 1 : 0);
+    (onlyInStock ? 1 : 0) + (onlyPromos ? 1 : 0);
 
   const handleResetFilters = () => {
     setSearchTerm('');
     setSelectedDept('الكل');
     setSelectedBrand('الكل');
     setSelectedStatus('الكل');
-    setOnlyInStock(true);
+    setOnlyInStock(false);
     setOnlyPromos(false);
     setSortBy('default');
     setActiveSectorFilter(defaultSector);
@@ -1737,7 +1739,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                     </button>
                   </td>
                   <td className="p-3 text-center">
-                    {isOutOfStock ? (
+                    {shouldBlockByStock() && isOutOfStock ? (
                       <span className="inline-block py-1 px-2 rounded-xl text-[10px] font-extrabold text-slate-400 bg-slate-100 dark:bg-slate-800 dark:text-slate-500 border border-slate-200 dark:border-slate-700 text-center">
                         نفد الرصيد
                       </span>

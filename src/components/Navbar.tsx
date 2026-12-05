@@ -107,6 +107,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     offlineQueueCount,
     deadLetterCount,
     flushPendingInvoices,
+    flushOfflineQueue,
     selectedBranchFilter,
     setSelectedBranchFilter,
     activeSectorFilter,
@@ -186,8 +187,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     developer: { label: 'المطور (الدعم التقني)', bg: 'bg-[var(--app-accent)] border-[var(--app-accent)]', text: 'text-white' },
     branch_manager: { label: 'مدير الفرع', bg: 'bg-[var(--app-navy)] border-[var(--app-navy)]', text: 'text-[#60a5fa]' },
     supervisor: { label: 'مشرف المناديب', bg: 'bg-[var(--app-navy)] border-[var(--app-navy)]', text: 'text-[#60a5fa]' },
-    sales_rep: { label: 'المندوب', bg: 'bg-[var(--app-ok)] border-[var(--app-ok)]', text: 'text-[#0d9488]' },
-    warehouse_keeper: { label: 'أمين المخزن', bg: 'bg-[var(--app-ok)] border-[var(--app-ok)]', text: 'text-[#0d9488]' },
+    sales_rep: { label: 'المندوب', bg: 'bg-[var(--app-ok-tint)] border-[var(--app-ok-line)]', text: 'text-[var(--app-ok-text)]' },
+    warehouse_keeper: { label: 'أمين المخزن', bg: 'bg-[var(--app-ok-tint)] border-[var(--app-ok-line)]', text: 'text-[var(--app-ok-text)]' },
     legal_advisor: { label: 'الشؤون القانونية', bg: 'bg-[var(--app-navy)] border-[var(--app-navy)]', text: 'text-[#60a5fa]' },
     technical_support: { label: 'الدعم الفني', bg: 'bg-[var(--app-accent)] border-[var(--app-accent)]', text: 'text-white' },
   };
@@ -334,17 +335,20 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className={isOffline ? '' : 'ds-vis-ge-md'}>{isOffline ? 'أوفلاين' : 'متصل'}</span>
             </div>
 
-            {/* مزامنة الفواتير المعلقة (بارز فقط لو فيه معلقات، سطح المكتب 1280px+) */}
-            {pendingInvoicesCount > 0 && (
+            {/* مزامنة العمليات والفواتير المعلقة (بارز فقط لو فيه معلقات، سطح المكتب 1280px+) */}
+            {(pendingInvoicesCount + offlineQueueCount) > 0 && (
               <button
                 type="button"
-                onClick={() => flushPendingInvoices()}
+                onClick={() => {
+                  void flushPendingInvoices();
+                  void flushOfflineQueue();
+                }}
                 className="ds-iconbtn ds-iconbtn--primary ds-vis-ge-xl"
-                title="فواتير مسجلة أوفلاين بانتظار المزامنة"
+                title="عمليات مسجلة أوفلاين بانتظار المزامنة"
               >
                 <RefreshCw aria-hidden="true" />
-                <span className="ds-vis-ge-xl">مزامنة ({pendingInvoicesCount})</span>
-                <span className="ds-count ds-count--float ds-vis-lt-md">{pendingInvoicesCount}</span>
+                <span className="ds-vis-ge-xl">مزامنة ({pendingInvoicesCount + offlineQueueCount})</span>
+                <span className="ds-count ds-count--float ds-vis-lt-md">{pendingInvoicesCount + offlineQueueCount}</span>
               </button>
             )}
 
@@ -356,9 +360,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               title="مركز حالة المزامنة والطابور"
               aria-label="مركز حالة المزامنة"
             >
-              <RefreshCw aria-hidden="true" className={pendingInvoicesCount > 0 ? 'text-amber-600' : ''} />
+              <RefreshCw aria-hidden="true" className={(pendingInvoicesCount + offlineQueueCount) > 0 ? 'text-amber-600' : ''} />
               <span className="ds-vis-ge-xl">المزامنة</span>
-              {pendingInvoicesCount > 0 && <span className="ds-count">{pendingInvoicesCount}</span>}
+              {(pendingInvoicesCount + offlineQueueCount) > 0 && <span className="ds-count">{pendingInvoicesCount + offlineQueueCount}</span>}
             </button>
 
             {/* قاعدة البيانات (سطح المكتب 1280px+) */}
@@ -457,7 +461,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               aria-label="المزيد من الإجراءات"
               aria-expanded={showMoreMenu}
             >
-              <MoreHorizontal size={18} />
+              <MoreHorizontal size={16} />
             </button>
 
             {showMoreMenu && (

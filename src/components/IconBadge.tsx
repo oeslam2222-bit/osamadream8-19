@@ -49,9 +49,9 @@ const VARIANT_BORDER: Record<IconVariant, string> = {
 };
 
 const SIZE: Record<'sm' | 'md' | 'lg', { wrapper: string; icon: string }> = {
-  sm: { wrapper: 'w-8 h-8 rounded-xl', icon: 'w-4 h-4 stroke-[2]' },
-  md: { wrapper: 'w-10 h-10 rounded-2xl', icon: 'w-5 h-5 stroke-[2.2]' },
-  lg: { wrapper: 'w-12 h-12 rounded-2xl', icon: 'w-6 h-6 stroke-[2.2]' },
+  sm: { wrapper: 'w-7 h-7 rounded-lg', icon: 'w-3.5 h-3.5 stroke-[2]' },
+  md: { wrapper: 'w-8 h-8 sm:w-9 sm:h-9 rounded-xl', icon: 'w-4 h-4 stroke-[2]' },
+  lg: { wrapper: 'w-9 h-9 sm:w-10 sm:h-10 rounded-xl', icon: 'w-4 h-4 sm:w-5 sm:h-5 stroke-[2]' },
 };
 
 export function IconBadge({ icon: Icon, variant = 'primary', size = 'md', className, title }: IconBadgeProps) {

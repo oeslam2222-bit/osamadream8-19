@@ -1,9 +1,10 @@
-import { ChevronDown, Download, Package, Search } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import { Download, Package, Search } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
 import { formatCurrency } from '../../services/invoiceService';
 import { MONTH_NAMES_MAP } from '../../services/customerItemSalesService';
 import { looksLikeItemCode, resolveItemGroup } from '../../services/itemSalesAnalytics';
 import type { CustomerItemSaleRecord } from '../../types';
+import { VirtualRangeInfo, VirtualTableBody } from '../ui/VirtualWindow';
 
 type SectorKey = 'home' | 'electrical';
 
@@ -13,8 +14,6 @@ interface ItemSalesRowsTableProps {
   /** أسماء العملاء من قاعدة العملاء (كود → اسم) — عشان مايظهرش الكود مكان الاسم. */
   customerNameByCode?: Map<string, string>;
 }
-
-const PAGE_SIZE = 40;
 
 export interface AggregatedItemSalesRow {
   key: string;
@@ -166,8 +165,9 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
   resolveSector,
   customerNameByCode
 }) => {
-  const [visible, setVisible] = useState(PAGE_SIZE);
   const [query, setQuery] = useState('');
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const [virtualRange, setVirtualRange] = useState<VirtualRangeInfo>({ start: 0, end: 0, total: 0 });
 
   const rows = useMemo(
     () => aggregateItemSalesRows(records, resolveSector, customerNameByCode),
@@ -195,9 +195,6 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
     return { quantity, amount };
   }, [filtered]);
 
-  const shown = filtered.slice(0, visible);
-  const remaining = filtered.length - shown.length;
-
   /** تحميل المجموع فقط — مش الصفوف الخام. */
   const handleDownload = () =>
     downloadItemSalesRowsCsv(
@@ -223,7 +220,7 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
         </div>
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="px-2 py-1 rounded-lg tg-rows-soft tg-rows-muted text-[10px] font-black tabular-nums">
-            {filtered.length.toLocaleString('ar-EG')} صف مجمّع
+            مرئي: {virtualRange.start.toLocaleString('ar-EG')}–{virtualRange.end.toLocaleString('ar-EG')} من {filtered.length.toLocaleString('ar-EG')} صف مجمّع
           </span>
           <button
             type="button"
@@ -243,7 +240,7 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
-              setVisible(PAGE_SIZE);
+              if (tableScrollRef.current) tableScrollRef.current.scrollTop = 0;
             }}
             placeholder="بحث باسم أو كود العميل أو الصنف…"
             aria-label="بحث في صفوف مبيعات الأصناف"
@@ -252,9 +249,9 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
         </div>
       </div>
 
-      <div className="overflow-x-auto">
+      <div ref={tableScrollRef} className="overflow-auto max-h-[540px]">
         <table className="tg-rows-table w-full text-right min-w-[860px]">
-          <thead>
+          <thead className="sticky top-0 z-10">
             <tr className="tg-rows-soft text-[10px] sm:text-[11px] font-black tg-rows-muted">
               <th className="px-3 py-2">كود العميل</th>
               <th className="px-3 py-2">اسم العميل</th>
@@ -268,11 +265,19 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
               <th className="px-3 py-2">المبلغ</th>
             </tr>
           </thead>
-          <tbody className="divide-y tg-rows-divide">
-            {shown.map((row) => {
+          <VirtualTableBody
+            items={filtered}
+            scrollContainerRef={tableScrollRef}
+            colSpan={10}
+            estimateRowHeight={56}
+            overscan={10}
+            className="divide-y tg-rows-divide"
+            getRowKey={(row) => row.key}
+            onRangeChange={setVirtualRange}
+            renderRow={(row) => {
               const badge = SECTOR_BADGE[row.sector];
               return (
-                <tr key={row.key} className="text-[11px] sm:text-xs">
+                <tr className="text-[11px] sm:text-xs">
                   <td className="px-3 py-2 font-mono font-bold tg-rows-muted">
                     {row.customerCode}
                   </td>
@@ -321,9 +326,9 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
                   </td>
                 </tr>
               );
-            })}
-          </tbody>
-          <tfoot>
+            }}
+          />
+          <tfoot className="sticky bottom-0 z-10">
             <tr className="tg-rows-soft text-[11px] font-black tg-rows-ink">
               <td className="px-3 py-2" colSpan={8}>
                 الإجمالي (كل الصفوف المطابقة للفلاتر والبحث)
@@ -336,19 +341,6 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
           </tfoot>
         </table>
       </div>
-
-      {remaining > 0 && (
-        <div className="px-4 py-3 border-t tg-rows-line text-center">
-          <button
-            type="button"
-            onClick={() => setVisible((value) => value + PAGE_SIZE)}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border tg-rows-line tg-rows-soft hover:tg-rows-soft text-[11px] font-black tg-rows-ink transition cursor-pointer"
-          >
-            <ChevronDown className="w-3.5 h-3.5" />
-            عرض المزيد ({remaining.toLocaleString('ar-EG')} صف متبقي)
-          </button>
-        </div>
-      )}
     </section>
   );
 };

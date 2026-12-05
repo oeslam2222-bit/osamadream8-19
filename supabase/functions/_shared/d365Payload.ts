@@ -189,50 +189,148 @@ function toNumber(value: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+function extractFlowErrors(root: any): string[] {
+  const errObj = root?.error;
+  const rawErrors = pick(root, ['errors', 'messages']);
+  const out: string[] = [];
+
+  if (Array.isArray(rawErrors)) {
+    for (const err of rawErrors) {
+      const msg =
+        typeof err === 'string'
+          ? err
+          : String(err?.message ?? err?.error?.message ?? err?.error ?? JSON.stringify(err));
+      if (msg && msg !== '{}') out.push(msg.trim());
+    }
+  } else if (typeof rawErrors === 'string' && rawErrors.trim()) {
+    out.push(rawErrors.trim());
+  }
+
+  if (errObj !== undefined && errObj !== null) {
+    if (typeof errObj === 'string' && errObj.trim()) {
+      out.push(errObj.trim());
+    } else if (typeof errObj === 'object') {
+      const nested =
+        errObj?.innererror?.message ?? errObj?.message ?? errObj?.detail ?? errObj?.code;
+      if (nested && String(nested).trim()) {
+        out.push(String(nested).trim());
+      } else {
+        const serialized = JSON.stringify(errObj);
+        if (serialized && serialized !== '{}') out.push(serialized);
+      }
+    }
+  }
+
+  const singleMessage = pick(root, ['message', 'error_description', 'errorMessage']);
+  if (out.length === 0 && typeof singleMessage === 'string' && singleMessage.trim()) {
+    const statusRaw = String(pick(root, ['status', 'result', 'outcome']) ?? '').trim().toLowerCase();
+    if (['failed', 'failure', 'error', 'rejected', 'false'].includes(statusRaw)) {
+      out.push(singleMessage.trim());
+    }
+  }
+
+  return Array.from(new Set(out.filter(Boolean)));
+}
+
+function unwrapFlowRoot(body: unknown): any {
+  let cur: any = body;
+  for (let i = 0; i < 3; i += 1) {
+    if (!cur || typeof cur !== 'object' || Array.isArray(cur)) break;
+    const next =
+      (cur.outputs && typeof cur.outputs === 'object' ? cur.outputs : null) ??
+      (cur.receipt && typeof cur.receipt === 'object' ? cur.receipt : null) ??
+      (cur.result && typeof cur.result === 'object' ? cur.result : null) ??
+      (cur.data && typeof cur.data === 'object' ? cur.data : null) ??
+      (cur.body && typeof cur.body === 'object' ? cur.body : null) ??
+      (cur.d && typeof cur.d === 'object' ? cur.d : null);
+    if (!next || next === cur) break;
+    cur = next;
+  }
+  return cur && typeof cur === 'object' ? cur : {};
+}
+
 /** رد الـflow: { status, sales_order, lines[], order_total, errors[] }. */
 export function parseD365FlowResponse(body: unknown): D365FlowResponse {
-  const root: any =
-    (body as any)?.receipt ?? (body as any)?.result ?? (body as any)?.data ?? body ?? {};
+  const root: any = unwrapFlowRoot(body);
 
-  const rawStatus = String(pick(root, ['status', 'result', 'outcome']) ?? '').trim().toLowerCase();
-  const status: D365FlowStatus =
-    ['success', 'succeeded', 'ok', 'created', 'completed', 'done'].includes(rawStatus)
-      ? 'success'
-      : ['failed', 'failure', 'error', 'rejected', 'partial', 'partially_succeeded'].includes(rawStatus)
-        ? rawStatus === 'partial' || rawStatus === 'partially_succeeded'
-          ? 'partial'
-          : 'failed'
-        : 'unknown';
-
-  const rawLines = pick(root, ['lines', 'sales_order_lines', 'salesOrderLines', 'items']);
-  const lines: D365FlowLine[] = Array.isArray(rawLines)
-    ? rawLines.map((line: any) => ({
-        itemNumber: String(pick(line, ['item_number', 'itemNumber', 'ItemNumber']) ?? '').trim(),
-        quantity: toNumber(pick(line, ['ordered_sales_quantity', 'orderedSalesQuantity', 'quantity'])),
-        unit: String(pick(line, ['unit', 'sales_unit', 'salesUnit', 'unit_symbol']) ?? '').trim(),
-        unitPrice: toNumber(pick(line, ['unit_price', 'unitPrice', 'sales_price', 'salesPrice'])),
-        lineAmount: toNumber(pick(line, ['line_amount', 'lineAmount', 'amount', 'line_total'])),
-        description: String(
-          pick(line, ['description', 'line_description', 'lineDescription', 'product_name', 'name']) ?? '',
-        ).trim(),
-      }))
-    : [];
-
-  const rawErrors = pick(root, ['errors', 'error', 'messages']);
-  const errors: string[] = Array.isArray(rawErrors)
-    ? rawErrors
-        .map((err: any) =>
-          typeof err === 'string' ? err : String(err?.message ?? err?.error ?? JSON.stringify(err)),
-        )
-        .filter((message: string) => message && message !== '{}')
-    : rawErrors
-      ? [String(rawErrors)]
+  const rawLinesContainer = pick(root, [
+    'lines',
+    'sales_order_lines',
+    'salesOrderLines',
+    'SalesOrderLinesV2',
+    'items',
+  ]);
+  const rawLines = Array.isArray(rawLinesContainer)
+    ? rawLinesContainer
+    : Array.isArray(rawLinesContainer?.value)
+      ? rawLinesContainer.value
       : [];
+
+  const lines: D365FlowLine[] = rawLines.map((line: any) => ({
+    itemNumber: String(pick(line, ['item_number', 'itemNumber', 'ItemNumber']) ?? '').trim(),
+    quantity: toNumber(
+      pick(line, ['ordered_sales_quantity', 'orderedSalesQuantity', 'quantity', 'salesQty', 'qty']),
+    ),
+    unit: String(
+      pick(line, ['unit', 'sales_unit', 'salesUnit', 'salesUnitSymbol', 'unit_symbol']) ?? '',
+    ).trim(),
+    unitPrice: toNumber(pick(line, ['unit_price', 'unitPrice', 'sales_price', 'salesPrice'])),
+    lineAmount: toNumber(
+      pick(line, ['line_amount', 'lineAmount', 'amount', 'line_total', 'lineTotal']),
+    ),
+    description: String(
+      pick(line, [
+        'description',
+        'line_description',
+        'lineDescription',
+        'product_name',
+        'itemName',
+        'name',
+      ]) ?? '',
+    ).trim(),
+  }));
+
+  const salesOrder = String(
+    pick(root, [
+      'sales_order',
+      'salesOrder',
+      'salesOrderNumber',
+      'sales_order_number',
+      'order_number',
+    ]) ?? '',
+  ).trim();
+  const orderTotal = toNumber(
+    pick(root, ['order_total', 'orderTotal', 'total_amount', 'totalAmount', 'grandTotal', 'total']),
+  );
+  const errors = extractFlowErrors(root);
+
+  const rawStatus = String(
+    pick(root, ['status', 'result', 'outcome', 'ok', 'success', 'isSuccess']) ?? '',
+  )
+    .trim()
+    .toLowerCase();
+
+  let status: D365FlowStatus =
+    ['success', 'succeeded', 'ok', 'created', 'completed', 'done', 'true'].includes(rawStatus)
+      ? 'success'
+      : ['partial', 'partially_succeeded'].includes(rawStatus)
+        ? 'partial'
+        : ['failed', 'failure', 'error', 'rejected', 'false'].includes(rawStatus)
+          ? 'failed'
+          : 'unknown';
+
+  if (status === 'unknown') {
+    if ((root?.error || errors.length > 0) && !salesOrder) {
+      status = 'failed';
+    } else if (salesOrder && lines.length > 0 && errors.length === 0) {
+      status = 'success';
+    }
+  }
 
   return {
     status,
-    salesOrder: String(pick(root, ['sales_order', 'salesOrder', 'sales_order_number', 'order_number']) ?? '').trim(),
-    orderTotal: toNumber(pick(root, ['order_total', 'orderTotal', 'total_amount', 'total'])),
+    salesOrder,
+    orderTotal,
     lines,
     errors,
   };

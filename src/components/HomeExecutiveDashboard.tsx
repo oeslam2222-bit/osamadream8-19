@@ -249,8 +249,8 @@ export const HomeExecutiveDashboard: React.FC<HomeExecutiveDashboardProps> = ({
                 <h1 className="text-lg sm:text-2xl font-black text-white">
                   لوحة التحكم التنفيذية والعمليات (Home Dashboard)
                 </h1>
-                <span className="bg-[var(--app-ok)] text-[#0d9488] border border-[var(--app-ok)] text-[11px] font-black px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-[var(--app-ok)]"></span>
+                <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 text-[11px] font-black px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
                   <span>المنظومة البديلة المعتمدة ⚡</span>
                 </span>
               </div>

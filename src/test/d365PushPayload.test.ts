@@ -142,6 +142,54 @@ describe('parseD365FlowResponse', () => {
     const parsed = parseD365FlowResponse({ status: 'partial', sales_order: 'SO1', order_total: 5 });
     expect(parsed.status).toBe('partial');
   });
+
+  it('يقرأ صيغ Dynamics OData وغلاف Power Automate outputs.body', () => {
+    const parsed = parseD365FlowResponse({
+      outputs: {
+        body: {
+          SalesOrderNumber: 'SO-OData-55',
+          TotalAmount: 2600,
+          lines: {
+            value: [
+              {
+                ItemNumber: '1000067',
+                OrderedSalesQuantity: 2,
+                SalesUnitSymbol: 'طقم',
+                SalesPrice: 1300,
+                LineAmount: 2600,
+                LineDescription: 'طقم توزيع استيل',
+              },
+            ],
+          },
+        },
+      },
+    });
+    expect(parsed.status).toBe('success');
+    expect(parsed.salesOrder).toBe('SO-OData-55');
+    expect(parsed.orderTotal).toBe(2600);
+    expect(parsed.lines[0]).toMatchObject({
+      itemNumber: '1000067',
+      quantity: 2,
+      unit: 'طقم',
+      unitPrice: 1300,
+      lineAmount: 2600,
+      description: 'طقم توزيع استيل',
+    });
+  });
+
+  it('يستخرج أخطاء Power Automate / Logic Apps ويرجّع status=failed بدلاً من unknown', () => {
+    const parsed = parseD365FlowResponse({
+      error: {
+        code: 'BadRequest',
+        message: 'Customer CUST-999 not found in legal entity',
+      },
+    });
+    expect(parsed.status).toBe('failed');
+    expect(parsed.errors).toEqual(['Customer CUST-999 not found in legal entity']);
+
+    // جسم فارغ (مثل HTTP 202 بلا رد) يفضل unknown ليُحوَّل إلى needs_review
+    expect(parseD365FlowResponse({}).status).toBe('unknown');
+  });
 });
 
 describe('verifyD365FlowResponse', () => {

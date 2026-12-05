@@ -470,7 +470,10 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
     try {
       const res = updateOrderStatus(returnModalInvoice.id, 'مرتجع', returnReason);
       if (res.success) {
-        setSuccessToast(`تم تسجيل الفاتورة #${returnModalInvoice.invoiceNumber} كمرتجع بنجاح! تمت إعادة ${returnModalInvoice.totalCartons} كرتونة إلى رصيد المخزن، وخصم ${formatCurrency(returnModalInvoice.estimatedGrandTotal)} من حساب ومديونية العميل.`);
+        setSuccessToast(
+          `تم تسجيل الفاتورة #${returnModalInvoice.invoiceNumber} كمرتجع بنجاح! ` +
+          `تم خصم ${formatCurrency(returnModalInvoice.estimatedGrandTotal)} من حساب ومديونية العميل.`
+        );
         setReturnModalInvoice(null);
         setTimeout(() => setSuccessToast(null), 5000);
       } else {

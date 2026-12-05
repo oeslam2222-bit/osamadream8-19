@@ -242,7 +242,7 @@ export const SystemWorkflowGuide: React.FC<SystemWorkflowGuideProps> = ({ onNavi
                 <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
                   دليل دورة العمل وتشغيل منظومة دريم طنطاوي
                 </h1>
-                <span className="hidden sm:inline-block text-[11px] px-2.5 py-0.5 rounded-full bg-[var(--app-warn)] text-[#d97706] border border-[var(--app-warn)] font-bold">
+                <span className="hidden sm:inline-block text-[11px] px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40 font-bold">
                   Workflow Guide
                 </span>
               </div>

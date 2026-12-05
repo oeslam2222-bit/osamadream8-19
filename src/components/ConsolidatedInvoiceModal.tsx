@@ -404,24 +404,24 @@ export const ConsolidatedInvoiceModal: React.FC<ConsolidatedInvoiceModalProps> =
                             </td>
 
                             {/* Required from October */}
-                            <td className="py-2.5 px-2 text-center font-mono font-black bg-[var(--app-warn)]">
+                            <td className="py-2.5 px-2 text-center font-mono font-black bg-amber-500/10">
                               {line.requiredFromOctober > 0 ? (
-                                <span className="text-[#d97706] bg-[var(--app-warn)] px-2 py-0.5 rounded-full border border-[var(--app-warn)]">
+                                <span className="text-amber-300 bg-amber-500/20 px-2 py-0.5 rounded-full border border-amber-400/40">
                                   {line.requiredFromOctober} ك
                                 </span>
                               ) : (
-                                <span className="text-[#0d9488] text-[10px]">مغطى بالفرع</span>
+                                <span className="text-emerald-300 text-[10px]">مغطى بالفرع</span>
                               )}
                             </td>
 
                             {/* Supply Status */}
                             <td className="py-2.5 px-2 text-center text-[10.5px]">
                               {line.supplyStatus === 'متوفر بالفرع بالكامل' ? (
-                                <span className="text-[#0d9488] font-bold">متوفر بالفرع 🟢</span>
+                                <span className="text-emerald-300 font-bold">متوفر بالفرع 🟢</span>
                               ) : line.supplyStatus === 'عجز جزئي - توريد من أكتوبر' ? (
-                                <span className="text-[#d97706] font-bold">عجز جزئي (أكتوبر) 🟡</span>
+                                <span className="text-amber-300 font-bold">عجز جزئي (أكتوبر) 🟡</span>
                               ) : (
-                                <span className="text-[#ef4444] font-bold">نواقص بالكامل (أكتوبر) 🔴</span>
+                                <span className="text-rose-300 font-bold">نواقص بالكامل (أكتوبر) 🔴</span>
                               )}
                             </td>
 
@@ -430,11 +430,11 @@ export const ConsolidatedInvoiceModal: React.FC<ConsolidatedInvoiceModalProps> =
                               {line.requiredFromOctober === 0 ? (
                                 <span className="text-slate-400">---</span>
                               ) : line.octoberCoverageStatus.includes('عجز') ? (
-                                <span className="text-[#ef4444] bg-[var(--app-risk)] px-1.5 py-0.5 rounded border border-[var(--app-risk)]">
+                                <span className="text-rose-200 bg-rose-500/20 px-1.5 py-0.5 rounded border border-rose-400/40">
                                   عجز بأكتوبر 🔴
                                 </span>
                               ) : (
-                                <span className="text-[#0d9488] bg-[var(--app-ok)] px-1.5 py-0.5 rounded border border-[var(--app-ok)]">
+                                <span className="text-emerald-200 bg-emerald-500/20 px-1.5 py-0.5 rounded border border-emerald-400/40">
                                   جاهز للصرف 🟢
                                 </span>
                               )}
@@ -513,7 +513,7 @@ export const ConsolidatedInvoiceModal: React.FC<ConsolidatedInvoiceModalProps> =
                       {summary.totalBranchAvailableCartons} ك
                     </td>
                     <td className="py-3 px-2 text-center text-slate-400">---</td>
-                    <td className="py-3 px-2 text-center font-mono text-[#d97706] text-sm bg-[var(--app-warn)]">
+                    <td className="py-3 px-2 text-center font-mono text-amber-300 text-sm bg-amber-500/15">
                       {summary.totalRequiredFromOctober} ك
                     </td>
                     <td colSpan={2} className="py-3 px-2 text-center text-[11px] text-[#d97706]">

@@ -113,7 +113,37 @@ ALTER TABLE public.products
 COMMENT ON COLUMN public.products.has_barcode IS
   'true لو للصنف باركود مسجّل (بما فيه "0" الحقيقي) — للعرض فقط. الباركود نفسه لا يُرسل للمتصفح، وقبول "0" أو رفضه يحسمه allow_zero_barcode في product_barcodes على السيرفر.';
 
--- 6) تحقق بعد التشغيل (اختياري — اقرأ النتيجة فقط) ---------------------------
+-- 6) دالة آمنة للمتصفح: ترجع وحدات البيع المسجّلة لكل كود صنف فقط — بدون أي باركود
+CREATE OR REPLACE FUNCTION public.get_active_barcode_units()
+RETURNS TABLE (
+  product_code text,
+  units text[]
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT
+    btrim(pb.product_code) AS product_code,
+    ARRAY(
+      SELECT DISTINCT u.unit
+      FROM public.product_barcodes u
+      WHERE btrim(u.product_code) = btrim(pb.product_code)
+        AND u.is_active = true
+      ORDER BY
+        CASE u.unit WHEN 'طقم' THEN 1 WHEN 'كرتونة' THEN 2 WHEN 'قطعة' THEN 3 ELSE 4 END
+    ) AS units
+  FROM public.product_barcodes pb
+  WHERE pb.is_active = true
+    AND btrim(coalesce(pb.product_code, '')) <> ''
+  GROUP BY btrim(pb.product_code);
+$$;
+
+REVOKE ALL ON FUNCTION public.get_active_barcode_units() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_active_barcode_units() TO authenticated;
+
+-- 7) تحقق بعد التشغيل (اختياري — اقرأ النتيجة فقط) ---------------------------
 -- select count(*) as barcode_rows, count(distinct product_code) as products from public.product_barcodes;
 -- select product_code, unit, count(*) from public.product_barcodes
 --   group by 1, 2 having count(*) > 1;

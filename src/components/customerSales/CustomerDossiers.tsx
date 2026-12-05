@@ -9,21 +9,22 @@ import {
   UserRound,
   Users
 } from 'lucide-react';
-import React from 'react';
+import React, { useState } from 'react';
 import { MONTH_NAMES_MAP } from '../../services/customerItemSalesService';
 import { formatCurrency } from '../../services/invoiceService';
 import { CustomerItemSalesSummary } from '../../types';
+import { VirtualList, VirtualRangeInfo } from '../ui/VirtualWindow';
 
 interface CustomerDossiersProps {
   summaries: CustomerItemSalesSummary[];
   yearlySummaries: Map<string, CustomerItemSalesSummary>;
-  displayLimit: number;
+  displayLimit?: number;
   expandedAccounts: Set<string>;
   selectedMonth: number | 'all';
   onToggle: (account: string) => void;
   onExpandAll: () => void;
   onCollapseAll: () => void;
-  onChangeLimit: (limit: number) => void;
+  onChangeLimit?: (limit: number) => void;
   onSelectMonth: (month: number | 'all') => void;
   onStartOrder?: (account: string, itemCode?: string) => void;
 }
@@ -31,16 +32,16 @@ interface CustomerDossiersProps {
 export const CustomerDossiers: React.FC<CustomerDossiersProps> = ({
   summaries,
   yearlySummaries,
-  displayLimit,
   expandedAccounts,
   selectedMonth,
   onToggle,
   onExpandAll,
   onCollapseAll,
-  onChangeLimit,
   onSelectMonth,
   onStartOrder
 }) => {
+  const [virtualRange, setVirtualRange] = useState<VirtualRangeInfo>({ start: 0, end: 0, total: 0 });
+
   if (summaries.length === 0) {
     return (
       <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-300 space-y-3">
@@ -55,32 +56,18 @@ export const CustomerDossiers: React.FC<CustomerDossiersProps> = ({
     );
   }
 
-  const visible = summaries.slice(0, displayLimit);
-
   return (
     <div className="space-y-4">
       <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="text-xs text-slate-600 font-bold">
           إجمالي <strong className="text-slate-900">{summaries.length}</strong> عميل مطابق
-          {displayLimit < summaries.length && (
-            <span className="text-[var(--app-warn-text)]"> • يتم عرض أول {displayLimit} عميل لسرعة التصفح</span>
-          )}
+          <span className="text-[var(--app-warn-text)]">
+            {' '}
+            • مرئي: {virtualRange.start.toLocaleString('ar-EG')}–{virtualRange.end.toLocaleString('ar-EG')} (تمرير فوري Windowing)
+          </span>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <select
-            value={displayLimit}
-            onChange={(event) => onChangeLimit(Number(event.target.value))}
-            aria-label="عدد بطاقات العملاء المعروضة"
-            className="h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[11px] font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[var(--app-warn)]"
-          >
-            <option value={2}>عرض أول عميلين</option>
-            <option value={5}>عرض أول 5 عملاء</option>
-            <option value={10}>عرض أول 10 عملاء</option>
-            <option value={25}>عرض أول 25 عميل</option>
-            <option value={1000}>عرض الكل ({summaries.length})</option>
-          </select>
-
           <button
             type="button"
             onClick={onExpandAll}
@@ -98,17 +85,24 @@ export const CustomerDossiers: React.FC<CustomerDossiersProps> = ({
         </div>
       </div>
 
-      {visible.map((summary, index) => {
-        const isExpanded = expandedAccounts.has(summary.customerAccount);
-        const yearly =
-          yearlySummaries.get(summary.customerAccount) ||
-          yearlySummaries.get(summary.customerName) ||
-          summary;
-        return (
-          <div
-            key={summary.customerAccount || index}
-            className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden hover:border-slate-300 transition"
-          >
+      <VirtualList
+        items={summaries}
+        estimateItemHeight={270}
+        overscan={3}
+        gap={16}
+        useWindowScroll
+        getItemKey={(summary, index) => summary.customerAccount || index}
+        onRangeChange={setVirtualRange}
+        renderItem={(summary, index) => {
+          const isExpanded = expandedAccounts.has(summary.customerAccount);
+          const yearly =
+            yearlySummaries.get(summary.customerAccount) ||
+            yearlySummaries.get(summary.customerName) ||
+            summary;
+          return (
+            <div
+              className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden hover:border-slate-300 transition"
+            >
             <div className="p-4 sm:p-5 bg-slate-50/70 border-b border-slate-200">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="flex items-start sm:items-center gap-3">
@@ -346,8 +340,9 @@ export const CustomerDossiers: React.FC<CustomerDossiersProps> = ({
               </div>
             )}
           </div>
-        );
-      })}
+          );
+        }}
+      />
     </div>
   );
 };

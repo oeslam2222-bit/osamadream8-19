@@ -1852,6 +1852,9 @@ export const VisitsDashboard: React.FC = () => {
           }}
         >
           <form
+            role="dialog"
+            aria-modal="true"
+            aria-label="تسجيل زيارة جديدة"
             onSubmit={submit}
             className="vp-modal relative z-[60] rounded-3xl p-5 sm:p-7 w-full max-w-full sm:max-w-lg max-h-[92vh] overflow-y-auto"
             dir="rtl"
@@ -1959,7 +1962,7 @@ export const VisitsDashboard: React.FC = () => {
                       <div className="w-7 h-7 rounded-lg bg-[#2563eb] text-white flex items-center justify-center shadow-xs">
                         <MapPin className="w-4 h-4" />
                       </div>
-                      <span className="text-xs font-black text-slate-900">
+                      <span className="text-xs font-black text-[var(--app-text)]">
                         تحديد وتوثيق موقع الزيارة (GPS)
                       </span>
                     </div>
@@ -2000,7 +2003,7 @@ export const VisitsDashboard: React.FC = () => {
                           <span>{liveGeoCheck.label}</span>
                         </div>
                         {repGps.accuracy !== undefined && (
-                          <span className="text-[11px] font-mono bg-white/80 px-2 py-0.5 rounded-md border border-slate-200">
+                          <span className="text-[11px] font-mono bg-white/90 dark:bg-slate-800/90 text-[var(--app-text)] px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
                             دقة ±{repGps.accuracy}م
                           </span>
                         )}
@@ -2165,7 +2168,7 @@ export const VisitsDashboard: React.FC = () => {
                   <select
                     value={form.type}
                     onChange={(e) => setForm({ ...form, type: e.target.value })}
-                    className="w-full rounded-2xl border border-slate-300 px-3 py-3 text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2563eb]"
+                    className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 px-3 py-3 text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563eb]"
                   >
                     {SIMPLE_VISIT_TYPES.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -2183,7 +2186,7 @@ export const VisitsDashboard: React.FC = () => {
                     type="date"
                     value={form.date}
                     onChange={(e) => setForm({ ...form, date: e.target.value })}
-                    className="w-full rounded-2xl border border-slate-300 px-3 py-2.5 text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2563eb]"
+                    className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 px-3 py-2.5 text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563eb]"
                   />
                 </label>
               </div>
@@ -2192,7 +2195,7 @@ export const VisitsDashboard: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block sm:col-span-2">
                   <span className="text-xs font-bold text-[var(--app-text)] block mb-1">حالة إتمام الزيارة</span>
-                  <select value={form.completionStatus} onChange={(e) => setForm({ ...form, completionStatus: e.target.value as any, postponementReason: '', failureReason: '' })} className="w-full rounded-2xl border border-slate-300 px-3 py-3 text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2563eb]">
+                  <select value={form.completionStatus} onChange={(e) => setForm({ ...form, completionStatus: e.target.value as any, postponementReason: '', failureReason: '' })} className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 px-3 py-3 text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563eb]">
                     <option value="completed">منفذة/مكتملة</option>
                     <option value="partial">منفذة جزئيًا</option>
                     <option value="postponed">مؤجلة</option>
@@ -2202,13 +2205,13 @@ export const VisitsDashboard: React.FC = () => {
               </div>
 
               {getVisitTypeHint(form.type) && (
-                <div className="text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-100 rounded-xl px-3 py-2">إرشاد بسيط لنوع الزيارة: {getVisitTypeHint(form.type)}</div>
+                <div className="text-[11px] font-bold text-blue-700 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-800/60 rounded-xl px-3 py-2">إرشاد بسيط لنوع الزيارة: {getVisitTypeHint(form.type)}</div>
               )}
 
               {form.completionStatus === 'postponed' && (
                 <label className="block">
-                  <span className="text-xs font-bold text-amber-700 block mb-1">سبب التأجيل (موحّد) *</span>
-                  <select value={form.postponementReason} onChange={(e)=>setForm({...form, postponementReason:e.target.value})} className="w-full rounded-2xl border border-amber-300 px-3 py-2.5 text-xs sm:text-sm font-bold bg-amber-50/40">
+                  <span className="text-xs font-bold text-amber-700 dark:text-amber-300 block mb-1">سبب التأجيل (موحّد) *</span>
+                  <select value={form.postponementReason} onChange={(e)=>setForm({...form, postponementReason:e.target.value})} className="w-full rounded-2xl border border-amber-300 dark:border-amber-700 px-3 py-2.5 text-xs sm:text-sm font-bold bg-amber-50/40 dark:bg-amber-950/30 text-slate-900 dark:text-amber-100">
                     <option value="">اختر السبب...</option>
                     {POSTPONEMENT_REASONS.map(r => <option key={r} value={r}>{r}</option>)}
                   </select>
@@ -2216,8 +2219,8 @@ export const VisitsDashboard: React.FC = () => {
               )}
               {form.completionStatus === 'failed' && (
                 <label className="block">
-                  <span className="text-xs font-bold text-rose-700 block mb-1">سبب عدم الإتمام (موحّد) *</span>
-                  <select value={form.failureReason} onChange={(e)=>setForm({...form, failureReason:e.target.value})} className="w-full rounded-2xl border border-rose-300 px-3 py-2.5 text-xs sm:text-sm font-bold bg-rose-50/40">
+                  <span className="text-xs font-bold text-rose-700 dark:text-rose-300 block mb-1">سبب عدم الإتمام (موحّد) *</span>
+                  <select value={form.failureReason} onChange={(e)=>setForm({...form, failureReason:e.target.value})} className="w-full rounded-2xl border border-rose-300 dark:border-rose-700 px-3 py-2.5 text-xs sm:text-sm font-bold bg-rose-50/40 dark:bg-rose-950/30 text-slate-900 dark:text-rose-100">
                     <option value="">اختر السبب...</option>
                     {FAILURE_REASONS.map(r => <option key={r} value={r}>{r}</option>)}
                   </select>
@@ -2269,7 +2272,7 @@ export const VisitsDashboard: React.FC = () => {
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
                   rows={2}
-                  className="w-full rounded-2xl border border-slate-300 px-3 py-2.5 text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2563eb]"
+                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 px-3 py-2.5 text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563eb]"
                   placeholder="سجل تفاصيل المقابلة، البضاعة المطلوبة، أو سبب التأجيل..."
                 />
               </label>
@@ -2307,6 +2310,9 @@ export const VisitsDashboard: React.FC = () => {
           }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="تفاصيل الزيارة الميدانية"
             className="vp-modal relative z-[60] rounded-3xl p-5 sm:p-7 w-full max-w-full sm:max-w-lg max-h-[92vh] overflow-y-auto"
             dir="rtl"
           >

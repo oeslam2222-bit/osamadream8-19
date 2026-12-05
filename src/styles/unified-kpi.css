@@ -7,15 +7,61 @@
 /* موبايل (أقل من 768px) */
 @media (max-width: 767px) {
   .tg-kpi:not(#_), .tg-kpi-big:not(#_):not(#__) {
-    min-height: 62px !important;
-    padding: 10px 12px !important;
-    border-radius: 14px !important;
-    gap: 8px !important;
+    min-height: 56px !important;
+    padding: 8px 10px !important;
+    border-radius: 12px !important;
+    gap: 6px !important;
   }
   .tg-kpi:not(#_) .tg-kpi__value,
   .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__value {
-    font-size: 16px !important;
-    line-height: 1.25 !important;
+    font-size: 15px !important;
+    line-height: 1.2 !important;
+    font-weight: 900 !important;
+  }
+  .tg-kpi:not(#_) .tg-kpi__label,
+  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__label {
+    font-size: 11.5px !important;
+    font-weight: 800 !important;
+  }
+  .tg-kpi:not(#_) .tg-kpi__icon,
+  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__icon {
+    width: 24px !important;
+    height: 24px !important;
+    border-radius: 7px !important;
+  }
+  .tg-kpi:not(#_) .tg-kpi__icon svg,
+  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__icon svg {
+    width: 13px !important;
+    height: 13px !important;
+  }
+  .kpi-card:not(#_) {
+    min-height: 56px !important;
+    padding: 8px 10px !important;
+    border-radius: 12px !important;
+    gap: 6px !important;
+  }
+  .kpi-card:not(#_) .kpi-card__icon {
+    width: 22px !important;
+    height: 22px !important;
+    border-radius: 7px !important;
+  }
+  .kpi-card:not(#_) .kpi-card__icon svg {
+    width: 12px !important;
+    height: 12px !important;
+  }
+}
+
+/* تاب وكمبيوتر (768px وأكتر) */
+@media (min-width: 768px) {
+  .tg-kpi:not(#_), .tg-kpi-big:not(#_):not(#__) {
+    min-height: 70px !important;
+    padding: 12px 14px !important;
+    border-radius: 14px !important;
+  }
+  .tg-kpi:not(#_) .tg-kpi__value,
+  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__value {
+    font-size: 19px !important;
+    line-height: 1.2 !important;
     font-weight: 900 !important;
   }
   .tg-kpi:not(#_) .tg-kpi__label,
@@ -25,35 +71,23 @@
   }
   .tg-kpi:not(#_) .tg-kpi__icon,
   .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__icon {
+    width: 30px !important;
+    height: 30px !important;
+    border-radius: 9px !important;
+  }
+  .tg-kpi:not(#_) .tg-kpi__icon svg,
+  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__icon svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+  .kpi-card:not(#_) .kpi-card__icon {
     width: 26px !important;
     height: 26px !important;
     border-radius: 8px !important;
   }
-}
-
-/* تاب وكمبيوتر (768px وأكتر) */
-@media (min-width: 768px) {
-  .tg-kpi:not(#_), .tg-kpi-big:not(#_):not(#__) {
-    min-height: 80px !important;
-    padding: 14px 16px !important;
-    border-radius: 16px !important;
-  }
-  .tg-kpi:not(#_) .tg-kpi__value,
-  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__value {
-    font-size: 22px !important;
-    line-height: 1.2 !important;
-    font-weight: 900 !important;
-  }
-  .tg-kpi:not(#_) .tg-kpi__label,
-  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__label {
-    font-size: 12.5px !important;
-    font-weight: 800 !important;
-  }
-  .tg-kpi:not(#_) .tg-kpi__icon,
-  .tg-kpi-big:not(#_):not(#__) .tg-kpi-big__icon {
-    width: 38px !important;
-    height: 38px !important;
-    border-radius: 12px !important;
+  .kpi-card:not(#_) .kpi-card__icon svg {
+    width: 14px !important;
+    height: 14px !important;
   }
 }
 

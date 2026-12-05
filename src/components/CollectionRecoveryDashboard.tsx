@@ -1195,7 +1195,7 @@ export const CollectionRecoveryDashboard: React.FC = () => {
       {/* تأكيد التحصيل */}
       {confirmCustomer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onClick={() => setConfirmCustomer(null)}>
-          <div className="w-full max-w-md rounded-[24px] border border-slate-200 bg-white p-5 shadow-2xl space-y-3.5 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-label="تأكيد التحصيل وتوثيق الموقع" className="w-full max-w-md rounded-[24px] border border-slate-200 bg-white p-5 shadow-2xl space-y-3.5 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-lg font-black text-[#0b2337]">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700"><AlertTriangle className="h-5 w-5" /></span>
@@ -1250,7 +1250,7 @@ export const CollectionRecoveryDashboard: React.FC = () => {
                       type="button"
                       onClick={() => void fetchCollectionGps()}
                       disabled={confirmGpsLoading}
-                      className="inline-flex items-center gap-1 rounded-lg border border-current/25 bg-white/80 px-2 py-1 text-[11px] font-black hover:bg-white cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-current/25 bg-white/90 dark:bg-slate-800/90 px-2 py-1 text-[11px] font-black hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
                     >
                       <RefreshCw className={`w-3 h-3 ${confirmGpsLoading ? 'animate-spin' : ''}`} />
                       تحديث GPS

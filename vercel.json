@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/((?!assets/|sw\\.js|workbox-.*|registerSW\\.js|manifest\\.webmanifest|manifest\\.json|favicon\\.png|icon.*|pwa-.*|apple-touch-icon\\.png|tantawy-brand-logo\\.svg).*)",
+      "source": "/((?!api/|assets/|sw\\.js|workbox-.*|registerSW\\.js|manifest\\.webmanifest|manifest\\.json|favicon\\.png|icon.*|pwa-.*|apple-touch-icon\\.png|tantawy-brand-logo\\.svg).*)",
       "destination": "/index.html"
     }
   ],
