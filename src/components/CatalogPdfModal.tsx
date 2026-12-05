@@ -3,6 +3,7 @@ import { FileText, Loader2, X, Share2, Download, Search } from 'lucide-react';
 import type { Product } from '../types';
 import type { CatalogPdfFile, CatalogPdfProgress } from '../services/catalogPdfService';
 import { resolveSellingUnit } from '../services/productPricing';
+import { normalizeArabicText } from '../services/arabicMatchingService';
 import '../styles/catalog-pdf.css';
 
 type Sector = 'home' | 'electrical' | 'all';
@@ -23,6 +24,7 @@ interface CatalogPdfModalProps {
 interface ReadyFile {
   file: CatalogPdfFile;
   blob: Blob;
+  url: string;
 }
 
 const ALL = 'الكل';
@@ -64,12 +66,13 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
   const available = useMemo(() => {
     if (!open) return [] as Product[];
     return products.filter((p) => {
-      if (!p.imageUrl || p.photoStatus === 'rejected') return false;
+      // الصورة ممكن تيجي من mapping/كاش من غير ما تكون في p.imageUrl نفسها
+      if (!(getImageUrl(p) || p.imageUrl) || p.photoStatus === 'rejected') return false;
       const branchStock = getBranchStock(p);
       if (scope === 'branch') return branchStock > 0;
       return branchStock > 0 || (p.mainWarehouseActual || 0) > 0;
     });
-  }, [open, products, scope, getBranchStock]);
+  }, [open, products, scope, getBranchStock, getImageUrl]);
 
   const deptOptions = useMemo(
     () => Array.from(new Set(available.map(deptOf).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ar')),
@@ -91,15 +94,22 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
   const selected = useMemo(() => {
     const collator = new Intl.Collator('ar');
     const q = query.trim().toLowerCase();
+    // البحث لازم يتطابق مع اختلافات العربي: أ/ا، ة/ه، ى/ي، والتشكيل والكسيدة.
+    const qNorm = q ? normalizeArabicText(q) : '';
+    const matchesQuery = (p: Product) => {
+      if (!q) return true;
+      return [p.name, p.code, p.unifiedCode].some((v) => {
+        const raw = String(v || '').toLowerCase();
+        if (!raw) return false;
+        return raw.includes(q) || (qNorm ? normalizeArabicText(raw).includes(qNorm) : false);
+      });
+    };
     return available
       .filter(
         (p) =>
           (dept === ALL || deptOf(p) === dept) &&
           (brand === ALL || brandOf(p) === brand) &&
-          (!q ||
-            [p.name, p.code, p.unifiedCode].some((v) =>
-              String(v || '').toLowerCase().includes(q)
-            ))
+          matchesQuery(p)
       )
       .sort(
         (a, b) =>
@@ -112,8 +122,12 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
   const PREVIEW_LIMIT = 12;
   const previewItems = useMemo(() => selected.slice(0, PREVIEW_LIMIT), [selected]);
 
-  const pages = Math.ceil(selected.length / perPage) + 1;
-  const estMb = Math.max(0.4, pages * 0.4);
+  // الخدمة بتقسّم الملف الكبير لأجزاء (perPage * 40 صنف لكل ملف)، فنحسب
+  // صفحات الجزء الواحد + عدد الملفات عشان الرقم المعروض ما يبقاش أقل من الحقيقة.
+  const PER_FILE = perPage * 40;
+  const fileCount = selected.length ? Math.ceil(selected.length / PER_FILE) : 0;
+  const pages = selected.length ? Math.ceil(Math.min(selected.length, PER_FILE) / perPage) + 1 : 0;
+  const estMb = Math.max(0.4, fileCount * pages * 0.4);
 
   useEffect(() => {
     if (!open) return;
@@ -123,6 +137,13 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, busy, onClose]);
+
+  // تحرير روابط الملفات (ممكن توصل لعشرات الميجا) لما النتيجة تتغيّر أو النافذة تتقفل.
+  useEffect(() => {
+    return () => {
+      if (results) results.forEach((r) => URL.revokeObjectURL(r.url));
+    };
+  }, [results]);
 
   useEffect(() => {
     if (!open) {
@@ -171,7 +192,10 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
         onProgress: setProgress,
         isCancelled: () => cancelRef.current,
       });
-      const ready: ReadyFile[] = res.files.map((f) => ({ file: f, blob: f.pdf.output('blob') as Blob }));
+      const ready: ReadyFile[] = res.files.map((f) => {
+        const blob = f.pdf.output('blob') as Blob;
+        return { file: f, blob, url: URL.createObjectURL(blob) };
+      });
       setResults(ready);
       setSkipped(res.skippedNoImage);
       if (ready.length === 1) triggerDownload(ready[0]);
@@ -191,14 +215,13 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
   };
 
   const triggerDownload = (r: ReadyFile) => {
-    const url = URL.createObjectURL(r.blob);
     const a = document.createElement('a');
-    a.href = url;
+    a.href = r.url;
     a.download = r.file.filename;
+    a.style.display = 'none';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
   };
 
   const canShareFiles = (r: ReadyFile): boolean => {
@@ -403,7 +426,7 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
               <label className="cp-opt">
                 <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} />
                 <div>
-                  <b>إظهار سعر الكرتونة</b>
+                  <b>إظهار سعر الوحدة (طقم / قطعة / كرتونة)</b>
                   <span>مقفول افتراضياً: الكتالوج بيتبعت للعميل من غير أي أسعار أو أرصدة.</span>
                 </div>
               </label>
@@ -415,7 +438,7 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
                 </div>
                 <div className="cp-sum__c cp-sum__c--b">
                   <div className="cp-sum__n">{selected.length ? pages : 0}</div>
-                  <div className="cp-sum__l">صفحة بالغلاف</div>
+                  <div className="cp-sum__l">{fileCount > 1 ? `صفحة × ${fileCount} ملف` : 'صفحة بالغلاف'}</div>
                 </div>
                 <div className="cp-sum__c cp-sum__c--c">
                   <div className="cp-sum__n">~{selected.length ? estMb.toFixed(0) : 0}</div>
@@ -423,9 +446,9 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
                 </div>
               </div>
 
-              {selected.length > perPage * 40 && (
+              {selected.length > PER_FILE && (
                 <div className="cp-note">
-                  العدد كبير: الملف هيتقسّم لأجزاء (كل جزء حوالي {perPage * 40} صنف) عشان يتبعت بسهولة على الواتساب.
+                  العدد كبير: الملف هيتقسّم لأجزاء (كل جزء حوالي {PER_FILE.toLocaleString('en-US')} صنف) عشان يتبعت بسهولة على الواتساب.
                 </div>
               )}
               {selected.length === 0 && (

@@ -25,10 +25,14 @@ export const PAGE_H = 1123;
 // علامات تنصيص مفردة: الـ style attribute بيتحط بين علامات مزدوجة
 const FONT = `Cairo,Tajawal,'Segoe UI',Tahoma,Arial,sans-serif`;
 
-const THEMES: Record<CatalogSector, { main: string; deep: string; tint: string; label: string }> = {
-  home: { main: '#2563eb', deep: '#1d4ed8', tint: '#dbeafe', label: 'القطاع المنزلي' },
-  electrical: { main: '#f59e0b', deep: '#b45309', tint: '#fef3c7', label: 'قطاع الكهرباء' },
-  all: { main: '#14b8a6', deep: '#0f766e', tint: '#ccfbf1', label: 'كل القطاعات' },
+const THEMES: Record<
+  CatalogSector,
+  { main: string; deep: string; tint: string; label: string; onMain: string }
+> = {
+  home: { main: '#2563eb', deep: '#1d4ed8', tint: '#dbeafe', label: 'القطاع المنزلي', onMain: '#ffffff' },
+  // النص الأبيض فوق الذهبي تباينه ضعيف (~2.2:1) — بنستخدم بني غامق بدلًا منه.
+  electrical: { main: '#f59e0b', deep: '#b45309', tint: '#fef3c7', label: 'قطاع الكهرباء', onMain: '#3b2703' },
+  all: { main: '#14b8a6', deep: '#0f766e', tint: '#ccfbf1', label: 'كل القطاعات', onMain: '#ffffff' },
 };
 
 export function sectorLabel(sector: CatalogSector): string {
@@ -70,7 +74,7 @@ export function buildCoverHtml(o: CoverOptions): string {
 
   return `
   <div style="position:relative;width:${PAGE_W}px;height:${PAGE_H}px;overflow:hidden;box-sizing:border-box;direction:rtl;font-family:${FONT};color:#ffffff;background:linear-gradient(165deg,#0a1630 0%,#0f2a55 52%,#0b3b63 100%);">
-    <div style="position:absolute;top:-170px;left:-150px;width:480px;height:480px;border-radius:50%;background:${t.main};opacity:0.20;"></div>
+    <div style="position:absolute;top:-170px;left:-150px;width:480px;height:480px;border-radius:50%;background:#ffffff;opacity:0.07;"></div>
     <div style="position:absolute;bottom:-210px;right:-170px;width:520px;height:520px;border-radius:50%;background:#14b8a6;opacity:0.14;"></div>
     <div style="position:absolute;top:210px;right:-90px;width:200px;height:200px;border-radius:50%;border:2px solid rgba(255,255,255,0.10);"></div>
 
@@ -86,7 +90,7 @@ export function buildCoverHtml(o: CoverOptions): string {
     </div>
 
     <div style="position:absolute;top:238px;right:56px;left:56px;">
-      <div style="display:inline-block;background:${t.main};color:#ffffff;font-size:16px;font-weight:900;padding:8px 22px;border-radius:999px;">${esc(t.label)}</div>
+      <div style="display:inline-block;background:${t.main};color:${t.onMain};font-size:16px;font-weight:900;padding:8px 22px;border-radius:999px;">${esc(t.label)}</div>
       <div style="font-size:58px;font-weight:900;line-height:1.15;margin-top:22px;">كتالوج الأصناف</div>
       <div style="font-size:24px;font-weight:700;color:#e2e8f0;margin-top:10px;">${esc(o.subtitle)}</div>
       <div style="display:flex;gap:12px;margin-top:30px;">
@@ -160,7 +164,7 @@ export function buildGridPageHtml(o: GridPageOptions): string {
 
         <div style="position:relative;margin:8px 8px 0;height:${m.imgH}px;border-radius:14px;background:linear-gradient(180deg,${t.tint} 0%,#ffffff 82%);border:1px solid #eef2f8;display:flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box;padding:10px;">
           <img src="${it.dataUrl}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;display:block;" />
-          <div style="position:absolute;top:7px;left:7px;min-width:26px;height:22px;padding:0 6px;border-radius:8px;background:${t.main};color:#ffffff;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;box-sizing:border-box;letter-spacing:0.5px;">${serial}</div>
+          <div style="position:absolute;top:7px;left:7px;min-width:26px;height:22px;padding:0 6px;border-radius:8px;background:${t.main};color:${t.onMain};font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;box-sizing:border-box;letter-spacing:0.5px;">${serial}</div>
           ${
             it.brand
               ? `<div style="position:absolute;top:7px;right:7px;max-width:72%;background:#ffffff;color:${t.deep};font-size:10.5px;font-weight:900;padding:3px 9px;border-radius:999px;border:1px solid ${t.tint};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box;">${esc(it.brand)}</div>`
@@ -169,7 +173,7 @@ export function buildGridPageHtml(o: GridPageOptions): string {
         </div>
 
         <div style="padding:0 10px;margin-top:7px;flex:none;">
-          <div style="height:46px;overflow:hidden;font-size:${cardNameSize}px;font-weight:900;color:#0b1220;text-align:center;line-height:1.4;">${esc(it.name)}</div>
+          <div style="height:46px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:${cardNameSize}px;font-weight:900;color:#0b1220;text-align:center;line-height:1.4;">${esc(it.name)}</div>
           <div style="width:38px;height:3px;border-radius:999px;background:${t.main};opacity:0.85;margin:3px auto 0;"></div>
         </div>
 
@@ -198,7 +202,7 @@ export function buildGridPageHtml(o: GridPageOptions): string {
             ? `<div style="max-width:220px;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);color:#e2e8f0;font-size:12px;font-weight:900;padding:6px 14px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box;">${esc(o.groupLabel)}</div>`
             : ''
         }
-        <div style="background:${t.main};color:#ffffff;font-size:13px;font-weight:900;padding:6px 16px;border-radius:999px;white-space:nowrap;">${esc(t.label)}</div>
+        <div style="background:${t.main};color:${t.onMain};font-size:13px;font-weight:900;padding:6px 16px;border-radius:999px;white-space:nowrap;">${esc(t.label)}</div>
       </div>
     </div>
 

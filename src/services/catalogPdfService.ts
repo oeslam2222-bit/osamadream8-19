@@ -291,7 +291,12 @@ export async function buildCatalogPdf(
   // مرة واحدة قبل أي صفحة: يضمن إن الخط العربي محمّل فعلاً.
   await ensureCatalogFonts();
 
-  const dateLabel = new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+  // أرقام لاتينية في التاريخ (ar-EG-*-latn) عشان يتوافق مع باقي الأرقام في الكتالوج.
+  const dateLabel = new Date().toLocaleDateString('ar-EG-u-nu-latn', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
   const dateStamp = new Date().toISOString().slice(0, 10);
   const sectorName = sectorLabel(options.sector).replace(/\s+/g, '_');
 
