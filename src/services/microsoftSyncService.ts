@@ -777,7 +777,9 @@ export async function sendOrderToMicrosoft365(
           piece_count: Number(item.pieceCount || 0),
           // ⚠️ `carton_quantity` = **شدة الكرتونة (pack size)**، ليس الكمية المطلوبة!
           carton_quantity: packSizeOf(item as any),
-          unit_price: Number(item.appliedPrice || item.pricePerCarton || item.unitPrice || 0),
+          // سعر الوحدة المطابق للكمية المبعتة (`ordered_sales_quantity`):
+          // كرتونة = سعر الكرتونة، طقم/قطعة = سعر الطقم/القطعة. نفس `sales_price`.
+          unit_price: salesPriceForUnit(item as any),
           // العدد الفعلي بالوحدة + السعر لكل وحدة (مرجعي؛ النهائي من Dynamics).
           // `OrderedSalesQuantity` = الكمية كما هي للباركود المحدد، **بدون ضرب في الشدة**.
           ordered_sales_quantity: orderedSalesQuantity(item as any),

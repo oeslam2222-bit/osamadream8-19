@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Loader2, X, Share2, Download } from 'lucide-react';
+import { FileText, Loader2, X, Share2, Download, Search } from 'lucide-react';
 import type { Product } from '../types';
 import type { CatalogPdfFile, CatalogPdfProgress } from '../services/catalogPdfService';
 import { resolveSellingUnit } from '../services/productPricing';
@@ -43,6 +43,7 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
   const [showPrice, setShowPrice] = useState(false);
   const [dept, setDept] = useState(ALL);
   const [brand, setBrand] = useState(ALL);
+  const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<CatalogPdfProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -89,15 +90,27 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
 
   const selected = useMemo(() => {
     const collator = new Intl.Collator('ar');
+    const q = query.trim().toLowerCase();
     return available
-      .filter((p) => (dept === ALL || deptOf(p) === dept) && (brand === ALL || brandOf(p) === brand))
+      .filter(
+        (p) =>
+          (dept === ALL || deptOf(p) === dept) &&
+          (brand === ALL || brandOf(p) === brand) &&
+          (!q ||
+            [p.name, p.code, p.unifiedCode].some((v) =>
+              String(v || '').toLowerCase().includes(q)
+            ))
+      )
       .sort(
         (a, b) =>
           collator.compare(deptOf(a), deptOf(b)) ||
           collator.compare(brandOf(a), brandOf(b)) ||
           collator.compare(a.name || '', b.name || '')
       );
-  }, [available, dept, brand, deptOf, brandOf]);
+  }, [available, dept, brand, query, deptOf, brandOf]);
+
+  const PREVIEW_LIMIT = 12;
+  const previewItems = useMemo(() => selected.slice(0, PREVIEW_LIMIT), [selected]);
 
   const pages = Math.ceil(selected.length / perPage) + 1;
   const estMb = Math.max(0.4, pages * 0.4);
@@ -117,6 +130,7 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
       setError(null);
       setProgress(null);
       setBusy(false);
+      setQuery('');
       cancelRef.current = false;
     }
   }, [open]);
@@ -143,6 +157,7 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
           code: p.code,
           unifiedCode: p.unifiedCode,
           brand: brandOf(p) || undefined,
+          group: deptOf(p) || undefined,
           imageUrl: getImageUrl(p) || p.imageUrl || '',
           price: selling.unitPrice,
           unitLabel: selling.unitLabel,
@@ -306,6 +321,70 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
                       <option key={b} value={b}>{b}</option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              <div>
+                <div className="cp-lbl">بحث بالاسم أو الكود</div>
+                <div className="cp-search">
+                  <Search className="w-4 h-4" aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="اكتب اسم الصنف أو الكود…"
+                    aria-label="بحث في أصناف الكتالوج"
+                  />
+                  {query && (
+                    <button type="button" className="cp-search__x" onClick={() => setQuery('')} aria-label="مسح البحث">
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <div className="cp-lbl">
+                  معاينة الصور بعد الفلترة
+                  <span className="cp-lbl__n">{selected.length.toLocaleString('en-US')} صنف</span>
+                </div>
+                {previewItems.length === 0 ? (
+                  <div className="cp-pv__empty">مفيش أصناف مطابقة للفلتر الحالي.</div>
+                ) : (
+                  <div className="cp-pv">
+                    {previewItems.map((p, idx) => {
+                      const img = getImageUrl(p) || p.imageUrl || '';
+                      const brandName = brandOf(p);
+                      return (
+                        <div className="cp-pv__c" key={p.id}>
+                          <div className="cp-pv__im">
+                            <span className="cp-pv__i">{String(idx + 1).padStart(2, '0')}</span>
+                            {img ? (
+                              <img
+                                src={img}
+                                alt={p.name}
+                                loading="lazy"
+                                onError={(e) => {
+                                  e.currentTarget.style.visibility = 'hidden';
+                                }}
+                              />
+                            ) : null}
+                          </div>
+                          <div className="cp-pv__n" title={p.name}>{p.name}</div>
+                          <div className="cp-pv__m">
+                            {brandName ? <span className="cp-pv__b">{brandName}</span> : null}
+                            {p.code ? <span className="cp-pv__k">{p.code}</span> : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="cp-hint">
+                  دي نفس الصور والأسماء اللي هتطلع في الـ PDF بنفس الترتيب (بالفلترة الحالية).
+                  {selected.length > PREVIEW_LIMIT
+                    ? ` المعاينة بتعرض أول ${PREVIEW_LIMIT} صنف بس من ${selected.length.toLocaleString('en-US')}.`
+                    : ''}
                 </div>
               </div>
 

@@ -118,6 +118,7 @@ import {
   canApprove,
   canRejectOrder,
   canReachManagementApproved,
+  lifecycleForStatus,
   requiredApprovalStage,
   type ApprovalEvent,
 } from '../services/orderLifecycle';
@@ -128,7 +129,7 @@ import {
   shouldFlagZeroStockShortage,
 } from '../services/stockPolicy';
 import { isProductOrderable } from '../services/barcodeGuard';
-import { resolveSellingUnit, sellingFactor } from '../services/productPricing';
+import { packPriceFor, resolveSellingUnit, sellingFactor } from '../services/productPricing';
 import { sendInvoiceToPowerAutomate } from '../services/powerAutomateService';
 import {
   fetchTargetsFromGoogleSheetUrl,
@@ -680,12 +681,15 @@ function mapCommentRows(rows: any[]): CustomerCommentRecord[] {
   }));
 }
 
-const EXECUTED_INVOICE_STATUSES: OrderStatus[] = [
-  'معتمدة',
-  'معتمدة ومصروفة من المخزن',
-  'تم التسليم',
-  'إغلاق الطلبية',
-];
+/**
+ * الحالات اللي بتتحول لأرشيف — **الإغلاق فقط**.
+ *
+ * قبل كده كانت الأرشفة بتحصل عند اعتماد الإدارة ('معتمدة')، والنتيجة إن
+ * الطلبية كانت تختفي من «أوامر البيع» و«الفواتير» ولوحات المشرف بمجرد
+ * الاعتماد — فأزرار تجهيز/توصيل/تم التسليم/إغلاق كانت تختفي معاها، والسلسلة
+ * كانت بتقف عند الاعتماد. الأرشفة دلوقتي بعد ما العميل يستلم والأمر يتقفل.
+ */
+const EXECUTED_INVOICE_STATUSES: OrderStatus[] = ['إغلاق الطلبية'];
 
 export const AppContext = createContext<AppContextType | undefined>(undefined);
 
@@ -6571,7 +6575,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     // سعر الوحدة اللي بتتباع: طقم/قطعة = سعر الوحدة، كرتونة = الشدة × سعر القطعة/الطقم.
     const calculatedCartonPrice =
       selling.unitPrice > 0
-        ? selling.unitPrice
+        ? packPriceFor(selling)
         : effectivePiecePrice > 0
           ? Math.round(effectivePiecePrice * salesFactor * 100) / 100
           : Number(latestProd.cartonPrice || 0);
@@ -6692,7 +6696,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         const appliedCartonPrice =
           promoInfo.hasPromo && promoInfo.promoCartonPrice > 0
             ? promoInfo.promoCartonPrice
-            : selling.unitPrice;
+            : packPriceFor(selling);
         const piecePrice =
           promoInfo.hasPromo && promoInfo.promoPiecePrice > 0
             ? promoInfo.promoPiecePrice
@@ -7168,7 +7172,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           cartonPrice: currentProd.cartonPrice,
           factor: cartonQty,
         });
-        const appliedCartonPrice = currentProd.promoPrice && currentProd.promoPrice > 0 ? currentProd.promoPrice : selling.unitPrice;
+        const appliedCartonPrice = currentProd.promoPrice && currentProd.promoPrice > 0 ? currentProd.promoPrice : packPriceFor(selling);
         const piecePrice = currentProd.piecePrice && currentProd.piecePrice > 0 ? currentProd.piecePrice : (selling.quantityFactor > 0 ? Math.round((appliedCartonPrice / selling.quantityFactor) * 100) / 100 : appliedCartonPrice);
         
         const cCount = item.cartonCount || 0;
@@ -7753,9 +7757,11 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         requestId: inv.requestId || buildRequestId(invoiceId),
         stockCheckStatus: 'ok',
         stockCheckAt: nowIso,
-        isArchived: true,
-        archivedAt: new Date().toISOString(),
-        archivedBy: currentUser?.name || 'الإدارة',
+        // مفيش أرشفة هنا: الطلبية لسه في السكة (تجهيز ← توصيل ← تسليم ← إغلاق).
+        // الأرشفة عند «إغلاق الطلبية» فقط — راجع EXECUTED_INVOICE_STATUSES.
+        isArchived: false,
+        archivedAt: undefined,
+        archivedBy: undefined,
         notes: notes ? `${inv.notes ? inv.notes + ' | ' : ''}ملاحظة الاعتماد النهائي من الإدارة: ${notes}` : inv.notes,
       };
 
@@ -7764,6 +7770,25 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       );
 
       saveInvoiceWithQueue(updatedInv).catch((e) => console.warn('Supabase invoice update failed:', e));
+
+      // إشعار التجهيز: أمين المخزن مسؤول تنفيذ الطلبية بعد الاعتماد النهائي.
+      // النوع 'inventory' لأنه النوع اللي أمين المخزن بيستقبله (فلترة الدور في smartNotificationService).
+      addSmartNotification({
+        type: 'inventory',
+        title: '📦 طلبية جديدة للتجهيز',
+        message: `الطلبية #${inv.invoiceNumber} للعميل ${inv.customerName} اتعتمدت نهائياً وجاهزة للتجهيز (${inv.totalCartons} كرتونة) — ${inv.branchName}.`,
+        priority: 'high',
+        scope: { branch: inv.branchName, sector: inv.sector },
+        metadata: {
+          kind: 'prep_ready',
+          invoiceId: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          branch: inv.branchName,
+          sector: inv.sector,
+        },
+        actionUrl: '/invoices',
+        actionLabel: 'فتح الفواتير',
+      });
 
       recordAuditLog({
         userId: currentUser?.id || 'admin',
@@ -8302,6 +8327,9 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         const updated: Invoice = {
           ...i,
           status,
+          // الحالة الصريحة تتحرك مع الحالة العربية — عشان ما تفضلش قديمة بعد أي تحديث يدوي.
+          lifecycleState: lifecycleForStatus(status, { dynamicsInvoiceNo: i.dynamicsInvoiceNo }) || i.lifecycleState,
+          lifecycleUpdatedAt: new Date().toISOString(),
           isArchived: isNowReturnedOrCancelled ? false : EXECUTED_INVOICE_STATUSES.includes(status),
           archivedAt: isNowReturnedOrCancelled || !EXECUTED_INVOICE_STATUSES.includes(status) ? i.archivedAt : new Date().toISOString(),
           archivedBy: isNowReturnedOrCancelled || !EXECUTED_INVOICE_STATUSES.includes(status) ? i.archivedBy : (currentUser?.name || 'النظام'),

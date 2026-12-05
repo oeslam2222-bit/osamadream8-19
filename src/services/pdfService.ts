@@ -24,6 +24,7 @@ import { resolveSafeCustomerCode } from './excelService';
 import { optimizeImageUrl } from './cloudinaryService';
 import { formatDecimalAmount } from './invoiceService';
 import { invoiceIssueGate } from './invoiceIssueGate';
+import { buildInvoiceHtml, type InvoicePdfData } from './invoicePdfLayout';
 
 /** مبلغ منسّق بنفس تنسيق التطبيق: أرقام لاتينية + فواصل آلاف + منزلتين عند الكسر. */
 function money(amount: number | string | undefined | null): string {
@@ -55,12 +56,6 @@ export async function createInvoicePDFDocument(
     headquarters: customCompanyInfo?.headquarters || COMPANY_INFO.headquarters,
   };
 
-  const isShortage = Boolean(
-    invoice.isShortageInvoice ||
-    (invoice.invoiceNumber && invoice.invoiceNumber.endsWith('-NQ')) ||
-    invoice.notes?.includes('نواقص')
-  );
-
   const container = document.createElement('div');
   container.id = 'temp-pdf-export-container';
   container.style.position = 'fixed';
@@ -80,226 +75,19 @@ export async function createInvoicePDFDocument(
   container.style.opacity = '1';
   container.style.pointerEvents = 'none';
 
-  const itemsHtml = (invoice.items || []).map((item, idx) => {
-    const cartonQty = Number(item.cartonQuantity || 1);
-    const cCount = Number(item.cartonCount || 0);
-    const pCount = Number(item.pieceCount || 0);
-    const saleUnit = String(item.saleUnit || 'كرتونة');
-    // طقم: عدد الأطقم (بدون ضرب في الشدة) — كرتونة/قطعة: الكمية × الشدة.
-    const qtyFactor = saleUnit === 'طقم' ? 1 : cartonQty;
-    const totalUnits = Number(item.totalUnits || item.totalPieces || (cCount * qtyFactor + pCount));
-    // سعر الوحدة اللي بتتباع: طقم/قطعة = سعر الوحدة، كرتونة = سعر الكرتونة.
-    const unitPrice =
-      saleUnit === 'كرتونة'
-        ? Number(item.appliedPrice || item.pricePerCarton || 0)
-        : Number(
-            item.pricePerPiece ||
-              (qtyFactor > 0 ? Number(item.appliedPrice || 0) / qtyFactor : 0),
-          );
-    const quantityText =
-      saleUnit === 'طقم'
-        ? `${qty(cCount + pCount)} طقم`
-        : saleUnit === 'قطعة'
-          ? `${qty(totalUnits)} قطعة`
-          : `${qty(cCount)} كرتونة${pCount ? ` + ${qty(pCount)} قطعة` : ''}`;
-    const unifiedCode = item.unifiedCode || (item.product as any)?.unifiedCode || '';
-
-    return `
-      <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background-color: #f8fafc;' : 'background-color: #ffffff;'}">
-        <td style="padding: 6px 8px; text-align: center; font-weight: bold; font-size: 11px; color: #64748b; width: 30px;">${idx + 1}</td>
-        <td style="padding: 6px 6px; font-weight: 800; font-size: 11px; color: #0f172a; white-space: nowrap; width: 78px;">
-          <div>${escHtml(item.productCode)}</div>
-          ${unifiedCode && unifiedCode.replace('#', '') !== String(item.productCode) ? `<div style="font-size: 9.5px; color: #3730a3; margin-top: 2px;">#${escHtml(unifiedCode.replace('#', ''))}</div>` : ''}
-        </td>
-        <td style="padding: 6px 8px; font-weight: 800; font-size: 11.5px; color: #0f172a; line-height: 1.4; min-width: 210px;">
-          ${escHtml(item.productName)}
-          ${item.fulfilledFrom === 'main_warehouse' ? '<span style="display: inline-block; background: #fef3c7; color: #92400e; font-size: 9.5px; font-weight: bold; padding: 1px 4px; border-radius: 4px; margin-right: 4px;">مخزن 6 أكتوبر</span>' : ''}
-        </td>
-        <td style="padding: 6px 8px; text-align: center; font-weight: 700; font-size: 11px; color: #0f172a; width: 58px;">${escHtml(saleUnit)}</td>
-        <td style="padding: 6px 8px; text-align: center; font-weight: 800; font-size: 11px; color: #b45309; width: 96px; background: #fffbeb;">${quantityText}</td>
-        <td style="padding: 6px 8px; text-align: left; font-size: 11px; color: #334155; width: 75px;">${money(unitPrice)}</td>
-        <td style="padding: 6px 8px; text-align: left; font-weight: 800; font-size: 11.5px; color: #0f172a; width: 85px;">${money(item.netTotal || item.totalBeforeTax || 0)}</td>
-      </tr>
-    `;
-  }).join('');
-
-  const {
-    debtBefore,
-    debtAfter,
-    creditLimit,
-    isExceeded,
-    requiredDown,
-  } = resolveCustomerFinancials(invoice);
+  const { debtBefore, debtAfter, creditLimit, isExceeded, requiredDown } =
+    resolveCustomerFinancials(invoice);
   const displayCustomerCode = resolveSafeCustomerCode(invoice);
 
-  container.innerHTML = `
-    <div style="border: 2px solid #0f172a; border-radius: 12px; padding: 18px; background: #ffffff;">
-      
-      <!-- Top Header -->
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 12px;">
-        <div style="flex: 1;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <div style="background: #f59e0b; color: #000; font-weight: 900; width: 32px; height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 18px;">D</div>
-            <div>
-              <div style="font-size: 18px; font-weight: 900; color: #0f172a;">${comp.nameArabic}</div>
-              <div style="font-size: 10px; font-weight: bold; color: #64748b;">${comp.nameEnglish}</div>
-            </div>
-          </div>
-          ${comp.headquarters ? `<div style="font-size: 10.5px; color: #475569; margin-top: 5px;">مقر الشركة: ${comp.headquarters}</div>` : ''}
-          ${comp.activity ? `<div style="font-size: 10.5px; color: #64748b; margin-top: 4px;">${comp.activity}</div>` : ''}
-        </div>
-
-        <div style="text-align: left;">
-          <div style="display: inline-block; background: ${isShortage ? '#4f46e5' : '#0f172a'}; color: #fef08a; font-weight: 900; font-size: 11px; padding: 4px 10px; border-radius: 6px;">
-            ${!invoiceIssueGate(invoice).allowed
-              ? 'أمر بيع مبدئي — ليس فاتورة معتمدة'
-              : isShortage ? 'فاتورة نواقص معتمدة (صرف من أكتوبر)' : 'فاتورة مبيعات معتمدة (صرف من الفرع)'}
-          </div>
-          <div style="font-size: 15px; font-weight: 900; color: #0f172a; margin-top: 4px; font-family: monospace;" dir="ltr">${escHtml(invoice.invoiceNumber)}</div>
-          <div style="font-size: 10px; color: #64748b;">التاريخ: ${escHtml(invoice.date)} ${invoice.time ? `(${escHtml(invoice.time)})` : ''}</div>
-          <div style="font-size: 10px; color: #475569; font-weight: bold;">الحالة: ${escHtml(invoice.status)}</div>
-        </div>
-      </div>
-
-      <!-- Notice Banner for Shortage Split -->
-      ${isShortage ? `
-        <div style="margin-top: 10px; background: #e0e7ff; border: 1px solid #818cf8; border-radius: 8px; padding: 6px 12px; font-size: 11px; font-weight: 800; color: #312e81; display: flex; justify-content: space-between;">
-          <span>📦 بيان نواقص: محولة للصرف والاستلام من المخزن المركزي بمدينة 6 أكتوبر</span>
-          ${invoice.parentInvoiceNumber ? `<span>الفاتورة الأصلية: <strong>${invoice.parentInvoiceNumber}</strong></span>` : ''}
-        </div>
-      ` : invoice.hasShortageSplit ? `
-        <div style="margin-top: 10px; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 8px; padding: 6px 12px; font-size: 11px; font-weight: 800; color: #92400e; display: flex; justify-content: space-between;">
-          <span>✅ فاتورة الأصناف المتوفرة بالفرع. تم إنشاء فاتورة نواقص منفصلة للأصناف المتبقية</span>
-          ${invoice.shortageInvoiceNumber ? `<span>فاتورة النواقص: <strong>${invoice.shortageInvoiceNumber}</strong></span>` : ''}
-        </div>
-      ` : ''}
-
-      <!-- Customer & Order Meta Grid -->
-      <div style="margin-top: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 11px;">
-        <div>
-          <div>اسم العميل: <strong style="color: #0f172a; font-size: 12px;">${escHtml(invoice.customerName)}</strong></div>
-          <div style="margin-top: 3px; color: #475569;">كود العميل: <strong style="color: #3730a3; font-size: 12px;">${escHtml(displayCustomerCode)}</strong> • هاتف: <strong dir="ltr">${escHtml(invoice.customerPhone || '---')}</strong></div>
-          <div style="margin-top: 3px; color: #475569;">العنوان: <strong>${escHtml(invoice.customerAddress || '---')}</strong> ${invoice.customerTaxNumber ? `• ب.ض: <strong dir="ltr">${escHtml(invoice.customerTaxNumber)}</strong>` : ''}</div>
-        </div>
-        <div>
-          <div>الفرع المنفذ: <strong style="color: #0f172a;">${escHtml(invoice.branchName)}</strong></div>
-          <div style="margin-top: 3px; color: #475569;">المندوب المسؤول: <strong>${escHtml(invoice.repName)}</strong> ${invoice.supervisorName ? `• المشرف: <strong>${escHtml(invoice.supervisorName)}</strong>` : ''}</div>
-          <div style="margin-top: 3px; color: #475569;">طريقة السداد: <strong style="color: #047857;">${escHtml(invoice.paymentMethod)}</strong> • إجمالي الكراتين: <strong>${qty(invoice.totalCartons)} ك</strong></div>
-        </div>
-      </div>
-
-      <!-- Items Table -->
-      <div style="margin-top: 12px;">
-        <table style="width: 100%; border-collapse: collapse; text-align: right;">
-          <thead>
-            <tr style="background: #0f172a; color: #ffffff; font-size: 10.5px;">
-              <th style="padding: 6px 8px; text-align: center; border: 1px solid #0f172a;">م</th>
-              <th style="padding: 6px 6px; border: 1px solid #0f172a;">الكود</th>
-              <th style="padding: 6px 8px; border: 1px solid #0f172a;">اسم الصنف والبيان</th>
-              <th style="padding: 6px 8px; text-align: center; border: 1px solid #0f172a;">الوحدة</th>
-              <th style="padding: 6px 8px; text-align: center; border: 1px solid #0f172a;">الكمية</th>
-              <th style="padding: 6px 8px; text-align: left; border: 1px solid #0f172a;">سعر الوحدة</th>
-              <th style="padding: 6px 8px; text-align: left; border: 1px solid #0f172a;">الصافي</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${itemsHtml}
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Financial Totals & Balance -->
-      <div style="margin-top: 12px; display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px; align-items: start;">
-        
-        <!-- Customer Balance Position -->
-        <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; font-size: 10.5px;">
-          <div style="font-weight: 800; color: #0f172a; margin-bottom: 5px; border-bottom: 1px solid #e2e8f0; padding-bottom: 3px; display: flex; justify-content: space-between; align-items: center;">
-            <span>📊 موقف حساب العميل المالي والائتماني:</span>
-            <span style="font-size: 9px; padding: 1px 6px; border-radius: 4px; ${isExceeded ? 'background: #fee2e2; color: #991b1b; font-weight: 800;' : (creditLimit > 0 ? 'background: #ecfdf5; color: #065f46; font-weight: 700;' : 'background: #f1f5f9; color: #475569; font-weight: 700;')}">
-              ${isExceeded ? '⚠️ تجاوز الائتمان' : (creditLimit > 0 ? '✅ ائتمان سليم' : 'سداد نقدي')}
-            </span>
-          </div>
-          <div style="display: flex; justify-content: space-between; margin-bottom: 2px;">
-            <span style="color: #475569;">المديونية السابقة للعميل:</span>
-            <strong style="font-family: monospace;">${money(debtBefore)}</strong>
-          </div>
-          <div style="display: flex; justify-content: space-between; margin-bottom: 2px;">
-            <span style="color: #475569;">قيمة هذه الفاتورة:</span>
-            <strong style="font-family: monospace;">${money(invoice.estimatedGrandTotal)}</strong>
-          </div>
-          <div style="display: flex; justify-content: space-between; margin-bottom: 2px; color: #b45309; font-weight: bold;">
-            <span>إجمالي المديونية بعد الفاتورة:</span>
-            <strong style="font-family: monospace; color: ${isExceeded ? '#dc2626' : '#b45309'};">${money(debtAfter)}</strong>
-          </div>
-          <div style="display: flex; justify-content: space-between; color: #475569;">
-            <span>الحد الائتماني المعتمد:</span>
-            <strong style="font-family: monospace; color: #1e40af;">
-              ${creditLimit > 0 ? money(creditLimit) : 'لا يوجد حد ائتماني (نقدي)'}
-            </strong>
-          </div>
-          ${isExceeded ? `
-            <div style="margin-top: 5px; padding: 4px 6px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 4px; color: #b91c1c; font-size: 9.5px; font-weight: bold;">
-              ⚠️ تجاوز الحد الائتماني — دفعة نقدية مطلوبة: <span style="font-family: monospace;">${money(requiredDown)}</span>
-            </div>
-          ` : ''}
-        </div>
-
-        <!-- Invoice Calculation Summary -->
-        <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px; font-size: 11px;">
-          <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
-            <span style="color: #475569;">إجمالي البضاعة قبل الخصم:</span>
-            <strong>${money(invoice.subtotal)}</strong>
-          </div>
-          ${Number(invoice.discountAmount || 0) > 0 ? `
-            <div style="display: flex; justify-content: space-between; margin-bottom: 3px; color: #b91c1c;">
-              <span>قيمة الخصم (${qty(invoice.discountPercentage)}%):</span>
-              <strong>-${money(invoice.discountAmount)}</strong>
-            </div>
-          ` : ''}
-          <div style="display: flex; justify-content: space-between; padding-top: 5px; border-top: 2px solid #f59e0b; font-size: 13px; font-weight: 900; color: #0f172a;">
-            <span>الصافي المطلوب سداده:</span>
-            <span style="color: #b45309;">${money(invoice.estimatedGrandTotal)}</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- تعليق المندوب (يُكتب عند إنشاء الطلبية) -->
-      ${String((invoice as any).repComment || '').trim() ? `
-        <div style="margin-top: 8px; font-size: 10px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; padding: 5px 8px; border-radius: 6px;">
-          <strong>تعليق المندوب:</strong> ${escHtml(String((invoice as any).repComment).trim())}
-        </div>
-      ` : ''}
-
-      <!-- Notes -->
-      ${invoice.notes ? `
-        <div style="margin-top: 8px; font-size: 10px; color: #475569; background: #f1f5f9; padding: 5px 8px; border-radius: 6px;">
-          <strong>ملاحظات:</strong> ${escHtml(invoice.notes)}
-        </div>
-      ` : ''}
-
-      <!-- Signatures Footer -->
-      <div style="margin-top: 18px; padding-top: 10px; border-top: 1px dashed #94a3b8; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; text-align: center; font-size: 10.5px;">
-        <div>
-          <div style="font-weight: bold; color: #475569; margin-bottom: 25px;">توقيع واستلام العميل / المفوض:</div>
-          <div style="border-top: 1px dotted #94a3b8; padding-top: 3px; color: #64748b;">(الاسم / التوقيع / الختم)</div>
-        </div>
-        <div>
-          <div style="font-weight: bold; color: #475569; margin-bottom: 25px;">مندوب التسليم:</div>
-          <div style="border-top: 1px dotted #94a3b8; padding-top: 3px; color: #0f172a; font-weight: bold;">${escHtml(invoice.repName)}</div>
-        </div>
-        <div>
-          <div style="font-weight: bold; color: #475569; margin-bottom: 25px;">اعتماد الفرع / أمين المخزن:</div>
-          <div style="border-top: 1px dotted #94a3b8; padding-top: 3px; color: #64748b;">(مستودع الصرف والتسليم)</div>
-        </div>
-      </div>
-
-      <!-- Bottom Thank You Message -->
-      <div style="margin-top: 12px; text-align: center; font-size: 10px; font-weight: bold; color: #64748b;">
-        ✨ شكرًا لثقتكم بشركة دريم للتجارة والتوزيع - مجموعة الطنطاوي ❤️
-      </div>
-
-    </div>
-  `;
+  container.innerHTML = buildInvoiceHtml(
+    invoice as unknown as InvoicePdfData,
+    comp,
+    { debtBefore, debtAfter, creditLimit, isExceeded, requiredDown },
+    {
+      customerCode: displayCustomerCode,
+      invoiceAllowed: invoiceIssueGate(invoice).allowed,
+    },
+  );
 
   document.body.appendChild(container);
 

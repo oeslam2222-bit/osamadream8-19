@@ -24,6 +24,8 @@ export interface CatalogPdfItem {
   code?: string;
   unifiedCode?: string;
   brand?: string;
+  /** القسم/الصنف اللي البند تحته — بيظهر في هيدر صفحة الكتالوج */
+  group?: string;
   imageUrl: string;
   /** سعر الوحدة اللي بتتباع (طقم/قطعة/كرتونة) — بيتعرض بس لو showPrice مفعّل */
   price?: number;
@@ -264,6 +266,7 @@ export async function buildCatalogPdf(
         code: it.code,
         unifiedCode: it.unifiedCode,
         brand: it.brand,
+        group: it.group,
         dataUrl,
         priceText:
           options.showPrice && it.price && it.price > 0
@@ -362,13 +365,18 @@ export async function buildCatalogPdf(
 
     for (let p = 0; p < pages; p++) {
       if (cancelled()) throw new Error('cancelled');
+      const pageItems = chunk.slice(p * perPage, (p + 1) * perPage);
+      // لو الصفحة كلها قسم واحد، اسم القسم يظهر في الهيدر — بيدي شكل كتالوج منظم.
+      const groups = Array.from(new Set(pageItems.map((it) => (it.group || '').trim()).filter(Boolean)));
       const img = await renderPage(
         buildGridPageHtml({
           sector: options.sector,
-          items: chunk.slice(p * perPage, (p + 1) * perPage),
+          items: pageItems,
           perPage,
           pageNumber: p + 2,
           totalPages: pages + 1,
+          startIndex: p * perPage,
+          groupLabel: groups.length === 1 ? groups[0] : undefined,
         })
       );
       pdf.addPage();

@@ -69,7 +69,8 @@ export const ROLE_ALLOWED_TABS: Record<UserRole, string[]> = {
     'excel', 'users', 'guide', 'permissions', 'pending_sync'
   ],
   legal_advisor: ["home", "legal_advisor", "pending_sync"],
-  warehouse_keeper: ["returns"],
+  // أمين المخزن: شاشة الفواتير للتجهيز والتسليم + المرتجعات
+  warehouse_keeper: ["returns", "invoices"],
 };
 
 // Lightweight Skeleton for tab transitions

@@ -774,8 +774,9 @@ export interface Invoice {
   accountingSyncDate?: string;
   qrPayload?: string;
 
-  // Archive lifecycle: archived automatically after sales execution completes
-  // (final approval / delivery / closing) — hidden from active lists until searched again.
+  // Archive lifecycle: archived only when the order is closed after the customer
+  // received it — hidden from active lists until searched again. Approval,
+  // preparation and delivery keep the order active so the pipeline can follow it.
   isArchived?: boolean;
   archivedAt?: string;
   archivedBy?: string;

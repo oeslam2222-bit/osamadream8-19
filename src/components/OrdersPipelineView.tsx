@@ -180,6 +180,26 @@ function lifecycleTone(state: OrderLifecycleState): ChipTone {
 const canAdminFinal = (role?: string) => ['admin', 'developer'].includes(role || '');
 const canOperate = (role?: string) => ['supervisor', 'branch_manager', 'admin', 'developer', 'warehouse_keeper'].includes(role || '');
 
+/**
+ * حالة رفع الأمر إلى Dynamics من بيانات الطلبية نفسها (مفيش مصدر تاني):
+ *   uploaded → رقم أمر بيع موجود أو الإرسال مؤكد (ممنوع إعادة إرسال).
+ *   sending  → الطلبية في طابور السيرفر.
+ *   failed   → فشل أو انقطع (...needs_review) ويحتاج مراجعة/إعادة.
+ *   pending  → لم يُرسل بعد.
+ */
+type DispatchPhase = 'uploaded' | 'sending' | 'unverified' | 'review' | 'failed' | 'pending';
+function dispatchPhase(inv: Invoice): DispatchPhase {
+  const st = String(inv.dynamicsStatus || '').toLowerCase();
+  if (inv.dynamicsOrderNo || st === 'sent') return 'uploaded';
+  if (st === 'sending') return 'sending';
+  // الرفع حصل لكن إنشاء أمر البيع غير مؤكَّد — ممنوع نعامله كأنه «لم يُرسل».
+  if (st === 'unverified') return 'unverified';
+  // الإرسال انقطع بعد احتمال إنشاء الأوردر: مراجعة يدوية، مفيش إعادة إرسال تلقائية.
+  if (st === 'needs_review') return 'review';
+  if (st === 'failed') return 'failed';
+  return 'pending';
+}
+
 export const OrdersPipelineView: React.FC<{
   onViewInvoice?: (inv: Invoice) => void;
   onEditInvoice?: (inv: Invoice) => void;
@@ -334,7 +354,8 @@ export const OrdersPipelineView: React.FC<{
     say(res?.message || (res?.success ? 'تم الاعتماد' : 'تعذر الاعتماد'));
   });
 
-  // زرار اختبار للمطور فقط: يبعت طلب موجود للنظام (Dynamics) من غير إنشاء أمر جديد.
+  // خطوة الرفع الفعلية: تبعت الأمر المعتمد إلى Dynamics (السيرفر بيرفض أي دور غير admin/developer
+  // أو أي طلبية من غير اعتماد إدارة مسجّل).
   const doSendToDynamics = (inv: Invoice) => run(inv.id, async () => {
     const res = await dispatchOrderToMicrosoft?.(inv.id);
     say(res?.message || (res?.success ? 'تم إرسال الطلبية إلى النظام' : 'تعذر إرسال الطلبية'));
@@ -500,7 +521,9 @@ export const OrdersPipelineView: React.FC<{
         {pill('lc', meta.label, lifecycleTone(lc), meta.hint)}
         {pill('sup', `المشرف: ${approvalStageLabel(sup, { isDraft })}`, sup ? 'ok' : 'muted', 'المرحلة 1/2 — المشرف أو مدير الفرع')}
         {pill('mgmt', `الإدارة: ${approvalStageLabel(mgmt, { isDraft })}`, mgmt ? 'ok' : 'muted', 'المرحلة 2/2 — الإدارة (admin/developer)')}
-        {pill('dyn', dynLabel, dynTone, inv.dynamicsError || liveD365?.hint || dyn.label)}
+        {/* شارة Dynamics مالهاش معنى قبل الاعتماد النهائي — تظهر من لحظة الاعتماد أو لما يكون فيه بيانات إرسال. */}
+        {(mgmt || Boolean(inv.dynamicsStatus) || Boolean(inv.dynamicsOrderNo)) &&
+          pill('dyn', dynLabel, dynTone, inv.dynamicsError || liveD365?.hint || dyn.label)}
         {inv.dynamicsOrderNo && pill('sno', `تم الرفع على Dynamics · ${inv.dynamicsOrderNo}`, 'ok', 'رقم أمر البيع داخل Dynamics 365')}
       </div>
     );
@@ -620,7 +643,42 @@ export const OrdersPipelineView: React.FC<{
         if (hasPendingShortage(inv)) { setDeliverWarnFor(inv.id); return; }
         doStatus(inv, 'قيد التوصيل' as OrderStatus, 'تم تحويل الطلب إلى توصيل');
       };
+      const phase = dispatchPhase(inv);
+      // خطوة «إرسال الطلبية للنظام»: بعد الاعتماد النهائي بس، وللإدارة/المطورين فقط
+      // (السيرفر بيرفض أي دور تاني).
+      // نفس قاعدة شاشة الفاتورة الإلكترونية: الإرسال متاح لـ(pending | failed) فقط.
+      // (sending | unverified | needs_review) معناها إن الرفع حصل أو ممكن يكون حصل،
+      // فمفيش إعادة إرسال من هنا عشان مايتعملش أمر بيع مكرر في Dynamics.
+      const dynNote =
+        phase === 'sending' ? 'جاري إرسال الطلبية للنظام…'
+          : phase === 'unverified' ? 'أُرسل — بانتظار تأكيد Dynamics'
+            : phase === 'review' ? 'الإرسال انقطع — يحتاج مراجعة في Dynamics'
+              : null;
+      const dispatchStep =
+        phase === 'uploaded' ? null
+        : dynNote ? (
+            <span key="send" className={`text-xs font-extrabold rounded-lg px-2 py-1 border ${phase === 'review' ? 'text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-400/30' : 'text-[var(--tg-muted)] bg-[var(--app-card)] border-[var(--tg-line)]'}`}>{dynNote}</span>
+          ) : canAdminFinal(role) ? (
+            b(
+              phase === 'failed' ? 'إعادة إرسال الطلبية للنظام' : 'إرسال الطلبية للنظام',
+              () => {
+                const ask = phase === 'failed'
+                  ? `إعادة إرسال الطلبية #${inv.invoiceNumber} إلى Dynamics؟ راجع الخطأ السابق أولاً (قد يكون الأمر اتكوّن فعلاً).`
+                  : `إرسال الطلبية #${inv.invoiceNumber} إلى Dynamics وإنشاء أمر بيع فعلي؟`;
+                if (window.confirm(ask)) doSendToDynamics(inv);
+              },
+              phase === 'failed'
+                ? 'bg-[var(--app-card)] text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-400/30 hover:bg-rose-50 dark:hover:bg-rose-500/10'
+                : 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700',
+              <ShieldCheck size={14}/>,
+            )
+          ) : (
+            <span key="send" className={`text-xs font-extrabold rounded-lg px-2 py-1 border ${phase === 'failed' ? 'text-rose-800 dark:text-rose-200 bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-400/30' : 'text-[var(--tg-muted)] bg-[var(--app-card)] border-[var(--tg-line)]'}`}>
+              {phase === 'failed' ? 'إرسال النظام فشل — بانتظار الإدارة' : 'بانتظار إرسال الإدارة إلى النظام'}
+            </span>
+          );
       return <div className="flex flex-wrap gap-2">
+        {dispatchStep}
         {canOperate(role) && b('تجهيز الطلبية', () => doStatus(inv, 'جاري التجهيز' as OrderStatus, 'تم تحويل الطلب إلى تجهيز الطلبية'), 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700', <Package size={14}/>)}
         {canOperate(role) && b('توصيل', toDelivery, 'bg-[#102b4e] text-white border-[#102b4e] hover:bg-[#16365f]', <Truck size={14}/>)}
         {cancelBtn()}
@@ -847,20 +905,6 @@ export const OrdersPipelineView: React.FC<{
               {flowSteps(inv)}
               <div>{actionArea(inv)}</div>
 
-              {(role === 'admin' || role === 'developer') && (
-                <div className="mt-2 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => doSendToDynamics(inv)}
-                    disabled={busy === inv.id}
-                    className="ord-btn ord-btn--primary disabled:opacity-50"
-                    title="إرسال هذه الطلبية إلى Microsoft Dynamics 365 عبر Power Automate — للإدارة/المطورين فقط، بعد اعتماد المشرف + مدير الفرع + الإدارة. يُنشئ أمر بيع فعلي."
-                  >
-                    <ShieldCheck size={14} />
-                    إرسال الطلبية للنظام
-                  </button>
-                </div>
-              )}
 
               {/* جدول الأصناف والمنتجات — يُحمّل عند التوسيع لتقليل تحميل القوائم */}
               {isOpen ? (

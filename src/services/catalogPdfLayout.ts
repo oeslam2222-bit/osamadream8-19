@@ -11,6 +11,8 @@ export interface CatalogLayoutItem {
   code?: string;
   unifiedCode?: string;
   brand?: string;
+  /** اسم القسم/الصنف اللي البند تحته — بيتكتب في هيدر الصفحة لو الصفحة كلها قسم واحد */
+  group?: string;
   /** صورة جاهزة (data URL) — الأصناف بدون صورة بتتشال قبل ما توصل هنا */
   dataUrl: string;
   /** نص السعر الجاهز للعرض (اختياري) */
@@ -113,6 +115,10 @@ export interface GridPageOptions {
   perPage: 6 | 9;
   pageNumber: number;
   totalPages: number;
+  /** رقم أول صنف في الصفحة (يكمّل الترقيم بين الصفحات) */
+  startIndex?: number;
+  /** قسم/صنف موحّد للصفحة — بيتكتب كشارة في الهيدر */
+  groupLabel?: string;
   logoSrc?: string;
 }
 
@@ -129,7 +135,8 @@ export function gridMetrics(perPage: 6 | 9) {
   const gridH = bottom - top;
   const cardH = Math.floor((gridH - GAP * (rows - 1)) / rows);
   const cardW = Math.floor((PAGE_W - PAD * 2 - GAP * (cols - 1)) / cols);
-  const imgH = cardH - 20 - 46 - 58 - 8;
+  // أبعاد كارت الصورة الجديد: 4px شريط لون + 8 هامش + صورة + 7 + اسم 46 + أكسنت + شرائح.
+  const imgH = cardH - 4 - 8 - 7 - 46 - 8 - 56 - 8;
   return { cols, rows, top, cardW, cardH, imgH };
 }
 
@@ -137,26 +144,37 @@ export function buildGridPageHtml(o: GridPageOptions): string {
   const t = THEMES[o.sector];
   const m = gridMetrics(o.perPage);
   const nameSize = o.perPage === 9 ? 12.5 : 14.5;
+  const start = o.startIndex ?? 0;
 
   const cards = o.items
-    .map((it) => {
+    .map((it, idx) => {
       const unified = (it.unifiedCode || '').replace('#', '').trim();
       // اسم طويل: نصغّر الخط شوية بدل ما يتقطع في المنتصف.
       const len = (it.name || '').length;
       const cardNameSize = len > 78 ? nameSize - 2.5 : len > 54 ? nameSize - 1.5 : nameSize;
+      // رقم مسلسل بيكمّل بين الصفحات — بيدّي إحساس كتالوج مرقّم.
+      const serial = String(start + idx + 1).padStart(2, '0');
       return `
-      <div style="width:${m.cardW}px;height:${m.cardH}px;border:1px solid #e2e8f0;border-radius:18px;background:#ffffff;box-sizing:border-box;padding:10px;display:flex;flex-direction:column;position:relative;overflow:hidden;">
-        <div style="position:relative;width:100%;height:${m.imgH}px;background:#ffffff;border-radius:13px;display:flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box;padding:8px;">
+      <div style="width:${m.cardW}px;height:${m.cardH}px;border:1px solid #e6ebf3;border-radius:20px;background:#ffffff;box-sizing:border-box;display:flex;flex-direction:column;position:relative;overflow:hidden;box-shadow:0 6px 16px rgba(15,23,42,0.06);">
+        <div style="height:4px;flex:none;background:linear-gradient(90deg,${t.main} 0%,${t.deep} 100%);"></div>
+
+        <div style="position:relative;margin:8px 8px 0;height:${m.imgH}px;border-radius:14px;background:linear-gradient(180deg,${t.tint} 0%,#ffffff 82%);border:1px solid #eef2f8;display:flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box;padding:10px;">
           <img src="${it.dataUrl}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;display:block;" />
+          <div style="position:absolute;top:7px;left:7px;min-width:26px;height:22px;padding:0 6px;border-radius:8px;background:${t.main};color:#ffffff;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;box-sizing:border-box;letter-spacing:0.5px;">${serial}</div>
           ${
             it.brand
-              ? `<div style="position:absolute;top:8px;right:8px;max-width:78%;background:${t.tint};color:${t.deep};font-size:10.5px;font-weight:900;padding:3px 9px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(it.brand)}</div>`
+              ? `<div style="position:absolute;top:7px;right:7px;max-width:72%;background:#ffffff;color:${t.deep};font-size:10.5px;font-weight:900;padding:3px 9px;border-radius:999px;border:1px solid ${t.tint};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box;">${esc(it.brand)}</div>`
               : ''
           }
         </div>
-        <div style="margin-top:8px;height:46px;overflow:hidden;font-size:${cardNameSize}px;font-weight:900;color:#0f172a;text-align:center;line-height:1.45;">${esc(it.name)}</div>
-        <div style="margin-top:4px;height:58px;display:flex;align-items:center;justify-content:center;align-content:center;gap:5px;flex-wrap:wrap;overflow:hidden;">
-          ${it.code ? `<span style="font-size:11px;font-weight:800;background:#f1f5f9;color:#334155;padding:2px 8px;border-radius:7px;border:1px solid #e2e8f0;white-space:nowrap;">كود <b style="color:#0f172a;">${esc(it.code)}</b></span>` : ''}
+
+        <div style="padding:0 10px;margin-top:7px;flex:none;">
+          <div style="height:46px;overflow:hidden;font-size:${cardNameSize}px;font-weight:900;color:#0b1220;text-align:center;line-height:1.4;">${esc(it.name)}</div>
+          <div style="width:38px;height:3px;border-radius:999px;background:${t.main};opacity:0.85;margin:3px auto 0;"></div>
+        </div>
+
+        <div style="height:56px;display:flex;align-items:center;justify-content:center;align-content:center;gap:5px;flex-wrap:wrap;overflow:hidden;padding:0 8px 8px;box-sizing:border-box;">
+          ${it.code ? `<span style="font-size:11px;font-weight:800;background:#f8fafc;color:#334155;padding:2px 8px;border-radius:7px;border:1px solid #e2e8f0;white-space:nowrap;">كود <b style="color:#0f172a;">${esc(it.code)}</b></span>` : ''}
           ${unified ? `<span style="font-size:11px;font-weight:900;background:#eef2ff;color:#4338ca;padding:2px 8px;border-radius:7px;border:1px solid #c7d2fe;white-space:nowrap;">#${esc(unified)}</span>` : ''}
           ${it.priceText ? `<span style="font-size:11.5px;font-weight:900;background:#ecfdf5;color:#047857;padding:2px 8px;border-radius:7px;border:1px solid #a7f3d0;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box;">${esc(it.priceText)}</span>` : ''}
         </div>
@@ -174,7 +192,14 @@ export function buildGridPageHtml(o: GridPageOptions): string {
           <div style="font-size:11px;font-weight:700;color:#fbbf24;margin-top:2px;">كتالوج الأصناف</div>
         </div>
       </div>
-      <div style="background:${t.main};color:#ffffff;font-size:13px;font-weight:900;padding:6px 16px;border-radius:999px;">${esc(t.label)}</div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        ${
+          o.groupLabel
+            ? `<div style="max-width:220px;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);color:#e2e8f0;font-size:12px;font-weight:900;padding:6px 14px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box;">${esc(o.groupLabel)}</div>`
+            : ''
+        }
+        <div style="background:${t.main};color:#ffffff;font-size:13px;font-weight:900;padding:6px 16px;border-radius:999px;white-space:nowrap;">${esc(t.label)}</div>
+      </div>
     </div>
 
     <div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:${GAP}px;align-content:flex-start;height:${m.cardH * m.rows + GAP * (m.rows - 1)}px;">

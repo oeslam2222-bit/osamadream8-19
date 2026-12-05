@@ -41,6 +41,20 @@ const RANK: Record<D365OrderStatus, number> = {
   canceled: 4,
 };
 
+/**
+ * الحالات العربية اللي ينفع تتحول إلى «تم التسليم» لما Dynamics يقول delivered.
+ * الحالات النهائية (ملغاة/مرتجع/إغلاق الطلبية) مستثناة — مصدر الحقيقة للحالة العربية
+ * هو التطبيق، والدالة دي بتكمّل الفلو بس.
+ */
+const DELIVERABLE_STATUSES = [
+  'معتمدة',
+  'معتمدة ومصروفة من المخزن',
+  'جاري التجهيز',
+  'جاري تحضير المنتجات',
+  'تم وصول المنتجات',
+  'قيد التوصيل',
+];
+
 /** مقارنة ثابتة الزمن تقريباً — ما تكشفش طول السر بالفرق في التوقيت. */
 function safeEqual(a: string, b: string): boolean {
   if (!a || !b || a.length !== b.length) return false;
@@ -176,6 +190,7 @@ Deno.serve(async (req) => {
     }
 
     let orderUpdated = 0;
+    let deliveredOrders = 0;
     if (invoiceIds.length > 0) {
       const { data: orderRows, error: orderUpdateErr } = await admin
         .from('orders')
@@ -187,6 +202,22 @@ Deno.serve(async (req) => {
         continue;
       }
       orderUpdated = orderRows?.length ?? 0;
+
+      // Dynamics: delivered = الطلبية وصلت العميل → «تم التسليم» في التطبيق كمان.
+      // بس للحالات اللي لسه في السكة؛ الأرشفة بتتم عند «إغلاق الطلبية» من التطبيق.
+      if (status === 'delivered') {
+        const { data: deliveredRows, error: deliveredErr } = await admin
+          .from('orders')
+          .update({ status: 'تم التسليم' })
+          .in('id', invoiceIds)
+          .in('status', DELIVERABLE_STATUSES)
+          .select('id');
+        if (deliveredErr) {
+          console.warn('[d365-status-sync] delivered status update failed', { sales_order: salesOrder });
+        } else {
+          deliveredOrders = deliveredRows?.length ?? 0;
+        }
+      }
     }
 
     // الإلغاء في Dynamics → فك الحجز المحلي مرة واحدة + سطر في سجل الفاتورة.
@@ -215,6 +246,7 @@ Deno.serve(async (req) => {
       ok: true,
       status,
       orders_updated: orderUpdated,
+      ...(deliveredOrders > 0 ? { delivered_orders: deliveredOrders } : {}),
       ...(status === 'canceled' ? { released_qty: releasedNow } : {}),
     });
   }

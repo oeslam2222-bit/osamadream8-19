@@ -23,7 +23,8 @@ export const DEFAULT_ROLE_TABS: PermissionDefaults = {
   supervisor: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'reps', 'customer_item_sales', 'dashboard', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'users', 'pending_sync'],
   sales_rep: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'customer_item_sales', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'pending_sync'],
   legal_advisor: ['home', 'legal_advisor', 'pending_sync'],
-  warehouse_keeper: ['home', 'returns', 'inventory', 'catalog', 'offers', 'guide', 'pending_sync'],
+  // أمين المخزن بيجهّز ويغلّق الطلبيات من شاشة الفواتير — لازم تاب 'invoices'
+  warehouse_keeper: ['home', 'invoices', 'returns', 'inventory', 'catalog', 'offers', 'guide', 'pending_sync'],
 };
 
 // All available tabs with labels

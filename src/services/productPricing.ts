@@ -292,6 +292,25 @@ export function resolveSellingUnit(input: ProductPricingInput): SellingUnitResol
 }
 
 /**
+ * سعر **الحزمة** اللي بيتضرب في عدد الحزم (`cartonCount`) في السلة والفاتورة.
+ *
+ * ليه؟ لأن السلة بتخزّن الكمية كـ حزم + قطع مفردة:
+ *   • طقم   → الحزمة = طقم واحد، السعر = سعر الطقم.
+ *   • كرتونة → الحزمة = كرتونة، السعر = سعر الكرتونة (= الشدة × سعر القطعة).
+ *   • قطعة  → الحزمة = كرتونة مغلّفة فيها الشدة قطعة، فسعر الحزمة = الشدة × سعر القطعة.
+ *
+ * من غير كده كانت الحزمة الكاملة من صنف "قطعة" بتتحسب بسعر قطعة واحدة
+ * (6 قطع × 100 = 100 جنيه بدل 600) — لأن `unitPrice` للقطعة سعر قطعة،
+ * بينما المعادلة بتضربه في عدد الحزم.
+ */
+export function packPriceFor(selling: SellingUnitResolution): number {
+  if (selling.unit === 'piece') {
+    return roundMoney(selling.unitPrice * selling.quantityFactor);
+  }
+  return roundMoney(selling.unitPrice);
+}
+
+/**
  * بيختار السعر اللي المفروض يتعرض للعميل:
  *   - صنف كرتونة ⇒ سعر الكرتونة
  *   - صنف قطعة (Factor = 1) ⇒ سعر القطعة (نفس الرقم، بس المسمى بيختلف)

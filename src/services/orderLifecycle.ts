@@ -534,6 +534,51 @@ export function statusForLifecycle(state: OrderLifecycleState): OrderStatus {
   }
 }
 
+/**
+ * الحالة الصريحة المقابلة لحالة عربية معيّنة.
+ * بتُستخدم لما `status` يتغيّر يدوياً عشان `lifecycleState` ما يفضلش قديم
+ * (مثلاً طلبية ملغاة ولسه مسجّلة ManagementApproved).
+ * بترجّع `undefined` لو الحالة مش معروفة — ساعتها بنسيب الحالة زي ما هي.
+ */
+export function lifecycleForStatus(
+  status: OrderStatus | string | null | undefined,
+  input: { dynamicsInvoiceNo?: string | null } = {},
+): OrderLifecycleState | undefined {
+  const s = String(status || '').trim();
+  switch (s) {
+    case 'مسودة':
+      return 'Draft';
+    case 'قيد مراجعة المشرف':
+    case 'معلقة بانتظار اعتماد الفرع':
+    case 'قيد المراجعة':
+      return 'PendingSupervisorApproval';
+    case 'في انتظار اعتماد الإدارة':
+      return 'PendingManagementApproval';
+    case 'معتمدة':
+    case 'معتمدة ومصروفة من المخزن':
+      return 'ManagementApproved';
+    case 'جاري تحضير المنتجات':
+      return 'PartiallyAvailable';
+    case 'تم وصول المنتجات':
+      return 'StockReserved';
+    case 'جاري التجهيز':
+      return 'CheckingInventory';
+    case 'قيد التوصيل':
+      return input.dynamicsInvoiceNo ? 'Invoiced' : 'D365OrderCreated';
+    case 'تم التسليم':
+    case 'إغلاق الطلبية':
+    case 'مرتجع':
+    case 'مرتجع جزئي':
+      return 'Completed';
+    case 'مرفوضة / ملغاة':
+      return 'Rejected';
+    case 'ملغاة':
+      return 'Cancelled';
+    default:
+      return undefined;
+  }
+}
+
 /** مفتاح المرحلة في شاشة الأوامر الحالية (نفس قيم `StageKey`). */
 export function stageKeyFor(state: OrderLifecycleState): 'supervisor' | 'admin' | 'prep' | 'delivery' | 'closed' | 'cancelled' {
   switch (state) {

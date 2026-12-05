@@ -4,6 +4,7 @@ import {
   normalizeSaleUnit,
   resolveDisplayPrice,
   resolveProductPricing,
+  packPriceFor,
   resolveSaleUnitOrDefault,
   resolveSellingUnit,
   saleUnitLabel,
@@ -91,6 +92,35 @@ describe('وحدة البيع (طقم / قطعة / كرتونة)', () => {
       expect(sellingFactor('طقم', 6)).toBe(1);
       expect(sellingFactor('قطعة', 6)).toBe(6);
       expect(sellingFactor('كرتونة', 6)).toBe(6);
+    });
+  });
+
+  describe('packPriceFor — سعر الحزمة اللي بتتضرب في عدد الحزم', () => {
+    it('قطعة (شدة 6): الحزمة = 6 × 100 = 600 — مش 100', () => {
+      const s = resolveSellingUnit({ saleUnit: 'قطعة', piecePrice: 100, factor: 6 });
+      expect(packPriceFor(s)).toBe(600);
+      // نفس معادلة السلة/الفاتورة: عدد الحزم × سعر الحزمة + القطع المفردة × سعر القطعة
+      const packs = 1;
+      const loose = 0;
+      expect(packs * packPriceFor(s) + loose * s.unitPrice).toBe(600);
+      expect(packs * s.quantityFactor + loose).toBe(6);
+    });
+
+    it('قطعة بشدة 1: الحزمة = سعر القطعة نفسه', () => {
+      const s = resolveSellingUnit({ saleUnit: 'قطعة', piecePrice: 100, factor: 1 });
+      expect(packPriceFor(s)).toBe(100);
+    });
+
+    it('طقم: الحزمة = سعر الطقم (بدون ضرب في الشدة)', () => {
+      const s = resolveSellingUnit({ saleUnit: 'طقم', piecePrice: 1300, factor: 6 });
+      expect(packPriceFor(s)).toBe(1300);
+      expect(2 * packPriceFor(s)).toBe(2600);
+    });
+
+    it('كرتونة: الحزمة = سعر الكرتونة = الشدة × سعر القطعة', () => {
+      const s = resolveSellingUnit({ saleUnit: 'كرتونة', piecePrice: 100, factor: 6 });
+      expect(packPriceFor(s)).toBe(600);
+      expect(2 * packPriceFor(s)).toBe(1200);
     });
   });
 

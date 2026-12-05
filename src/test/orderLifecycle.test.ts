@@ -17,6 +17,7 @@ import {
   hasManagementApproval,
   isFinalApprovedStatus,
   isLifecycleState,
+  lifecycleForStatus,
   nextStates,
   requiredApprovalStage,
   statusForLifecycle,
@@ -397,6 +398,31 @@ describe('منع تكرار الطلب (Idempotency)', () => {
     expect(a).not.toBe(c);
     expect(buildLineReference(req, 0, '1000067')).toBe(a);
     expect(a).toContain('1000067');
+  });
+});
+
+describe('lifecycleForStatus — الحالة الصريحة تتحرك مع الحالة العربية', () => {
+  it('يحوّل حالات الفلو الأساسية صح', () => {
+    expect(lifecycleForStatus('مسودة')).toBe('Draft');
+    expect(lifecycleForStatus('قيد مراجعة المشرف')).toBe('PendingSupervisorApproval');
+    expect(lifecycleForStatus('في انتظار اعتماد الإدارة')).toBe('PendingManagementApproval');
+    expect(lifecycleForStatus('معتمدة')).toBe('ManagementApproved');
+    expect(lifecycleForStatus('جاري التجهيز')).toBe('CheckingInventory');
+    expect(lifecycleForStatus('قيد التوصيل')).toBe('D365OrderCreated');
+    expect(lifecycleForStatus('تم التسليم')).toBe('Completed');
+    expect(lifecycleForStatus('إغلاق الطلبية')).toBe('Completed');
+  });
+
+  it('الإلغاء والرفض والمرتجع حالات نهائية', () => {
+    expect(lifecycleForStatus('ملغاة')).toBe('Cancelled');
+    expect(lifecycleForStatus('مرفوضة / ملغاة')).toBe('Rejected');
+    expect(lifecycleForStatus('مرتجع')).toBe('Completed');
+  });
+
+  it('قيد التوصيل مع فاتورة Dynamics = Invoiced، والحالة المجهولة = undefined', () => {
+    expect(lifecycleForStatus('قيد التوصيل', { dynamicsInvoiceNo: 'INV-1' })).toBe('Invoiced');
+    expect(lifecycleForStatus('حالة غريبة')).toBeUndefined();
+    expect(lifecycleForStatus(null)).toBeUndefined();
   });
 });
 

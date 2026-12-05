@@ -1224,6 +1224,9 @@ export async function fetchAndParseGoogleSheet(googleSheetUrlOrId: string): Prom
  */
 export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
   const wb = XLSX.utils.book_new();
+  // اتجاه الورقة من اليمين لليسار — لازم على مستوى المصنّف (Workbook.Views)
+  // عشان xlsx-js-style يكتب <sheetView rightToLeft="1"/> فعلًا.
+  wb.Workbook = { Views: [{ RTL: true }] };
 
   const {
     debtBefore,
@@ -1361,6 +1364,19 @@ export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
   ];
   const headerRowIdx = rows.length;
   rows.push(tableHeaders);
+  // تنسيق رأس الجدول: كحلي + أبيض عريض + حدود + توسيط (كان بيطلع أبيض بلا أي لون)
+  rowStyles[headerRowIdx] = tableHeaders.map((_, c) => ({
+    font: { bold: true, sz: 11, color: { rgb: 'FFFFFF' } },
+    fill: { fgColor: { rgb: navy } },
+    alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+    border: {
+      top: { style: 'thin', color: { rgb: 'FFFFFF' } },
+      bottom: { style: 'thin', color: { rgb: 'FFFFFF' } },
+      left: { style: 'thin', color: { rgb: 'FFFFFF' } },
+      right: { style: 'thin', color: { rgb: 'FFFFFF' } },
+    },
+    ...(c === 3 ? { alignment: { horizontal: 'right', vertical: 'center', wrapText: true } } : {}),
+  }));
 
   const itemRowIdxs: number[] = [];
   invoice.items.forEach((item, index) => {
@@ -1372,12 +1388,19 @@ export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
     const qtyFactor = saleUnit === 'طقم' ? 1 : cartonQty;
     const totalPcs = item.totalUnits || item.totalPieces || cCount * qtyFactor + pCount;
     const netValue = item.netTotal ?? item.totalPrice ?? item.totalBeforeTax;
-    // سعر الوحدة اللي بتتباع: طقم/قطعة = سعر الوحدة، كرتونة = سعر الكرتونة.
+    // سعر الوحدة اللي بتتباع:
+    //   طقم   → سعر الطقم (appliedPrice) — مش سعر القطعة المخزّن في pricePerPiece
+    //   قطعة  → سعر القطعة
+    //   كرتونة → سعر الكرتونة
     const unitPrice =
-      saleUnit === 'كرتونة'
-        ? item.appliedPrice || item.pricePerCarton
-        : item.pricePerPiece ||
-          (qtyFactor > 0 ? Number(item.appliedPrice || 0) / qtyFactor : item.appliedPrice);
+      saleUnit === 'طقم'
+        ? Number(item.appliedPrice || item.pricePerCarton || 0)
+        : saleUnit === 'قطعة'
+          ? Number(
+              item.pricePerPiece ||
+                (qtyFactor > 0 ? Number(item.appliedPrice || 0) / qtyFactor : 0),
+            )
+          : Number(item.appliedPrice || item.pricePerCarton || 0);
     const row = [
       index + 1,
       cleanProductCode(item.productCode),
@@ -1394,7 +1417,7 @@ export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
     const styles = [
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '@' },
-      { alignment: { horizontal: 'right', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill },
+      { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '@' },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '#,##0' },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '#,##0' },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '#,##0' },
@@ -1472,10 +1495,9 @@ export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
   // ─── تجهيز الورقة ────────────────────────────────────────────────
   const ws = XLSX.utils.aoa_to_sheet(rows);
   ws['!merges'] = merges;
-  ws['!freeze'] = { xSplit: 0, ySplit: headerRowIdx + 1 };
   ws['!autofilter'] = { ref: `A${headerRowIdx + 1}:${XLSX.utils.encode_col(lastColumn)}${itemRowIdxs[itemRowIdxs.length - 1] + 1}` };
-  ws['!sheetView'] = [{ rightToLeft: true }];
-  ws['!views'] = [{ RTL: true }];
+  // هوامش الطباعة (مدعومة في الكاتب) — بتخلي الشيت يطلع مظبوط على A4
+  ws['!margins'] = { left: 0.35, right: 0.35, top: 0.45, bottom: 0.45, header: 0.2, footer: 0.2 };
   ws['!cols'] = [
     { wch: 6 },   // م
     { wch: 16 },  // كود الصنف
@@ -1489,7 +1511,7 @@ export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
     { wch: 17 }   // الإجمالي النهائي
   ];
   ws['!rows'] = rows.map((_, rowIndex) => ({
-    hpt: rowIndex === 0 ? 34 : rowIndex === headerRowIdx ? 30 : rowIndex >= itemRowIdxs[0] && rowIndex <= itemRowIdxs[itemRowIdxs.length - 1] ? 22 : 24
+    hpt: rowIndex === 0 ? 36 : rowIndex === headerRowIdx ? 32 : rowIndex >= itemRowIdxs[0] && rowIndex <= itemRowIdxs[itemRowIdxs.length - 1] ? 26 : 24
   }));
 
   Object.entries(rowStyles).forEach(([rowIdxStr, styles]) => {

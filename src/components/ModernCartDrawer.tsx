@@ -22,6 +22,7 @@ import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
 import { Customer, Invoice } from '../types';
 import { formatCurrency } from '../services/invoiceService';
+import { normalizeSaleUnit, saleUnitLabel } from '../services/productPricing';
 import { ProductImage } from './ProductImage';
 
 interface ModernCartDrawerProps {
@@ -325,9 +326,19 @@ export const ModernCartDrawer: React.FC<ModernCartDrawerProps> = ({
             ) : (
               cart.map((item) => {
                 const p = item.product;
-                const isPiece = item.orderType === 'piece';
-                const count = isPiece ? item.pieceCount : item.cartonCount;
-                const unitLabel = isPiece ? 'قطعة' : 'كرتونة';
+                // الوحدة الحقيقية للصنف (طقم / قطعة / كرتونة) — مش "كرتونة" ثابتة.
+                const unit = normalizeSaleUnit(p.saleUnit) ?? 'carton';
+                const unitLabel = saleUnitLabel(unit);
+                const isPieceUnit = unit === 'piece';
+                const packSize = Math.max(1, Number(item.cartonQuantity || p.cartonQuantity || p.factor || 1) || 1);
+                // الوحدة "قطعة": العدّاد بالقطع (الحزمة المغلّفة = الشدة قطعة).
+                // "طقم"/"كرتونة": العدّاد بعدد الأطقم/الكراتين.
+                const count = isPieceUnit
+                  ? item.cartonCount * packSize + (item.pieceCount || 0)
+                  : item.cartonCount;
+                const perUnitPrice = isPieceUnit
+                  ? item.pricePerPiece || (packSize > 0 ? item.unitPrice / packSize : item.unitPrice)
+                  : item.unitPrice;
 
                 return (
                   <div
@@ -349,10 +360,10 @@ export const ModernCartDrawer: React.FC<ModernCartDrawerProps> = ({
                         {p.name}
                       </div>
                       <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                        كود: {p.code} • {p.cartonQuantity ? `كرتونة ${p.cartonQuantity} قطعة` : 'قطعة'}
+                        كود: {p.code} • {packSize > 1 ? `الشدة: ${packSize} ق` : 'قطعة'}
                       </div>
                       <div className="text-xs font-black text-[var(--app-ok-text)] mt-1 tabular-nums">
-                        {formatCurrency(item.unitPrice)} ج <span className="text-[10px] text-slate-400 font-normal">/ {unitLabel}</span>
+                        {formatCurrency(perUnitPrice)} ج <span className="text-[10px] text-slate-400 font-normal">/ {unitLabel}</span>
                       </div>
                     </div>
 
@@ -374,7 +385,12 @@ export const ModernCartDrawer: React.FC<ModernCartDrawerProps> = ({
                             if (count <= 1) {
                               removeFromCart(p.id);
                             } else {
-                              updateCartItem(p.id, isPiece ? { pieceCount: count - 1 } : { cartonCount: count - 1 });
+                              updateCartItem(
+                                p.id,
+                                isPieceUnit
+                                  ? { cartonCount: 0, pieceCount: count - 1 }
+                                  : { cartonCount: count - 1 }
+                              );
                             }
                           }}
                           className="w-7 h-7 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 flex items-center justify-center font-black active:scale-90 cursor-pointer"
@@ -387,7 +403,12 @@ export const ModernCartDrawer: React.FC<ModernCartDrawerProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            updateCartItem(p.id, isPiece ? { pieceCount: count + 1 } : { cartonCount: count + 1 });
+                            updateCartItem(
+                              p.id,
+                              isPieceUnit
+                                ? { cartonCount: 0, pieceCount: count + 1 }
+                                : { cartonCount: count + 1 }
+                            );
                           }}
                           className="w-7 h-7 rounded-lg bg-[var(--app-ok)] text-white hover:bg-[#047857] flex items-center justify-center font-black active:scale-90 cursor-pointer"
                         >
@@ -430,8 +451,8 @@ export const ModernCartDrawer: React.FC<ModernCartDrawerProps> = ({
                   <span className="font-bold text-slate-900">{cart.length} أصناف</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>إجمالي القطع:</span>
-                  <span className="font-bold text-slate-900">{cartSummary.totalPieces} قطعة</span>
+                  <span>إجمالي الوحدات:</span>
+                  <span className="font-bold text-slate-900">{cartSummary.totalPieces} وحدة</span>
                 </div>
                 <div className="flex justify-between text-sm font-black text-slate-900 pt-1 border-t border-slate-200">
                   <span>الإجمالي الصافي:</span>
