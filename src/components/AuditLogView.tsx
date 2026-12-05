@@ -253,7 +253,7 @@ export const AuditLogView: React.FC = () => {
             </table>
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 border-t border-[var(--app-border)]">
               <span className="text-xs font-bold text-[var(--app-text-muted)]">
-                عرض {Math.min(visibleLogs, filteredLogs.length).toLocaleString('ar-EG')} من {filteredLogs.length.toLocaleString('ar-EG')} حركة
+                عرض {Math.min(visibleLogs, filteredLogs.length).toLocaleString('ar-EG-u-nu-latn')} من {filteredLogs.length.toLocaleString('ar-EG-u-nu-latn')} حركة
               </span>
               {visibleLogs < filteredLogs.length && (
                 <button
@@ -261,7 +261,7 @@ export const AuditLogView: React.FC = () => {
                   onClick={() => setVisibleLogs((c) => c + LOGS_PAGE)}
                   className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-black bg-blue-600 text-white cursor-pointer"
                 >
-                  عرض المزيد ({(filteredLogs.length - visibleLogs).toLocaleString('ar-EG')} متبقي)
+                  عرض المزيد ({(filteredLogs.length - visibleLogs).toLocaleString('ar-EG-u-nu-latn')} متبقي)
                 </button>
               )}
             </div>

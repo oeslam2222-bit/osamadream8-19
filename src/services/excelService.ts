@@ -3119,14 +3119,14 @@ const MAX_EXPORT_ROWS = 50_000;
 function guardHugeExport(rowCount: number, label: string): boolean {
   if (rowCount <= MAX_EXPORT_ROWS) return true;
   const proceed = window.confirm(
-    `تصدير ${label} فيه ${rowCount.toLocaleString('ar-EG')} صف.\n` +
+    `تصدير ${label} فيه ${rowCount.toLocaleString('ar-EG-u-nu-latn')} صف.\n` +
     `Excel بيعمل الملف كله في الذاكرة، فعند الحجم ده الجهاز ممكن يعلّق أو يقفل التبويب.\n\n` +
     `تلغي وتضيّق الفلتر، ولا تكمل؟`
   );
   if (!proceed) {
     // نرجّع بدل ما نرمي: أزرار التصدير نداءات مباشرة في JSX من غير try/catch،
     // فرمي exception كان هيطلع كخطأ في الكونسول بس من غير أي رسالة للمستخدم.
-    console.info(`تم إلغاء تصدير ${label} (${rowCount.toLocaleString('ar-EG')} صف) بناءً على اختيار المستخدم.`);
+    console.info(`تم إلغاء تصدير ${label} (${rowCount.toLocaleString('ar-EG-u-nu-latn')} صف) بناءً على اختيار المستخدم.`);
     return false;
   }
   return true;
@@ -3746,7 +3746,7 @@ export function buildEndOfDayBranchWorkbook(input: EndOfDayReportInput): XLSX.Wo
     ['الفرع', branchName || 'الكل'],
     ['التاريخ', date || 'كل الفترات'],
     ['المستخدم', currentUser?.name || '—'],
-    ['وقت الاستخراج', new Date().toLocaleString('ar-EG')],
+    ['وقت الاستخراج', new Date().toLocaleString('ar-EG-u-nu-latn')],
     [],
     ['عدد الفواتير المعتمدة', approved.length],
     ['إجمالي قيمة الفواتير المعتمدة', approved.reduce((s, i) => s + (Number(i.estimatedGrandTotal) || 0), 0)],

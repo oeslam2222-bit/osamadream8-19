@@ -180,7 +180,7 @@ export function AnalyticsDashboard() {
     [],
   );
 
-  const dateLabel = new Intl.DateTimeFormat("ar-EG", {
+  const dateLabel = new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
     weekday: "long",
     day: "numeric",
     month: "long",

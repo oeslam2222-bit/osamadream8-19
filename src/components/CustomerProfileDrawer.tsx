@@ -890,7 +890,7 @@ export const CustomerProfileDrawer: React.FC<CustomerProfileDrawerProps> = ({
                         {customer.locationCapturedBy && (
                           <div className="text-[10px] text-slate-500 dark:text-slate-400">
                             تم التثبيت بواسطة: {customer.locationCapturedBy}
-                            {customer.locationCapturedAt && ` • ${new Date(customer.locationCapturedAt).toLocaleDateString('ar-EG')}`}
+                            {customer.locationCapturedAt && ` • ${new Date(customer.locationCapturedAt).toLocaleDateString('ar-EG-u-nu-latn')}`}
                           </div>
                         )}
                       </div>
@@ -1005,7 +1005,7 @@ export const CustomerProfileDrawer: React.FC<CustomerProfileDrawerProps> = ({
                               {inv.invoiceNumber}
                             </span>
                             <span className="text-[10px] font-bold text-slate-400">
-                              {inv.date || new Date(inv.createdAt || '').toLocaleDateString('ar-EG')}
+                              {inv.date || new Date(inv.createdAt || '').toLocaleDateString('ar-EG-u-nu-latn')}
                             </span>
                             <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full ${
                               isApproved ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :

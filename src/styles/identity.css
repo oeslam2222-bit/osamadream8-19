@@ -853,7 +853,7 @@ html:not(.dark) .ds-bottom__item[aria-current="page"] {
 .tg-login__foot {
   margin: 0;
   font-size: 10px;
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.65);
   font-weight: 700;
 }
 
@@ -925,7 +925,7 @@ html:not(.dark) .ds-bottom__item[aria-current="page"] {
 }
 
 .tg-login__label {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 800;
   color: #475569;
 }
@@ -981,6 +981,10 @@ html:not(.dark) .ds-bottom__item[aria-current="page"] {
 
 .tg-login__eye {
   position: absolute;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   inset-inline-end: 8px;
   background: transparent;
   border: 0;
@@ -999,6 +1003,8 @@ html:not(.dark) .ds-bottom__item[aria-current="page"] {
 
 .tg-login__remember {
   display: flex;
+  min-height: 44px;
+  align-items: center;
   align-items: center;
   gap: 7px;
   font-size: 11px;
@@ -1010,8 +1016,8 @@ html:not(.dark) .ds-bottom__item[aria-current="page"] {
 }
 
 .tg-login__checkbox {
-  width: 15px;
-  height: 15px;
+  width: 20px;
+  height: 20px;
   accent-color: #2563eb;
   cursor: pointer;
 }
@@ -1073,7 +1079,7 @@ html:not(.dark) .ds-bottom__item[aria-current="page"] {
   text-align: center;
   font-size: 11px;
   font-weight: 600;
-  color: #94a3b8;
+  color: #475569;
   line-height: 1.75;
 }
 
@@ -1179,6 +1185,10 @@ html.dark .tg-login__input:-webkit-autofill:focus {
 
 /* تابلت وموبايل */
 @media (max-width: 860px) {
+  .tg-login__brand {
+    display: none;
+  }
+
   .tg-login {
     padding: 12px;
     align-items: flex-start;

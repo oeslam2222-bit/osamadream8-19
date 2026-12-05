@@ -731,7 +731,7 @@ export async function exportPromotionsToExcel(promotions: PromotionOffer[]): Pro
   const wb = XLSX.utils.book_new();
 
   const titleRow = ['مجموعة الطنطاوي للتجارة والتوزيع — كشف العروض والخصومات الترويجية الرسمية'];
-  const dateRow = [`تاريخ الاستخراج: ${new Date().toLocaleDateString('ar-EG')}`, `إجمالي العروض: ${promotions.length} عرض`];
+  const dateRow = [`تاريخ الاستخراج: ${new Date().toLocaleDateString('ar-EG-u-nu-latn')}`, `إجمالي العروض: ${promotions.length} عرض`];
 
   const headers = [
     'Item number',

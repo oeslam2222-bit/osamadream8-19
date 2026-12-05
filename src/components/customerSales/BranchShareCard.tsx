@@ -38,7 +38,7 @@ export const BranchShareCard: React.FC<BranchShareCardProps> = ({
             توزيع المبيعات حسب الفروع
           </h3>
           <p className="text-[11px] text-slate-500 mt-1">
-            {branches.length.toLocaleString('ar-EG')} فرع / مخزن • {totalCustomers} عميل
+            {branches.length.toLocaleString('ar-EG-u-nu-latn')} فرع / مخزن • {totalCustomers} عميل
           </p>
         </div>
         <span className="text-[10px] font-bold px-2 py-1 rounded-lg bg-slate-100 text-slate-500">

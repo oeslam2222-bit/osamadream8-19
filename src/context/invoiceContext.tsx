@@ -75,7 +75,7 @@ export function InvoiceProvider({ children }: { children: React.ReactNode }) {
         customerId: orderData.customerId || '',
         customerName: orderData.customerName || 'عميل',
         date: new Date().toISOString().split('T')[0],
-        time: new Date().toLocaleTimeString('ar-EG'),
+        time: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
         items: orderData.items || [],
         subtotal: orderData.total || 0,
         totalCartons: orderData.totalCartons || 0,

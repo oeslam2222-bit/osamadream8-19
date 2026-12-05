@@ -1105,7 +1105,7 @@ export const ManagementDashboard: React.FC<ManagementDashboardProps> = ({ onNavi
             ))}
           </div>
           <span className="text-[10px] font-bold text-blue-soft3">
-            {filteredData.targets.length.toLocaleString('ar-EG')} هدف · {filteredData.forecasts.length.toLocaleString('ar-EG')} توقع · {filteredData.visits.length.toLocaleString('ar-EG')} زيارة
+            {filteredData.targets.length.toLocaleString('ar-EG-u-nu-latn')} هدف · {filteredData.forecasts.length.toLocaleString('ar-EG-u-nu-latn')} توقع · {filteredData.visits.length.toLocaleString('ar-EG-u-nu-latn')} زيارة
           </span>
         </div>
       </section>
@@ -1200,7 +1200,7 @@ export const ManagementDashboard: React.FC<ManagementDashboardProps> = ({ onNavi
           </div>
           <div className="mt-2.5 pt-2 border-t border-slate-100">
             <div className="text-[10px] text-[var(--app-navy-text)] font-bold">
-              مسودة/مطلوب تعديله: {formatCurrency(metrics.forecastNeedsAttention)} · {metrics.forecastNeedsAttentionCount.toLocaleString('ar-EG')} سجل
+              مسودة/مطلوب تعديله: {formatCurrency(metrics.forecastNeedsAttention)} · {metrics.forecastNeedsAttentionCount.toLocaleString('ar-EG-u-nu-latn')} سجل
             </div>
           </div>
         </article>
@@ -1218,7 +1218,7 @@ export const ManagementDashboard: React.FC<ManagementDashboardProps> = ({ onNavi
               {formatCurrency(metrics.totalDues)}
             </div>
             <div className="text-[11px] text-slate-500 font-medium">
-              على {metrics.customersWithDues.toLocaleString('ar-EG')} عميل ضمن النطاق
+              على {metrics.customersWithDues.toLocaleString('ar-EG-u-nu-latn')} عميل ضمن النطاق
             </div>
           </div>
           <div className="mt-2.5 pt-2 border-t border-slate-100">
@@ -1265,10 +1265,10 @@ export const ManagementDashboard: React.FC<ManagementDashboardProps> = ({ onNavi
               </span>
             </div>
             <div className="font-mono font-black text-base sm:text-lg text-[var(--app-ok-text)]">
-              {metrics.completedVisits.toLocaleString('ar-EG')}
+              {metrics.completedVisits.toLocaleString('ar-EG-u-nu-latn')}
             </div>
             <div className="text-[11px] text-slate-500 font-medium">
-              من {metrics.executionScopeVisits.toLocaleString('ar-EG')} مستحقة التنفيذ
+              من {metrics.executionScopeVisits.toLocaleString('ar-EG-u-nu-latn')} مستحقة التنفيذ
             </div>
           </div>
           <div className="mt-2.5 pt-2 border-t border-slate-100">

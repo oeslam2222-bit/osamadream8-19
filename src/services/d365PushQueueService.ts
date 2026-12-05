@@ -82,7 +82,7 @@ function mapResponse(data: any): D365QueueOutcome {
     return {
       state: 'sent',
       message: `تم إنشاء أمر البيع${salesOrder ? ` #${salesOrder}` : ''} في Dynamics${
-        orderTotal !== undefined ? ` بإجمالي ${orderTotal.toLocaleString('ar-EG')}` : ''
+        orderTotal !== undefined ? ` بإجمالي ${orderTotal.toLocaleString('ar-EG-u-nu-latn')}` : ''
       } ✅${mock ? ' (رد تجريبي — لم يُرسل فعلياً)' : ''}`,
       invoiceNumber,
       salesOrder,

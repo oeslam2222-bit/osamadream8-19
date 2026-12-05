@@ -47,7 +47,7 @@ const egp = (v: number) => `${v.toLocaleString("en-US")} ج.م`;
 const fmtDate = (iso: string) => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "short" }).format(d);
+  return new Intl.DateTimeFormat("ar-EG-u-nu-latn", { day: "numeric", month: "short" }).format(d);
 };
 
 const statusChip: Record<CustomerStatus, string> = {

@@ -368,7 +368,7 @@ export function formatDynamicsReceipt(receipt?: DynamicsSyncReceipt | null): str
     const num = Number(receipt.totalAmount);
     head.push(
       `الإجمالي ${
-        Number.isFinite(num) ? num.toLocaleString('ar-EG', { minimumFractionDigits: 2 }) : String(receipt.totalAmount)
+        Number.isFinite(num) ? num.toLocaleString('ar-EG-u-nu-latn', { minimumFractionDigits: 2 }) : String(receipt.totalAmount)
       }${receipt.currency ? ` ${receipt.currency}` : ''}`
     );
   }
@@ -379,8 +379,8 @@ export function formatDynamicsReceipt(receipt?: DynamicsSyncReceipt | null): str
       const price = Number(line.salesPrice);
       const amount = Number(line.lineAmount);
       return `${line.itemNumber || '—'}: ${line.quantity} ${line.salesUnit || ''}${
-        Number.isFinite(price) ? ` × ${price.toLocaleString('ar-EG')}` : ''
-      }${Number.isFinite(amount) ? ` = ${amount.toLocaleString('ar-EG')}` : ''}`;
+        Number.isFinite(price) ? ` × ${price.toLocaleString('ar-EG-u-nu-latn')}` : ''
+      }${Number.isFinite(amount) ? ` = ${amount.toLocaleString('ar-EG-u-nu-latn')}` : ''}`;
     })
     .join(' | ');
 
@@ -479,9 +479,9 @@ function buildEmailContent(
   <!-- البيانات المالية -->
   <div style="background-color: #f8fafc; border-right: 4px solid #059669; padding: 12px 16px; margin-bottom: 16px; border-radius: 4px;">
     <h3 style="margin: 0 0 8px 0; color: #065f46; font-size: 15px;">💰 البيانات المالية</h3>
-    <p style="margin: 4px 0; font-size: 14px;"><strong>المديونية:</strong> ${debtAmount.toLocaleString('ar-EG')} جنيه</p>
-    <p style="margin: 4px 0; font-size: 14px;"><strong>المبلغ المستحق:</strong> ${dueAmount.toLocaleString('ar-EG')} جنيه</p>
-    <p style="margin: 4px 0; font-size: 14px;"><strong>الإجمالي:</strong> ${totalAmount.toLocaleString('ar-EG')} جنيه</p>
+    <p style="margin: 4px 0; font-size: 14px;"><strong>المديونية:</strong> ${debtAmount.toLocaleString('ar-EG-u-nu-latn')} جنيه</p>
+    <p style="margin: 4px 0; font-size: 14px;"><strong>المبلغ المستحق:</strong> ${dueAmount.toLocaleString('ar-EG-u-nu-latn')} جنيه</p>
+    <p style="margin: 4px 0; font-size: 14px;"><strong>الإجمالي:</strong> ${totalAmount.toLocaleString('ar-EG-u-nu-latn')} جنيه</p>
   </div>
 
   <!-- بيانات الاعتماد -->
@@ -590,7 +590,7 @@ export async function sendOrderToMicrosoft365(
       message:
         'الإرسال المباشر من المتصفح مقفول — الطلبية بتتبعت من طابور السيرفر الآمن. اضغط «إرسال الطلبية للنظام» تاني.',
       error: 'BROWSER_DISPATCH_DISABLED',
-      timestamp: new Date().toLocaleTimeString('ar-EG'),
+      timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
     };
   }
 
@@ -620,7 +620,7 @@ export async function sendOrderToMicrosoft365(
       success: false,
       message: failure.message,
       error: failure.detail,
-      timestamp: new Date().toLocaleTimeString('ar-EG'),
+      timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
     };
   };
 
@@ -640,7 +640,7 @@ export async function sendOrderToMicrosoft365(
       success: false,
       message: dispatchGate.reason,
       error: `DISPATCH_BLOCKED_NOT_APPROVED (lifecycle=${lifecycle}): ${dispatchGate.reason}`,
-      timestamp: new Date().toLocaleTimeString('ar-EG'),
+      timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
     };
   }
 
@@ -840,7 +840,7 @@ export async function sendOrderToMicrosoft365(
         success: false,
         message: failure.message,
         error: failure.detail,
-        timestamp: new Date().toLocaleTimeString('ar-EG'),
+        timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
       };
       // A timed-out request may still reach the flow, so the dispatch is not
       // recorded as sent: the user must be able to retry immediately.
@@ -883,7 +883,7 @@ export async function sendOrderToMicrosoft365(
           statusCode: response.status,
           message: failure.message,
           error: failure.detail,
-          timestamp: new Date().toLocaleTimeString('ar-EG'),
+          timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
           receipt: { ...receipt, verified: false, problems: verification.problems },
           verified: false,
           problems: verification.problems,
@@ -899,7 +899,7 @@ export async function sendOrderToMicrosoft365(
           success: true,
           statusCode: response.status,
           message: msg,
-          timestamp: new Date().toLocaleTimeString('ar-EG'),
+          timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
           verified: false,
           problems: verification.problems,
         };
@@ -914,7 +914,7 @@ export async function sendOrderToMicrosoft365(
         message: `تم إنشاء أمر البيع #${safeInvNum} في Dynamics وتأكيد ${
           receipt.lines.length
         } سطر داخل النظام! 📨${receiptText ? ` — ${receiptText}` : ''}${totalNote} (${allEmails || 'بدون بريد محدد'})`,
-        timestamp: new Date().toLocaleTimeString('ar-EG'),
+        timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
         receipt: verifiedReceipt,
         verified: true,
         problems: verification.problems,
@@ -932,7 +932,7 @@ export async function sendOrderToMicrosoft365(
         statusCode: response.status,
         message: failure.message,
         error: failure.detail,
-        timestamp: new Date().toLocaleTimeString('ar-EG'),
+        timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
       };
       unmarkInvoiceDispatched(invoice.id);
       saveOrderDispatchRecord(invoice.id, false, `${failure.code}: HTTP ${response.status}: ${errText}`);
@@ -944,7 +944,7 @@ export async function sendOrderToMicrosoft365(
       success: false,
       message: 'فشل الاتصال برابط مايكروسوفت Power Automate',
       error: err?.message || String(err),
-      timestamp: new Date().toLocaleTimeString('ar-EG'),
+      timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
     };
     unmarkInvoiceDispatched(invoice.id);
     saveOrderDispatchRecord(invoice.id, false, err?.message || String(err));
@@ -987,7 +987,7 @@ export async function testMicrosoftWebhookConnection(): Promise<MicrosoftSyncRes
       payment_method: 'نقدي (كاش)',
       invoice_number: 'TEST-001',
       invoice_date: new Date().toISOString().slice(0, 10),
-      invoice_time: new Date().toLocaleTimeString('ar-EG'),
+      invoice_time: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
       total_cartons: '0',
       total_pieces: '0',
       subtotal: '1.0',

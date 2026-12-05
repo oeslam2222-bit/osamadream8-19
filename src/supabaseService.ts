@@ -394,7 +394,7 @@ export async function testSupabaseConnection(): Promise<SupabaseSyncStatus> {
       targetsCount,
       pingMs,
       invoicesTableState: resolveInvoicesTableState(invoicesResult, ordersResult),
-      lastSyncTime: new Date().toLocaleTimeString('ar-EG'),
+      lastSyncTime: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
     };
   } catch (err: any) {
     return {

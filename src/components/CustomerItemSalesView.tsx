@@ -441,7 +441,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
           setSyncSuccessMsg(
             aggRes.fromCache
               ? 'الشبكة ضعيفة — تم عرض الأرقام النهائية من الكاش المحلي دون انتظار.'
-              : `تم تحميل الأرقام النهائية المجمّعة (${totalRowsAgg.toLocaleString('ar-EG')} حركة مجمّعة في ملخص خفيف).`
+              : `تم تحميل الأرقام النهائية المجمّعة (${totalRowsAgg.toLocaleString('ar-EG-u-nu-latn')} حركة مجمّعة في ملخص خفيف).`
           );
           return;
         }
@@ -484,8 +484,8 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
         setItemSalesSyncMeta({ lastCountCheckAt: new Date().toISOString() });
         setSyncSuccessMsg(
           viewRes.partial
-            ? `الشبكة ضعيفة — تم جلب ${aggregatedAsRecords.length.toLocaleString('ar-EG')} صف مجمّع جزئياً وحفظها محلياً.`
-            : `تم عرض ${aggregatedAsRecords.length.toLocaleString('ar-EG')} صف مجمّع (الأرقام النهائية بنطاق صلاحياتك).`
+            ? `الشبكة ضعيفة — تم جلب ${aggregatedAsRecords.length.toLocaleString('ar-EG-u-nu-latn')} صف مجمّع جزئياً وحفظها محلياً.`
+            : `تم عرض ${aggregatedAsRecords.length.toLocaleString('ar-EG-u-nu-latn')} صف مجمّع (الأرقام النهائية بنطاق صلاحياتك).`
         );
         return;
       }
@@ -499,7 +499,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
           setSupabaseCount(compacted.length);
           void saveScopedCompactItemSalesCache(compactCacheKey, compacted);
           setSyncSuccessMsg(
-            `تم تحميل وتجميع ${compacted.length.toLocaleString('ar-EG')} صف خاص بك.`
+            `تم تحميل وتجميع ${compacted.length.toLocaleString('ar-EG-u-nu-latn')} صف خاص بك.`
           );
           return;
         }
@@ -551,7 +551,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
 
   const handlePushToSupabase = async () => {
     if (salesRecords.length === 0) {
-      setSyncErrorMsg('لا توجد سجلات مبيعات لرفعها إلى Supabase');
+      setSyncErrorMsg('لا توجد سجلات مبيعات لرفعها إلى السحاب');
       return;
     }
     setIsSupabasePushing(true);
@@ -564,14 +564,14 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
       if (res.success) {
         setSupabaseCount(res.syncedCount);
         setSyncSuccessMsg(
-          `تم بنجاح رفع ومزامنة ${res.syncedCount.toLocaleString('ar-EG')} حركة إلى جدول customer_item_sales في Supabase!` +
+          `تم بنجاح رفع ومزامنة ${res.syncedCount.toLocaleString('ar-EG-u-nu-latn')} حركة إلى جدول customer_item_sales في السحاب!` +
             (res.prunedCount && res.prunedCount > 0
-              ? ` وتم تنظيف ${res.prunedCount.toLocaleString('ar-EG')} صف قديم بكمية/مبلغ صفر.`
+              ? ` وتم تنظيف ${res.prunedCount.toLocaleString('ar-EG-u-nu-latn')} صف قديم بكمية/مبلغ صفر.`
               : '') +
             ' أصبحت البيانات متطابقة سحابياً.'
         );
       } else {
-        setSyncErrorMsg(res.error || 'فشلت المزامنة مع Supabase');
+        setSyncErrorMsg(res.error || 'فشلت المزامنة مع السحاب');
       }
     } finally {
       setIsSupabasePushing(false);
@@ -592,7 +592,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
         setSupabaseCount(res.sales.length);
         await saveCustomerItemSales(res.sales);
         publishItemSalesAggregates(res.sales);
-        setSyncSuccessMsg(`تم بنجاح جلب ${res.sales.length.toLocaleString('ar-EG')} حركة من Supabase وحفظها محلياً.`);
+        setSyncSuccessMsg(`تم بنجاح جلب ${res.sales.length.toLocaleString('ar-EG-u-nu-latn')} حركة من Supabase وحفظها محلياً.`);
       }
     } finally {
       setIsSupabaseFetching(false);
@@ -640,7 +640,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
       }
 
       const monthText = importedMonths.length > 0 ? importedMonths.map((m) => MONTH_NAMES_MAP[m] || m).join('، ') : 'غير محدد';
-      setSyncSuccessMsg(`تم استيراد ${enriched.length.toLocaleString('ar-EG')} سجل من شيت مبيعات الأصناف (${monthText}) ودمجها مع السجل الشهري.`);
+      setSyncSuccessMsg(`تم استيراد ${enriched.length.toLocaleString('ar-EG-u-nu-latn')} سجل من شيت مبيعات الأصناف (${monthText}) ودمجها مع السجل الشهري.`);
 
       // مزامنة الدفعة المرفوعة مع قاعدة البيانات السحابية بالخلفية عند الإمكان
       pushCustomerItemSalesToSupabase(enriched)
@@ -700,7 +700,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     await saveCustomerItemSales(res.enriched);
     setSalesRecords(res.enriched);
     setSyncSuccessMsg(
-      `تم بنجاح مطابقة كود العميل بقاعدة العملاء لـ (${res.distinctCustomersMatched.toLocaleString('ar-EG')} عميل) وتثبيت فروعهم ومناديبهم في (${res.matchedRecordsCount.toLocaleString('ar-EG')} حركة مبيعات)!`
+      `تم بنجاح مطابقة كود العميل بقاعدة العملاء لـ (${res.distinctCustomersMatched.toLocaleString('ar-EG-u-nu-latn')} عميل) وتثبيت فروعهم ومناديبهم في (${res.matchedRecordsCount.toLocaleString('ar-EG-u-nu-latn')} حركة مبيعات)!`
     );
     setSyncErrorMsg(null);
   };
@@ -1438,19 +1438,19 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               {salesRecords.length > 0 && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[var(--app-warn-tint)] rounded-lg text-[var(--app-warn-text)] font-bold border border-[var(--app-warn-line)]">
                   <CheckCircle2 className="w-3.5 h-3.5 text-[var(--app-warn-text)]" />
-                  {salesRecords.length.toLocaleString('ar-EG')} حركة بيع منفذة
+                  {salesRecords.length.toLocaleString('ar-EG-u-nu-latn')} حركة بيع منفذة
                 </span>
               )}
               {supabaseCount !== null && supabaseCount > 0 && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[var(--app-navy-tint)] rounded-lg text-[var(--app-navy-text)] font-bold border border-[var(--app-navy-line)]">
                   <CheckCircle2 className="w-3.5 h-3.5 text-[var(--app-navy-text)]" />
-                  مزامنة Supabase: {supabaseCount.toLocaleString('ar-EG')} حركة سحابياً
+                  مزامنة السحاب: {supabaseCount.toLocaleString('ar-EG-u-nu-latn')} حركة سحابياً
                 </span>
               )}
               {supabaseCount === 0 && salesRecords.length > 0 && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[var(--app-risk-tint)] rounded-lg text-[var(--app-risk-text)] font-bold border border-[var(--app-risk-line)]">
                   <AlertTriangle className="w-3.5 h-3.5 text-[var(--app-risk-text)]" />
-                  قاعدة Supabase فارغة (0) — يلزم المزامنة السحابية
+                  قاعدة السحاب فارغة (0) — يلزم المزامنة السحابية
                 </span>
               )}
               {lastSyncAt && (
@@ -1477,7 +1477,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-white/85 mt-0.5">
-                  تم ربط <strong>{customerLinkStats.linkedCustomers.toLocaleString('ar-EG')}</strong> عميل وتحديد فروعهم (المخزن) ومناديبهم المعتمدين تلقائياً عبر مطابقة كود العميل (Customer Account).
+                  تم ربط <strong>{customerLinkStats.linkedCustomers.toLocaleString('ar-EG-u-nu-latn')}</strong> عميل وتحديد فروعهم (المخزن) ومناديبهم المعتمدين تلقائياً عبر مطابقة كود العميل (Customer Account).
                 </p>
               </div>
             </div>
@@ -1514,7 +1514,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
             <AlertTriangle className="w-6 h-6 text-[var(--app-warn-text)] shrink-0 mt-0.5" />
             <div>
               <h3 className="font-black text-sm sm:text-base">
-                تم حفظ {salesRecords.length.toLocaleString('ar-EG')} حركة بيع في النظام بنجاح!
+                تم حفظ {salesRecords.length.toLocaleString('ar-EG-u-nu-latn')} حركة بيع في النظام بنجاح!
               </h3>
               <p className="text-xs text-[var(--app-warn-text)] mt-1 leading-relaxed">
                 الحركات الحالية لا تطابق اسم المندوب أو الفرع الخاص بالحساب المسجل به حالياً ({currentUser?.name || 'مستخدم غير محدد'} - {currentUser?.role || 'sales_rep'}).
@@ -1536,7 +1536,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
         <div className="bg-[var(--app-navy-tint)] border border-[var(--app-navy-line)] rounded-2xl p-3 flex items-center justify-between gap-2 text-[var(--app-navy-text)] text-xs">
           <span className="font-bold flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5 text-[var(--app-navy-text)]" />
-            يتم حالياً عرض كافة مبيعات الجمهورية والشركة ({salesRecords.length.toLocaleString('ar-EG')} حركة) متجاوزاً قيود المندوب.
+            يتم حالياً عرض كافة مبيعات الجمهورية والشركة ({salesRecords.length.toLocaleString('ar-EG-u-nu-latn')} حركة) متجاوزاً قيود المندوب.
           </span>
           <button
             type="button"
@@ -1559,14 +1559,14 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
               <div className="space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="font-black text-base sm:text-lg text-white">
-                    البيانات محفوظة على جهازك محلياً فقط — قاعدة Supabase السحابية لا تزال فارغة (0 سجل)!
+                    البيانات محفوظة على جهازك محلياً فقط — قاعدة السحاب السحابية لا تزال فارغة (0 سجل)!
                   </h3>
                   <span className="bg-white/25 px-2.5 py-0.5 rounded-full text-[11px] font-black border border-white/30">
                     تنبيه مزامنة سحابية
                   </span>
                 </div>
                 <p className="text-xs sm:text-sm text-[#d97706] max-w-3xl leading-relaxed">
-                  شاشتك تعرض حالياً <strong>{salesRecords.length.toLocaleString('ar-EG')}</strong> حركة بيع (مخزنة في ذاكرة المتصفح)، بينما جدول <code className="bg-black/20 px-1.5 py-0.5 rounded text-[#d97706] font-mono">customer_item_sales</code> والـ View <code className="bg-black/20 px-1.5 py-0.5 rounded text-[#d97706] font-mono">view_customer_monthly_item_sales</code> في Supabase فارغين تماماً. اضغط على الزر المقابل لحفظها سحابياً فوراً ليتم ملء الجداول السحابية بالكامل.
+                  شاشتك تعرض حالياً <strong>{salesRecords.length.toLocaleString('ar-EG-u-nu-latn')}</strong> حركة بيع (مخزنة في ذاكرة المتصفح)، بينما جدول <code className="bg-black/20 px-1.5 py-0.5 rounded text-[#d97706] font-mono">customer_item_sales</code> والـ View <code className="bg-black/20 px-1.5 py-0.5 rounded text-[#d97706] font-mono">view_customer_monthly_item_sales</code> في السحاب فارغين تماماً. اضغط على الزر المقابل لحفظها سحابياً فوراً ليتم ملء الجداول السحابية بالكامل.
                 </p>
               </div>
             </div>
@@ -1580,13 +1580,13 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                 <>
                   <Loader2 className="w-5 h-5 text-[var(--app-warn-text)] animate-spin" />
                   <span>
-                    جاري الرفع سحابياً {supabasePushProgress ? `(${supabasePushProgress.synced.toLocaleString('ar-EG')} / ${supabasePushProgress.total.toLocaleString('ar-EG')})` : '...'}
+                    جاري الرفع سحابياً {supabasePushProgress ? `(${supabasePushProgress.synced.toLocaleString('ar-EG-u-nu-latn')} / ${supabasePushProgress.total.toLocaleString('ar-EG-u-nu-latn')})` : '...'}
                   </span>
                 </>
               ) : (
                 <>
                   <CloudUpload className="w-5 h-5 text-[var(--app-warn-text)]" />
-                  <span>حفظ ومزامنة ({salesRecords.length.toLocaleString('ar-EG')}) حركة إلى Supabase الآن</span>
+                  <span>حفظ ومزامنة ({salesRecords.length.toLocaleString('ar-EG-u-nu-latn')}) حركة إلى السحاب الآن</span>
                 </>
               )}
             </button>
@@ -1669,7 +1669,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                 <span>
                   {isSupabaseFetching
                     ? 'جاري الجلب من Supabase...'
-                    : `جلب (${supabaseCount.toLocaleString('ar-EG')}) حركة محفوظة في Supabase السحابي`}
+                    : `جلب (${supabaseCount.toLocaleString('ar-EG-u-nu-latn')}) حركة محفوظة في السحاب السحابي`}
                 </span>
               </button>
             )}
@@ -1858,7 +1858,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                     <div className="text-[9.5px] text-slate-400 font-mono">
                       كود: {customer.customerAccount || '—'} •
                       {formatCurrency(customer.totalAmount)} •
-                      {customer.totalQuantity.toLocaleString('ar-EG')} كرتونة
+                      {customer.totalQuantity.toLocaleString('ar-EG-u-nu-latn')} كرتونة
                     </div>
                   </button>
                 ))}
@@ -2125,7 +2125,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                     {formatCurrency(selectedSearchCustomer.totalAmount)}
                   </div>
                   <div className="text-[9px] text-slate-400">
-                    {selectedSearchCustomer.totalQuantity.toLocaleString('ar-EG')} كرتونة •
+                    {selectedSearchCustomer.totalQuantity.toLocaleString('ar-EG-u-nu-latn')} كرتونة •
                     {selectedSearchCustomer.distinctItemsCount} صنف
                   </div>
                 </div>
@@ -2150,7 +2150,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                           {formatCurrency(selectedSearchCustomer.items[0].totalAmount)}
                         </div>
                         <div className="text-[9px] text-slate-600">
-                          {selectedSearchCustomer.items[0].totalQuantity.toLocaleString('ar-EG')} كرتونة
+                          {selectedSearchCustomer.items[0].totalQuantity.toLocaleString('ar-EG-u-nu-latn')} كرتونة
                         </div>
                       </div>
                       {selectedSearchCustomer.totalAmount > 0 && (
@@ -2192,7 +2192,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                           </div>
                           <div className="flex justify-between text-[8.5px] text-slate-400 mt-0.5">
                             <span>{formatCurrency(item.totalAmount)}</span>
-                            <span>{item.totalQuantity.toLocaleString('ar-EG')} كرتونة</span>
+                            <span>{item.totalQuantity.toLocaleString('ar-EG-u-nu-latn')} كرتونة</span>
                           </div>
                         </div>
                       );
@@ -2231,7 +2231,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                           >
                             {hasSales ? formatCompactAmount(amount) : '—'}
                           </div>
-                          <div className="text-[8px]">{hasSales ? qty.toLocaleString('ar-EG') : '0'} ك</div>
+                          <div className="text-[8px]">{hasSales ? qty.toLocaleString('ar-EG-u-nu-latn') : '0'} ك</div>
                         </div>
                       );
                     })}
@@ -2393,7 +2393,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                                 {cell ? (
                                   <div className="leading-tight">
                                     <div className="font-mono font-black text-[var(--app-text)] tabular-nums whitespace-nowrap">{formatCurrency(cell.amount)}</div>
-                                    <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(cell.quantity).toLocaleString('ar-EG')} كرتونة</div>
+                                    <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(cell.quantity).toLocaleString('ar-EG-u-nu-latn')} كرتونة</div>
                                   </div>
                                 ) : <span className="text-[var(--app-text-muted)]">—</span>}
                               </td>
@@ -2401,7 +2401,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                           })}
                           <td className="px-4 py-3 text-left">
                             <div className="font-mono font-black text-[var(--app-text)] tabular-nums whitespace-nowrap">{formatCurrency(row.totalAmount)}</div>
-                            <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(row.totalQty).toLocaleString('ar-EG')} كرتونة</div>
+                            <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(row.totalQty).toLocaleString('ar-EG-u-nu-latn')} كرتونة</div>
                           </td>
                         </tr>
                       )}
@@ -2453,7 +2453,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                                 {cell ? (
                                   <div className="leading-tight">
                                     <div className="font-mono font-black text-[var(--app-text)] tabular-nums whitespace-nowrap">{formatCurrency(cell.amount)}</div>
-                                    <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(cell.quantity).toLocaleString('ar-EG')} كرتونة</div>
+                                    <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(cell.quantity).toLocaleString('ar-EG-u-nu-latn')} كرتونة</div>
                                   </div>
                                 ) : <span className="text-[var(--app-text-muted)]">—</span>}
                               </td>
@@ -2461,7 +2461,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                           })}
                           <td className="px-4 py-3 text-left">
                             <div className="font-mono font-black text-[var(--app-text)] tabular-nums whitespace-nowrap">{formatCurrency(row.totalAmount)}</div>
-                            <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(row.totalQty).toLocaleString('ar-EG')} كرتونة</div>
+                            <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(row.totalQty).toLocaleString('ar-EG-u-nu-latn')} كرتونة</div>
                           </td>
                         </tr>
                       )}
@@ -2515,7 +2515,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                                 {cell ? (
                                   <div className="leading-tight">
                                     <div className="font-mono font-black text-[var(--app-text)] tabular-nums whitespace-nowrap">{formatCurrency(cell.amount)}</div>
-                                    <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(cell.quantity).toLocaleString('ar-EG')}</div>
+                                    <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(cell.quantity).toLocaleString('ar-EG-u-nu-latn')}</div>
                                   </div>
                                 ) : <span className="text-[var(--app-text-muted)]">—</span>}
                               </td>
@@ -2523,7 +2523,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                           })}
                           <td className="px-4 py-3 text-left">
                             <div className="font-mono font-black text-[var(--app-text)] tabular-nums whitespace-nowrap">{formatCurrency(row.totalAmount)}</div>
-                            <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(row.totalQty).toLocaleString('ar-EG')}</div>
+                            <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(row.totalQty).toLocaleString('ar-EG-u-nu-latn')}</div>
                           </td>
                         </tr>
                       )}
@@ -2577,7 +2577,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                                 {cell ? (
                                   <div className="leading-tight">
                                     <div className="font-mono font-black text-[var(--app-text)] tabular-nums whitespace-nowrap">{formatCurrency(cell.amount)}</div>
-                                    <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(cell.quantity).toLocaleString('ar-EG')} كرتونة</div>
+                                    <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(cell.quantity).toLocaleString('ar-EG-u-nu-latn')} كرتونة</div>
                                   </div>
                                 ) : <span className="text-[var(--app-text-muted)]">—</span>}
                               </td>
@@ -2585,7 +2585,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                           })}
                           <td className="px-4 py-3 text-left">
                             <div className="font-mono font-black text-[var(--app-text)] tabular-nums whitespace-nowrap">{formatCurrency(row.totalAmount)}</div>
-                            <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(row.totalQty).toLocaleString('ar-EG')} كرتونة</div>
+                            <div className="text-[10px] font-bold text-[var(--app-text-muted)] tabular-nums">{Math.round(row.totalQty).toLocaleString('ar-EG-u-nu-latn')} كرتونة</div>
                           </td>
                         </tr>
                       )}

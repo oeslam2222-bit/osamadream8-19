@@ -120,7 +120,7 @@ export const ProductVariantPicker: React.FC<ProductVariantPickerProps> = ({
                   active ? 'text-white/80' : 'text-[var(--app-text-muted)]'
                 }`}
               >
-                {unified ? `#${unified}` : '—'} · {Math.round(stock).toLocaleString('ar-EG')} ك
+                {unified ? `#${unified}` : '—'} · {Math.round(stock).toLocaleString('ar-EG-u-nu-latn')} ك
               </span>
             </button>
           );
@@ -160,7 +160,7 @@ export const ProductVariantPicker: React.FC<ProductVariantPickerProps> = ({
                   stock > 0 ? 'text-[var(--app-ok-text)]' : 'text-[var(--app-text-muted)]'
                 }`}
               >
-                {Math.round(stock).toLocaleString('ar-EG')}
+                {Math.round(stock).toLocaleString('ar-EG-u-nu-latn')}
               </div>
             </div>
           );
@@ -174,7 +174,7 @@ export const ProductVariantPicker: React.FC<ProductVariantPickerProps> = ({
         >
           <div className="text-[8.5px] text-[var(--app-text-muted)]">أكتوبر</div>
           <div className="font-mono font-black text-[9.5px] text-[var(--app-navy-text)]">
-            {Math.round(variantBranchStock(product, OCTOBER_KEY)).toLocaleString('ar-EG')}
+            {Math.round(variantBranchStock(product, OCTOBER_KEY)).toLocaleString('ar-EG-u-nu-latn')}
           </div>
         </div>
       </div>

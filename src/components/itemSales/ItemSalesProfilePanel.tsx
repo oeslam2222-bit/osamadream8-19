@@ -19,7 +19,7 @@ const compactAmount = (value: number): string => {
   if (!Number.isFinite(value) || value <= 0) return '—';
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}م`;
   if (value >= 1_000) return `${Math.round(value / 1_000)}أ`;
-  return Math.round(value).toLocaleString('ar-EG');
+  return Math.round(value).toLocaleString('ar-EG-u-nu-latn');
 };
 
 interface ItemSalesProfilePanelProps {
@@ -260,7 +260,7 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
             {title}
           </h3>
           <p className="text-[10.5px] font-bold text-[var(--app-text-muted)] mt-0.5">
-            {subtitle || `${scoped.length.toLocaleString('ar-EG')} حركة من شيت مبيعات الأصناف`}
+            {subtitle || `${scoped.length.toLocaleString('ar-EG-u-nu-latn')} حركة من شيت مبيعات الأصناف`}
           </p>
         </div>
         <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-[var(--app-primary-tint)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]">
@@ -280,13 +280,13 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
         <div className="isp-k isp-k--qty rounded-xl border border-[var(--app-border)] bg-[var(--app-card-secondary)] p-2.5">
           <div className="text-[9.5px] font-bold text-[var(--app-text-muted)]">عدد القطع</div>
           <div className="text-[13px] font-black font-mono text-[var(--app-text)] mt-0.5">
-            {Math.round(summary.quantity).toLocaleString('ar-EG')}
+            {Math.round(summary.quantity).toLocaleString('ar-EG-u-nu-latn')}
           </div>
         </div>
         <div className="isp-k isp-k--items rounded-xl border border-[var(--app-border)] bg-[var(--app-card-secondary)] p-2.5">
           <div className="text-[9.5px] font-bold text-[var(--app-text-muted)]">الأصناف المتحركة</div>
           <div className="text-[13px] font-black font-mono text-[var(--app-text)] mt-0.5">
-            {summary.itemCount.toLocaleString('ar-EG')}
+            {summary.itemCount.toLocaleString('ar-EG-u-nu-latn')}
           </div>
         </div>
         <div className="isp-k isp-k--cust rounded-xl border border-[var(--app-border)] bg-[var(--app-card-secondary)] p-2.5">
@@ -294,7 +294,7 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
             <Users className="w-3 h-3" /> العملاء
           </div>
           <div className="text-[13px] font-black font-mono text-[var(--app-text)] mt-0.5">
-            {summary.customers.toLocaleString('ar-EG')}
+            {summary.customers.toLocaleString('ar-EG-u-nu-latn')}
           </div>
         </div>
       </div>
@@ -396,7 +396,7 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
                     active ? 'text-[var(--app-primary-text)]' : 'text-[var(--app-text-muted)]'
                   }`}
                 >
-                  {active ? Math.round(amount / 1000).toLocaleString('ar-EG') + 'ألف' : '—'}
+                  {active ? Math.round(amount / 1000).toLocaleString('ar-EG-u-nu-latn') + 'ألف' : '—'}
                 </div>
               </div>
             );

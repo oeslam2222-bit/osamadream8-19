@@ -261,7 +261,7 @@ export function referCustomerToLegal(params: {
   }
 
   const now = new Date();
-  const formattedDate = `${now.toISOString().split('T')[0]} ${now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`;
+  const formattedDate = `${now.toISOString().split('T')[0]} ${now.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}`;
 
   const debt = params.totalDebt ?? params.customer.currentBalance ?? params.customer.balance ?? 0;
   const overdue = params.overdueAmount ?? params.customer.totalOverdueAndDue ?? params.customer.overdueBalance ?? debt;
@@ -328,7 +328,7 @@ export function approveReferralByBranchManager(
   if (cIndex === -1) return { success: false, message: 'الملف القانوني غير موجود' };
 
   const now = new Date();
-  const formattedDate = `${now.toISOString().split('T')[0]} ${now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`;
+  const formattedDate = `${now.toISOString().split('T')[0]} ${now.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}`;
 
   const currentCase = cases[cIndex];
   const updatedCase: LegalCase = {
@@ -373,7 +373,7 @@ export function addLegalStatement(
   if (cIndex === -1) return { success: false, message: 'الملف غير موجود' };
 
   const now = new Date();
-  const formattedDate = `${now.toISOString().split('T')[0]} ${now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`;
+  const formattedDate = `${now.toISOString().split('T')[0]} ${now.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}`;
 
   const currentCase = cases[cIndex];
   const newStatement: LegalStatement = {

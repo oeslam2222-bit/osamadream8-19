@@ -70,7 +70,7 @@ export const RepPerformanceCard: React.FC<RepPerformanceCardProps> = ({
                         {rep.repName}
                       </span>
                       <span className="block text-[8.5px] text-[var(--app-text-muted)] font-bold">
-                        {rep.customersCount.toLocaleString('ar-EG')} عميل
+                        {rep.customersCount.toLocaleString('ar-EG-u-nu-latn')} عميل
                       </span>
                     </span>
                   </span>

@@ -393,7 +393,7 @@ export const PendingSyncView: React.FC<PendingSyncViewProps> = ({ onNavigate }) 
       await loadAllQueues();
       setFeedback({
         tone: 'ok',
-        text: `تم حذف ${itemsToDelete.length.toLocaleString('ar-EG')} عملية من الطابور المحلي بنجاح.`,
+        text: `تم حذف ${itemsToDelete.length.toLocaleString('ar-EG-u-nu-latn')} عملية من الطابور المحلي بنجاح.`,
       });
     } catch (e: any) {
       setFeedback({
@@ -439,7 +439,7 @@ export const PendingSyncView: React.FC<PendingSyncViewProps> = ({ onNavigate }) 
       await loadAllQueues();
       setFeedback({
         tone: 'ok',
-        text: `تم تصفير عداد المحاولات لـ ${outboxIds.length.toLocaleString('ar-EG')} عملية؛ ستُرفع عند توفر الشبكة.`,
+        text: `تم تصفير عداد المحاولات لـ ${outboxIds.length.toLocaleString('ar-EG-u-nu-latn')} عملية؛ ستُرفع عند توفر الشبكة.`,
       });
     } catch (e: any) {
       setFeedback({
@@ -465,7 +465,7 @@ export const PendingSyncView: React.FC<PendingSyncViewProps> = ({ onNavigate }) 
       if (syncedTotal > 0) {
         setFeedback({
           tone: 'ok',
-          text: `تم رفع ${syncedTotal.toLocaleString('ar-EG')} عملية معلّقة إلى السيرفر بنجاح.`,
+          text: `تم رفع ${syncedTotal.toLocaleString('ar-EG-u-nu-latn')} عملية معلّقة إلى السيرفر بنجاح.`,
         });
       } else if (invRes?.success && outboxRes?.success) {
         setFeedback({
@@ -628,10 +628,10 @@ export const PendingSyncView: React.FC<PendingSyncViewProps> = ({ onNavigate }) 
                 {confirmAction.type === 'single'
                   ? `تأكيد حذف العملية من الطابور: ${confirmAction.item.title}`
                   : confirmAction.type === 'selected'
-                  ? `تأكيد حذف ${confirmAction.count.toLocaleString('ar-EG')} عملية محددة من الطابور`
+                  ? `تأكيد حذف ${confirmAction.count.toLocaleString('ar-EG-u-nu-latn')} عملية محددة من الطابور`
                   : confirmAction.type === 'dead_letters'
-                  ? `تأكيد حذف ${confirmAction.count.toLocaleString('ar-EG')} عملية متوقفة نهائياً من الطابور`
-                  : `تأكيد تفريغ الطابور بالكامل (${confirmAction.count.toLocaleString('ar-EG')} عملية)`}
+                  ? `تأكيد حذف ${confirmAction.count.toLocaleString('ar-EG-u-nu-latn')} عملية متوقفة نهائياً من الطابور`
+                  : `تأكيد تفريغ الطابور بالكامل (${confirmAction.count.toLocaleString('ar-EG-u-nu-latn')} عملية)`}
               </div>
               <p className="mt-0.5 font-medium opacity-90">
                 سيتم إزالة هذه العملية من طابور الرفع المحلي فقط ولن تُرسل إلى السيرفر. لا يمكن التراجع بعد الحذف.
@@ -899,7 +899,7 @@ export const PendingSyncView: React.FC<PendingSyncViewProps> = ({ onNavigate }) 
                           <span>{OP_LABELS[item.op] || item.op}</span>
                           <span aria-hidden="true">·</span>
                           <span className="tabular-nums">
-                            {new Date(item.queuedAt).toLocaleString('ar-EG')}
+                            {new Date(item.queuedAt).toLocaleString('ar-EG-u-nu-latn')}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span

@@ -6597,7 +6597,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     const newInvoiceNumber = `${numberPrefix}${String(maxInvoiceSeq + 1).padStart(4, '0')}`;
     const now = new Date();
     const formattedDate = now.toISOString().slice(0, 10);
-    const formattedTime = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: true });
+    const formattedTime = now.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', hour12: true });
 
     const userSupervisor = currentUser?.supervisorId
       ? users.find((u) => u.id === currentUser.supervisorId)?.name
@@ -7005,7 +7005,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       branchName: primaryInvoice.branchName,
       action: 'create_invoice',
       actionTitle: `تسجيل فاتورة مبيعات جديدة #${primaryInvoice.invoiceNumber}`,
-      details: `العميل: ${primaryInvoice.customerName} • ${primaryInvoice.totalCartons} كرتونة • القيمة: ${primaryInvoice.estimatedGrandTotal.toLocaleString('ar-EG', { minimumFractionDigits: 2 })} ج.م • الحالة: ${primaryInvoice.status}${primaryInvoice.hasOctoberShortages ? ' • تتضمن أصناف نواقص مطلوب توريدها من أكتوبر' : ''}`,
+      details: `العميل: ${primaryInvoice.customerName} • ${primaryInvoice.totalCartons} كرتونة • القيمة: ${primaryInvoice.estimatedGrandTotal.toLocaleString('ar-EG-u-nu-latn', { minimumFractionDigits: 2 })} ج.م • الحالة: ${primaryInvoice.status}${primaryInvoice.hasOctoberShortages ? ' • تتضمن أصناف نواقص مطلوب توريدها من أكتوبر' : ''}`,
       invoiceId: primaryInvoice.id,
       invoiceNumber: primaryInvoice.invoiceNumber,
       badgeType: 'warning',
@@ -7060,7 +7060,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         branchName: inv.branchName,
         action: 'approve_invoice',
         actionTitle: `اعتماد مشرف/مدير الفرع وإحالة للإدارة #${inv.invoiceNumber}`,
-        details: `العميل: ${inv.customerName} • المندوب: ${inv.repName} • تم اعتماد الطلبية من قبل ${currentUser?.name} وتم إحالتها لاعتماد الإدارة النهائي • القيمة: ${inv.estimatedGrandTotal.toLocaleString('ar-EG', { minimumFractionDigits: 2 })} ج.م ${notes ? `• ملاحظة: ${notes}` : ''}`,
+        details: `العميل: ${inv.customerName} • المندوب: ${inv.repName} • تم اعتماد الطلبية من قبل ${currentUser?.name} وتم إحالتها لاعتماد الإدارة النهائي • القيمة: ${inv.estimatedGrandTotal.toLocaleString('ar-EG-u-nu-latn', { minimumFractionDigits: 2 })} ج.م ${notes ? `• ملاحظة: ${notes}` : ''}`,
         invoiceId: inv.id,
         invoiceNumber: inv.invoiceNumber,
         badgeType: 'success',
@@ -7160,7 +7160,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         branchName: inv.branchName,
         action: 'approve_invoice',
         actionTitle: `الاعتماد النهائي وصرف الفاتورة #${inv.invoiceNumber}`,
-        details: `العميل: ${inv.customerName} • المندوب: ${inv.repName} • تم الاعتماد النهائي من الإدارة وخصم المخزون الفعلي من ${inv.branchName} (${inv.totalCartons} كرتونة) • القيمة: ${inv.estimatedGrandTotal.toLocaleString('ar-EG', { minimumFractionDigits: 2 })} ج.م ${notes ? `• ملاحظة: ${notes}` : ''}`,
+        details: `العميل: ${inv.customerName} • المندوب: ${inv.repName} • تم الاعتماد النهائي من الإدارة وخصم المخزون الفعلي من ${inv.branchName} (${inv.totalCartons} كرتونة) • القيمة: ${inv.estimatedGrandTotal.toLocaleString('ar-EG-u-nu-latn', { minimumFractionDigits: 2 })} ج.م ${notes ? `• ملاحظة: ${notes}` : ''}`,
         invoiceId: inv.id,
         invoiceNumber: inv.invoiceNumber,
         badgeType: 'success',
@@ -7335,7 +7335,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           status: 'مرفوضة / ملغاة' as OrderStatus,
           cancellationReason: reason,
           cancelledBy: currentUser?.name || 'مشرف المبيعات',
-          cancelledAt: `${new Date().toISOString().slice(0, 10)} ${new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: true })}`,
+          cancelledAt: `${new Date().toISOString().slice(0, 10)} ${new Date().toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', hour12: true })}`,
           restoredStockDetails: `تم استرجاع ${inv.totalCartons} كرتونة إلى مخزن الفرع`,
           notes: `${i.notes ? i.notes + ' | ' : ''}سبب الرفض: ${reason}`,
         };
@@ -7640,7 +7640,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           archivedBy: isNowReturnedOrCancelled || !EXECUTED_INVOICE_STATUSES.includes(status) ? i.archivedBy : (currentUser?.name || 'النظام'),
           cancellationReason: isNowReturnedOrCancelled ? (reason || i.cancellationReason || 'إلغاء الطلبية') : i.cancellationReason,
           cancelledBy: isNowReturnedOrCancelled ? (currentUser?.name || 'مسؤول النظام') : i.cancelledBy,
-          cancelledAt: isNowReturnedOrCancelled ? `${new Date().toISOString().slice(0, 10)} ${new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: true })}` : i.cancelledAt,
+          cancelledAt: isNowReturnedOrCancelled ? `${new Date().toISOString().slice(0, 10)} ${new Date().toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', hour12: true })}` : i.cancelledAt,
           restoredStockDetails: isNowReturnedOrCancelled ? `تم استرجاع ${inv.totalCartons} كرتونة إلى المخزن` : i.restoredStockDetails,
           notes: reason
             ? `${i.notes ? i.notes + ' | ' : ''}تحديث الحالة إلى (${status}): ${reason}`
@@ -7681,7 +7681,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     if (!inv) return { success: false, message: 'الفاتورة غير موجودة' };
 
     const now = new Date();
-    const timeStr = `${now.toISOString().slice(0, 10)} ${now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`;
+    const timeStr = `${now.toISOString().slice(0, 10)} ${now.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}`;
 
     const updatedItems = (inv.items || []).map((it) => {
       if (it.isShortage) {
@@ -7747,7 +7747,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     });
 
     const now = new Date();
-    const timeStr = `${now.toISOString().slice(0, 10)} ${now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`;
+    const timeStr = `${now.toISOString().slice(0, 10)} ${now.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}`;
 
     const updatedItems = (inv.items || []).map((it) => {
       if (it.isShortage) {
@@ -7818,7 +7818,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     const totalReturnedPieces = returnedItems.reduce((sum, item) => sum + (item.totalPieces || (item.pieceCount || 0)), 0);
 
     const dateStr = new Date().toISOString().slice(0, 10);
-    const timeStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: true });
+    const timeStr = new Date().toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', hour12: true });
     const returnVoucherNumber = `RET-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
 
     const newReturnRecord: ReturnRecord = {
@@ -8096,7 +8096,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
     const newLog: AccountingSyncLog = {
       id: `sync-${Date.now()}`,
-      timestamp: new Date().toLocaleTimeString('ar-EG'),
+      timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
       invoiceNumber: inv.invoiceNumber,
       status: 'نجاح',
       systemName: 'نظام الحسابات المركزي لشركة دريم (ERP System)',
@@ -8110,7 +8110,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           ? {
               ...i,
               syncedToAccounting: true,
-              accountingSyncDate: `${new Date().toISOString().slice(0, 10)} ${new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`,
+              accountingSyncDate: `${new Date().toISOString().slice(0, 10)} ${new Date().toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}`,
             }
           : i
       )

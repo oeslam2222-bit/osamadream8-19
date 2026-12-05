@@ -2031,7 +2031,7 @@ export const VisitsDashboard: React.FC = () => {
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-[11px] font-bold text-emerald-900 space-y-1">
                       <div className="flex items-center gap-1.5 font-black"><MapPin className="w-3.5 h-3.5" /> إحداثيات الزيارة المسجّلة</div>
                       <div dir="ltr" className="font-mono text-[11px]">Lat: {repGps.latitude.toFixed(6)} · Lng: {repGps.longitude.toFixed(6)}</div>
-                      <div>الدقة: {Math.round(repGps.accuracy || 0)}م · الوقت: {repGps.timestamp ? new Date(repGps.timestamp).toLocaleTimeString('ar-EG') : '—'}</div>
+                      <div>الدقة: {Math.round(repGps.accuracy || 0)}م · الوقت: {repGps.timestamp ? new Date(repGps.timestamp).toLocaleTimeString('ar-EG-u-nu-latn') : '—'}</div>
                       {typeof liveGeoCheck.distanceMeters === 'number' && <div>المسافة من العميل: {formatDistance(liveGeoCheck.distanceMeters)}</div>}
                     </div>
                   )}
@@ -2132,7 +2132,7 @@ export const VisitsDashboard: React.FC = () => {
                       const prev = last?.previousLatitude != null && last?.previousLongitude != null ? { lat: last.previousLatitude, lng: last.previousLongitude } : null;
                       if (!prev) return null;
                       // simple alert indicator if last move recorded in reason text contains large meters is not needed; show last change summary
-                      return <div className="text-[10px] font-bold text-slate-600">آخر تثبيت: {last.capturedAt ? new Date(last.capturedAt).toLocaleString('ar-EG') : '—'} · بواسطة: {last.capturedBy || '—'} {last.reason ? `· ${last.reason}` : ''}</div>;
+                      return <div className="text-[10px] font-bold text-slate-600">آخر تثبيت: {last.capturedAt ? new Date(last.capturedAt).toLocaleString('ar-EG-u-nu-latn') : '—'} · بواسطة: {last.capturedBy || '—'} {last.reason ? `· ${last.reason}` : ''}</div>;
                     })()}
                     {showGpsHistory && (
                       <div className="max-h-40 overflow-auto space-y-1.5 border-t border-slate-100 pt-2">
@@ -2146,7 +2146,7 @@ export const VisitsDashboard: React.FC = () => {
                             const big = moved != null && moved > 1000;
                             return (
                               <div key={idx} className={`rounded-lg border p-2 text-[10px] ${big ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-slate-50'}`}>
-                                <div className="font-black text-slate-800">{h.capturedAt ? new Date(h.capturedAt).toLocaleString('ar-EG') : '—'} · {h.capturedBy || '—'} ({h.capturedByRole || '—'})</div>
+                                <div className="font-black text-slate-800">{h.capturedAt ? new Date(h.capturedAt).toLocaleString('ar-EG-u-nu-latn') : '—'} · {h.capturedBy || '—'} ({h.capturedByRole || '—'})</div>
                                 <div className="text-slate-600 font-bold mt-0.5" dir="ltr">({h.latitude?.toFixed?.(5)}, {h.longitude?.toFixed?.(5)}) {h.accuracy ? `±${Math.round(h.accuracy)}m` : ''}</div>
                                 <div className={`mt-0.5 font-bold ${big ? 'text-amber-800' : 'text-slate-600'}`}>{moved != null ? `تغيّر تقريبي: ${moved}م` : 'تثبيت مبدئي'} {big ? '⚠️ تغيّر كبير' : ''}</div>
                               </div>

@@ -160,7 +160,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                   type="text"
                   value={loginIdentifier}
                   onChange={(e) => setLoginIdentifier(e.target.value)}
-                  placeholder="مثال: osama أو مثال@tantawygroup.com"
+                  placeholder="مثال: osama"
                   autoComplete="username"
                   required
                   className="tg-login__input"

@@ -452,7 +452,7 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700"><FileSpreadsheet className="w-4 h-4" /></span>
               رفع ملف Excel / CSV
             </h3>
-            <p className="text-[11px] font-bold text-[var(--tg-muted)] mb-4">الأعمدة المدعومة: Item number, Product name, اولوية البيع, خطة التوريد, حالة الصنف, Factor, Size, Color, Item group, Family Name, سعر اللستة, سعر العرض, متاح اكتوبر, الفيوم, ديمشلت, منوف, منيا القمح, القاهرة, البحيرة, المنيا, القطاع (+ المندوب إن وجد).</p>
+            <p className="text-[11px] font-bold text-[var(--tg-muted)] mb-4">الأعمدة المدعومة: Item number, Product name, اولوية البيع, خطة التوريد, حالة الصنف, الشدة, Size, Color, Item group, Family Name, سعر اللستة, سعر العرض, متاح اكتوبر, الفيوم, ديمشلت, منوف, منيا القمح, القاهرة, البحيرة, المنيا, القطاع (+ المندوب إن وجد).</p>
 
             <div className="border-2 border-dashed border-emerald-200 bg-emerald-50/40 rounded-2xl p-6 text-center space-y-3">
               <Upload className="w-10 h-10 text-emerald-600 mx-auto" />
@@ -894,7 +894,7 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
                       <div className="truncate"><span className="text-slate-500 font-bold">العائلة: </span><strong className="text-slate-800">{promo.familyName}</strong></div>
                     )}
                     {promo.factor ? (
-                      <div><span className="text-slate-500 font-bold">Factor: </span><strong className="font-mono text-slate-800">{promo.factor}</strong></div>
+                      <div><span className="text-slate-500 font-bold">الشدة: </span><strong className="font-mono text-slate-800">{promo.factor}</strong></div>
                     ) : null}
                     {promo.size && (
                       <div className="truncate"><span className="text-slate-500 font-bold">المقاس: </span><strong className="text-slate-800">{promo.size}</strong></div>

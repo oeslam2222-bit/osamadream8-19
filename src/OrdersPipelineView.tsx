@@ -227,7 +227,7 @@ export const OrdersPipelineView: React.FC<{
         return;
       }
       await downloadShortageReport(report, 'نواقص أكتوبر');
-      say(`تم تصدير ${report.summary.length.toLocaleString('ar-EG')} صنف ناقص إلى إكسل`);
+      say(`تم تصدير ${report.summary.length.toLocaleString('ar-EG-u-nu-latn')} صنف ناقص إلى إكسل`);
     } catch {
       say('تعذر تصدير تقرير نواقص أكتوبر');
     } finally {
@@ -480,7 +480,7 @@ export const OrdersPipelineView: React.FC<{
       <div className="space-y-1.5">
         <div className="flex items-center justify-between px-0.5 text-[10.5px] font-bold text-[var(--tg-muted)]">
           <span>سير الطلب: من الاعتماد إلى التسليم</span>
-          <span className="tabular-nums">{base.length.toLocaleString('ar-EG')} أمر</span>
+          <span className="tabular-nums">{base.length.toLocaleString('ar-EG-u-nu-latn')} أمر</span>
         </div>
         <div className="grid grid-cols-3 xl:grid-cols-6 gap-1.5 sm:gap-2">
           {STAGES.map((s, index) => {
@@ -620,7 +620,7 @@ export const OrdersPipelineView: React.FC<{
             onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
             className="w-full py-3 rounded-2xl border border-[var(--tg-line)] bg-[var(--app-card)] text-[var(--tg-primary)] text-xs font-black hover:bg-[var(--app-card-hover)] transition"
           >
-            عرض المزيد ({hiddenCount.toLocaleString('ar-EG')} أمر متبقي من {filtered.length.toLocaleString('ar-EG')})
+            عرض المزيد ({hiddenCount.toLocaleString('ar-EG-u-nu-latn')} أمر متبقي من {filtered.length.toLocaleString('ar-EG-u-nu-latn')})
           </button>
         )}
         {filtered.length === 0 && (

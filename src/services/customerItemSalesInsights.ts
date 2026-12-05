@@ -158,7 +158,7 @@ export const formatGrowth = (growthPct: number | null): string => {
   if (growthPct === null) return '—';
   const rounded = Math.round(growthPct * 10) / 10;
   const sign = rounded > 0 ? '+' : '';
-  return `${sign}${rounded.toLocaleString('ar-EG')}%`;
+  return `${sign}${rounded.toLocaleString('ar-EG-u-nu-latn')}%`;
 };
 
 /** اختصار أرقام محاور الرسوم: 65.3 ألف / 1.2 مليون */
@@ -166,7 +166,7 @@ export function formatCompactAmount(value: number): string {
   const abs = Math.abs(value);
   if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1)} مليون`;
   if (abs >= 1_000) return `${(value / 1_000).toFixed(1)} ألف`;
-  return Math.round(value).toLocaleString('ar-EG');
+  return Math.round(value).toLocaleString('ar-EG-u-nu-latn');
 }
 
 export function shortItemName(name: string, maxLength = 18): string {

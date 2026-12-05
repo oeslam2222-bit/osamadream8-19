@@ -14,9 +14,9 @@ export const LiveClock = React.memo(({ className }: LiveClockProps) => {
     const now = new Date();
     setTimeString(now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }));
     setDateParts({
-      day: now.toLocaleDateString('ar-EG', { weekday: 'long' }),
+      day: now.toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long' }),
       date: String(now.getDate()),
-      month: now.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' }),
+      month: now.toLocaleDateString('ar-EG-u-nu-latn', { month: 'long', year: 'numeric' }),
     });
 
     intervalRef.current = setInterval(() => {

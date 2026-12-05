@@ -214,9 +214,9 @@ function buildEmailContent(
   <!-- البيانات المالية -->
   <div style="background-color: #f8fafc; border-right: 4px solid #059669; padding: 12px 16px; margin-bottom: 16px; border-radius: 4px;">
     <h3 style="margin: 0 0 8px 0; color: #065f46; font-size: 15px;">💰 البيانات المالية</h3>
-    <p style="margin: 4px 0; font-size: 14px;"><strong>المديونية:</strong> ${debtAmount.toLocaleString('ar-EG')} جنيه</p>
-    <p style="margin: 4px 0; font-size: 14px;"><strong>المبلغ المستحق:</strong> ${dueAmount.toLocaleString('ar-EG')} جنيه</p>
-    <p style="margin: 4px 0; font-size: 14px;"><strong>الإجمالي:</strong> ${totalAmount.toLocaleString('ar-EG')} جنيه</p>
+    <p style="margin: 4px 0; font-size: 14px;"><strong>المديونية:</strong> ${debtAmount.toLocaleString('ar-EG-u-nu-latn')} جنيه</p>
+    <p style="margin: 4px 0; font-size: 14px;"><strong>المبلغ المستحق:</strong> ${dueAmount.toLocaleString('ar-EG-u-nu-latn')} جنيه</p>
+    <p style="margin: 4px 0; font-size: 14px;"><strong>الإجمالي:</strong> ${totalAmount.toLocaleString('ar-EG-u-nu-latn')} جنيه</p>
   </div>
 
   <!-- بيانات الاعتماد -->
@@ -403,7 +403,7 @@ export async function sendOrderToMicrosoft365(
           ? 'انتهت مهلة الاتصال بخادم Power Automate. تأكد من الإنترنت ثم أعد الإرسال.'
           : 'فشل الاتصال برابط مايكروسوفت Power Automate',
         error: detail,
-        timestamp: new Date().toLocaleTimeString('ar-EG'),
+        timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
       };
       // A timed-out request may still reach the flow, so the dispatch is not
       // recorded as sent: the user must be able to retry.
@@ -420,7 +420,7 @@ export async function sendOrderToMicrosoft365(
         success: true,
         statusCode: response.status,
         message: `تم إرسال الطلبية وملفات PDF و Excel إلى مايكروسوفت 365 بنجاح! 📨 (${allEmails || 'بدون بريد محدد'})`,
-        timestamp: new Date().toLocaleTimeString('ar-EG'),
+        timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
       };
       saveOrderDispatchRecord(invoice.id, true);
       return result;
@@ -431,7 +431,7 @@ export async function sendOrderToMicrosoft365(
         statusCode: response.status,
         message: `تعذر الإرسال إلى مايكروسوفت (كود: ${response.status})`,
         error: errText,
-        timestamp: new Date().toLocaleTimeString('ar-EG'),
+        timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
       };
       saveOrderDispatchRecord(invoice.id, false, `HTTP ${response.status}: ${errText}`);
       return result;
@@ -442,7 +442,7 @@ export async function sendOrderToMicrosoft365(
       success: false,
       message: 'فشل الاتصال برابط مايكروسوفت Power Automate',
       error: err?.message || String(err),
-      timestamp: new Date().toLocaleTimeString('ar-EG'),
+      timestamp: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
     };
     saveOrderDispatchRecord(invoice.id, false, err?.message || String(err));
     return result;
@@ -484,7 +484,7 @@ export async function testMicrosoftWebhookConnection(): Promise<MicrosoftSyncRes
       payment_method: 'نقدي (كاش)',
       invoice_number: 'TEST-001',
       invoice_date: new Date().toISOString().slice(0, 10),
-      invoice_time: new Date().toLocaleTimeString('ar-EG'),
+      invoice_time: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
       total_cartons: '0',
       total_pieces: '0',
       subtotal: '1.0',

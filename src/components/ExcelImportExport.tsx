@@ -309,7 +309,7 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
       }
       if (!batch) {
         setMasterSyncPercent(55);
-        setMasterSyncProgress(`تم جلب ${res.customers.length.toLocaleString('ar-EG')} صف، جاري الحفظ...`);
+        setMasterSyncProgress(`تم جلب ${res.customers.length.toLocaleString('ar-EG-u-nu-latn')} صف، جاري الحفظ...`);
       }
       const sectorTagged = res.customers.map((c) => ({
         ...c,
@@ -334,7 +334,7 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
       }
       setSheetSuccess((prev) => ({
         ...prev,
-        [key]: `تم بنجاح تحديث ${importResult.count} عميل فريد لـ (${sectorLabel})${hasMixed ? ` — منزلي: ${importedHome.toLocaleString('ar-EG')} / كهرباء: ${importedElec.toLocaleString('ar-EG')}` : ''}، وحذف أي مكررات سابقة. البيانات محدثة ومتاحة الآن للمناديب والمشرفين.`
+        [key]: `تم بنجاح تحديث ${importResult.count} عميل فريد لـ (${sectorLabel})${hasMixed ? ` — منزلي: ${importedHome.toLocaleString('ar-EG-u-nu-latn')} / كهرباء: ${importedElec.toLocaleString('ar-EG-u-nu-latn')}` : ''}، وحذف أي مكررات سابقة. البيانات محدثة ومتاحة الآن للمناديب والمشرفين.`
       }));
       return { ok: true, message: `تم تحديث ${importResult.count} عميل فريد` };
     } catch (err: any) {
@@ -471,9 +471,9 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
 
         setSheetSuccess((prev) => ({
           ...prev,
-          [key]: `تم بنجاح مزامنة ${finalSales.length.toLocaleString('ar-EG')} حركة مبيعات صنف لـ (${activeSectorTab === 'electrical' ? 'قطاع الكهرباء' : 'قطاع الأدوات المنزلية'})، وتم ربط كود العميل بقاعدة العملاء لـ (${enrichedRes.distinctCustomersMatched} عميل) لاستخراج فروعهم ومناديبهم تلقائياً بدون تكرار! البيانات متاحة الآن في قسم "مبيعات الأصناف".` +
+          [key]: `تم بنجاح مزامنة ${finalSales.length.toLocaleString('ar-EG-u-nu-latn')} حركة مبيعات صنف لـ (${activeSectorTab === 'electrical' ? 'قطاع الكهرباء' : 'قطاع الأدوات المنزلية'})، وتم ربط كود العميل بقاعدة العملاء لـ (${enrichedRes.distinctCustomersMatched} عميل) لاستخراج فروعهم ومناديبهم تلقائياً بدون تكرار! البيانات متاحة الآن في قسم "مبيعات الأصناف".` +
             (pushRes && (pushRes as any).skippedNoMonth > 0
-              ? ` — تنبيه: ${Number((pushRes as any).skippedNoMonth).toLocaleString('ar-EG')} صف مالهمش شهر أو تاريخ مفهوم في الشيت واتجاهلوا في الرفع؛ راجع عمود الشهر/التاريخ للصفوف دي.`
+              ? ` — تنبيه: ${Number((pushRes as any).skippedNoMonth).toLocaleString('ar-EG-u-nu-latn')} صف مالهمش شهر أو تاريخ مفهوم في الشيت واتجاهلوا في الرفع؛ راجع عمود الشهر/التاريخ للصفوف دي.`
               : '') +
             (pushRes && (pushRes as any).error ? ` — تنبيه: المزامنة السحابية (${(pushRes as any).error})` : '')
         }));
@@ -579,7 +579,7 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
       const saveResult = await importProductsList(productsToImport, 'replace');
       if (!saveResult.success) {
         throw new Error(
-          `تم قراءة ${productsToImport.length.toLocaleString('ar-EG')} صنف من الشيت لكن حفظهم في قاعدة البيانات فشل: ` +
+          `تم قراءة ${productsToImport.length.toLocaleString('ar-EG-u-nu-latn')} صنف من الشيت لكن حفظهم في قاعدة البيانات فشل: ` +
             `${saveResult.error || 'خطأ غير معروف'}. الأصناف ظاهرة على الجهاز ده فقط وهتختفي بعد إعادة التحميل — ` +
             'راجع اتصال Supabase وصلاحيات جدول products.'
         );
@@ -598,14 +598,14 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
       setSheetSuccess((prev) => ({
         ...prev,
         [key]:
-          `تم قراءة ${res.totalRows.toLocaleString('ar-EG')} صف من الشيت ورفعهم جميعاً للكتالوج ` +
+          `تم قراءة ${res.totalRows.toLocaleString('ar-EG-u-nu-latn')} صف من الشيت ورفعهم جميعاً للكتالوج ` +
           `(منزلي: ${sectorCounts.home} • كهرباء: ${sectorCounts.electrical}` +
           `${sectorCounts.both ? ` • مشترك: ${sectorCounts.both}` : ''}). ` +
           'لا يوجد دمج أو حذف للأصناف المكررة — كل صف ظهر كمنتج مستقل، حتى لو الكود مكرر باختلاف اللون أو المقاس أو المخزون. الأسعار والأرصدة اتطابقت.'
       }));
       return {
         ok: true,
-        message: `تم رفع ${productsToImport.length.toLocaleString('ar-EG')} صنف`,
+        message: `تم رفع ${productsToImport.length.toLocaleString('ar-EG-u-nu-latn')} صنف`,
       };
     } catch (err: any) {
       const message = err?.message || 'فشلت مزامنة شيت الأصناف والمخزون';
@@ -698,7 +698,7 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
 
         setSheetSuccess((prev) => ({
           ...prev,
-          [key]: `تم بنجاح مزامنة شيت عروض (${sectorName}): ${sheetOffers.length.toLocaleString('ar-EG')} عرض اتحفظ في صفحة العروض، واتطبّق سعر العرض على ${appliedOffersCount.toLocaleString('ar-EG')} صنف في الكتالوج.` +
+          [key]: `تم بنجاح مزامنة شيت عروض (${sectorName}): ${sheetOffers.length.toLocaleString('ar-EG-u-nu-latn')} عرض اتحفظ في صفحة العروض، واتطبّق سعر العرض على ${appliedOffersCount.toLocaleString('ar-EG-u-nu-latn')} صنف في الكتالوج.` +
             (appliedOffersCount === 0 ? ' — تنبيه: ولا كود في الشيت طابق كود صنف في الكتالوج؛ راجع عمود الكود في شيت العروض.' : '')
         }));
       } else {
@@ -822,7 +822,7 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
         throw new Error(res.errors.join(' • '));
       }
       setMasterSyncPercent(60);
-      setMasterSyncProgress(`جاري دمج وحفظ ${res.customers.length.toLocaleString('ar-EG')} عميل...`);
+      setMasterSyncProgress(`جاري دمج وحفظ ${res.customers.length.toLocaleString('ar-EG-u-nu-latn')} عميل...`);
       const sectorTagged = res.customers.map((c) => ({
         ...c,
         sector: (c.sector === 'electrical' || c.sector === 'home' || c.sector === 'both' || c.sector === 'all')
@@ -837,10 +837,10 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
         : (activeSectorTab === 'electrical' ? 'قطاع الكهرباء' : 'قطاع الأدوات المنزلية');
       const importRes = await importCustomersList(sectorTagged, 'merge');
       setMasterSyncPercent(100);
-      setMasterSyncProgress(`تم حفظ ${importRes.count?.toLocaleString('ar-EG') || ''} عميل بنجاح.`);
+      setMasterSyncProgress(`تم حفظ ${importRes.count?.toLocaleString('ar-EG-u-nu-latn') || ''} عميل بنجاح.`);
       setSheetSuccess((prev) => ({
         ...prev,
-        [key]: `تم بنجاح رفع ملف الإكسل وتحديث ${importRes.count} عميل لـ (${sectorLabel})${hasMixed ? ` — منزلي: ${importedHome.toLocaleString('ar-EG')} / كهرباء: ${importedElec.toLocaleString('ar-EG')}` : ''} بدون تكرار!`
+        [key]: `تم بنجاح رفع ملف الإكسل وتحديث ${importRes.count} عميل لـ (${sectorLabel})${hasMixed ? ` — منزلي: ${importedHome.toLocaleString('ar-EG-u-nu-latn')} / كهرباء: ${importedElec.toLocaleString('ar-EG-u-nu-latn')}` : ''} بدون تكرار!`
       }));
     } catch (err: any) {
       setMasterSyncProgress(null);
@@ -870,17 +870,17 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
       const itemSalesRes = await parseExcelCustomerItemSales(file);
       if (itemSalesRes.sales && itemSalesRes.sales.length > 0) {
         setMasterSyncPercent(40);
-        setMasterSyncProgress(`تم العثور على ${itemSalesRes.sales.length.toLocaleString('ar-EG')} صف. جاري ربط العملاء وحفظ البيانات...`);
+        setMasterSyncProgress(`تم العثور على ${itemSalesRes.sales.length.toLocaleString('ar-EG-u-nu-latn')} صف. جاري ربط العملاء وحفظ البيانات...`);
         const enrichedRes = enrichCustomerItemSalesWithDirectory(itemSalesRes.sales, customersRef.current);
         const finalSales = enrichedRes.enriched;
         await saveCustomerItemSales(finalSales, 'merge');
         setMasterSyncPercent(65);
-        setMasterSyncProgress(`جاري رفع ${finalSales.length.toLocaleString('ar-EG')} صف إلى السحابة...`);
+        setMasterSyncProgress(`جاري رفع ${finalSales.length.toLocaleString('ar-EG-u-nu-latn')} صف إلى السحابة...`);
         pushCustomerItemSalesToSupabase(finalSales, (synced, total) => {
           setRowUploadProgress({ synced, total });
           if (total > 0) {
             setMasterSyncPercent(65 + Math.round((synced / total) * 30));
-            setMasterSyncProgress(`رفع مبيعات الأصناف إلى السحابة: ${synced.toLocaleString('ar-EG')} من ${total.toLocaleString('ar-EG')}`);
+            setMasterSyncProgress(`رفع مبيعات الأصناف إلى السحابة: ${synced.toLocaleString('ar-EG-u-nu-latn')} من ${total.toLocaleString('ar-EG-u-nu-latn')}`);
           }
         }).catch((err) => {
           console.warn('Auto cloud sync notice:', err);
@@ -960,7 +960,7 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
         setMasterSyncProgress('تم حفظ مبيعات العملاء محليًا وبدأ الرفع للسحابة.');
         setSheetSuccess((prev) => ({
           ...prev,
-          [key]: `تم بنجاح رفع ملف الإكسل وتحديث ${finalSales.length.toLocaleString('ar-EG')} حركة صنف، وتم ربط كود العميل بقاعدة العملاء لـ (${enrichedRes.distinctCustomersMatched} عميل) وتحديد فروعهم ومناديبهم تلقائياً بدون تكرار!`
+          [key]: `تم بنجاح رفع ملف الإكسل وتحديث ${finalSales.length.toLocaleString('ar-EG-u-nu-latn')} حركة صنف، وتم ربط كود العميل بقاعدة العملاء لـ (${enrichedRes.distinctCustomersMatched} عميل) وتحديد فروعهم ومناديبهم تلقائياً بدون تكرار!`
         }));
         setTimeout(() => { setMasterSyncProgress(null); setMasterSyncPercent(0); }, 5000);
         return;
@@ -1224,7 +1224,7 @@ function onEdit(e) {
             <div className="bg-white/10 backdrop-blur-xs border border-white/15 rounded-2xl p-4 text-center min-w-[130px]">
               <div className="text-[11px] text-slate-200 font-bold">قاعدة العملاء</div>
               <div className="text-2xl font-black text-white font-mono tabular-nums mt-0.5">
-                {metrics.totalCustomers.toLocaleString('ar-EG')}
+                {metrics.totalCustomers.toLocaleString('ar-EG-u-nu-latn')}
               </div>
               <div className="text-[11px] text-sky-200 font-semibold mt-1">عميل فريد (0 تكرار)</div>
             </div>
@@ -1519,8 +1519,8 @@ function onEdit(e) {
                         <div className="bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-center min-w-0 flex-1 basis-[140px]">
                           <div className="text-[11px] text-slate-600 dark:text-slate-300 font-bold">العملاء الحاليين (القطاعين)</div>
                           <div className="mt-1 space-y-0.5 text-[11px] font-black tabular-nums">
-                            <div className="flex items-center justify-between gap-3"><span className="text-slate-500">منزلي</span><span className="text-slate-900">{homeCustomers.length.toLocaleString('ar-EG')}</span></div>
-                            <div className="flex items-center justify-between gap-3"><span className="text-slate-500">كهرباء</span><span className="text-slate-900">{electricalCustomers.length.toLocaleString('ar-EG')}</span></div>
+                            <div className="flex items-center justify-between gap-3"><span className="text-slate-500">منزلي</span><span className="text-slate-900">{homeCustomers.length.toLocaleString('ar-EG-u-nu-latn')}</span></div>
+                            <div className="flex items-center justify-between gap-3"><span className="text-slate-500">كهرباء</span><span className="text-slate-900">{electricalCustomers.length.toLocaleString('ar-EG-u-nu-latn')}</span></div>
                           </div>
                         </div>
                         <div className="bg-[var(--app-risk-tint)] border border-[var(--app-risk-line)] px-3.5 py-2 rounded-xl text-center min-w-0 flex-1 basis-[180px]">
@@ -1771,13 +1771,13 @@ function onEdit(e) {
               <div className="bg-[var(--app-navy-tint)] border border-[var(--app-navy-line)] px-3.5 py-2 rounded-xl text-center">
                 <div className="text-[11px] text-[var(--app-navy-text)] font-bold">الأصناف المسجلة</div>
                 <div className="text-sm font-black text-[var(--app-navy-text)] font-mono tabular-nums mt-0.5">
-                  {metrics.totalProducts.toLocaleString('ar-EG')} صنف
+                  {metrics.totalProducts.toLocaleString('ar-EG-u-nu-latn')} صنف
                 </div>
               </div>
               <div className="bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-center">
                 <div className="text-[11px] text-slate-600 dark:text-slate-300 font-bold">إجمالي الكراتين المتاحة</div>
                 <div className="text-sm font-black text-slate-900 font-mono tabular-nums mt-0.5">
-                  {metrics.totalCartons.toLocaleString('ar-EG')} كرتونة
+                  {metrics.totalCartons.toLocaleString('ar-EG-u-nu-latn')} كرتونة
                 </div>
               </div>
             </div>
@@ -1892,7 +1892,7 @@ function onEdit(e) {
               <div className="bg-[var(--app-navy-tint)] border border-[var(--app-navy-line)] px-3.5 py-2 rounded-xl text-center">
                 <div className="text-[11px] text-[var(--app-navy-text)] font-bold">سجلات الأهداف</div>
                 <div className="text-sm font-black text-[var(--app-navy-text)] font-mono tabular-nums mt-0.5">
-                  {metrics.totalTargets.toLocaleString('ar-EG')} سجل
+                  {metrics.totalTargets.toLocaleString('ar-EG-u-nu-latn')} سجل
                 </div>
               </div>
               <div className="bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-center">

@@ -270,7 +270,7 @@ export const ShortagePullModal: React.FC<ShortagePullModalProps> = ({
       ? todayIso
       : dateFilter === 'custom'
       ? customDate
-      : new Date().toLocaleDateString('ar-EG');
+      : new Date().toLocaleDateString('ar-EG-u-nu-latn');
 
     let body = `السادة إدارة المخزن المركزي (6 أكتوبر) المحترمين،\n`;
     body += `تحية طيبة وبعد،،،\n\n`;

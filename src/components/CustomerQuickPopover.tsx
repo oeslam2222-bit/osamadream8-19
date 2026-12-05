@@ -18,7 +18,7 @@ const fmtDate = (d?: string) => {
   if (!d) return '—';
   const x = new Date(d);
   if (Number.isNaN(x.getTime())) return d;
-  return x.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+  return x.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short' });
 };
 
 const daysSince = (d?: string) => {

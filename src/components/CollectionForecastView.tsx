@@ -1764,7 +1764,7 @@ export default function CollectionForecastView() {
           <div className="tg-kpi-big__top">
             <span className="tg-kpi-big__icon tg-card--customers"><MapPin className="w-5 h-5" /></span>
           </div>
-          <span className="tg-kpi-big__value">{kpiTotals.branchCount.toLocaleString('ar-EG')}</span>
+          <span className="tg-kpi-big__value">{kpiTotals.branchCount.toLocaleString('ar-EG-u-nu-latn')}</span>
           <span className="tg-kpi-big__label">الفروع في النطاق</span>
           <span className="tg-kpi-big__hint">{branchFilter === 'ALL' ? 'الفروع المطابقة' : branchFilter}</span>
         </button>
@@ -1774,9 +1774,9 @@ export default function CollectionForecastView() {
           <div className="tg-kpi-big__top">
             <span className="tg-kpi-big__icon tg-card--sales"><Users className="w-5 h-5" /></span>
           </div>
-          <span className="tg-kpi-big__value">{kpiTotals.repCount.toLocaleString('ar-EG')}</span>
+          <span className="tg-kpi-big__value">{kpiTotals.repCount.toLocaleString('ar-EG-u-nu-latn')}</span>
           <span className="tg-kpi-big__label">مناديب وعملاء النطاق</span>
-          <span className="tg-kpi-big__hint">{filteredCustomers.length.toLocaleString('ar-EG')} عميل · {debtOnly ? 'مديونية فقط' : 'كل النطاق'}</span>
+          <span className="tg-kpi-big__hint">{filteredCustomers.length.toLocaleString('ar-EG-u-nu-latn')} عميل · {debtOnly ? 'مديونية فقط' : 'كل النطاق'}</span>
         </button>
       </section>
 
@@ -2646,7 +2646,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
                         <div key={w} className="fc-ap__slot">
                           <div className="fc-ap__slotinfo">
                             <b>{label}</b>
-                            <span>{Math.round(weekValue).toLocaleString('ar-EG')} ج.م</span>
+                            <span>{Math.round(weekValue).toLocaleString('ar-EG-u-nu-latn')} ج.م</span>
                             <em className={`fc-st fc-st--${status}`}>{STATUS_LABEL[status] || status}</em>
                           </div>
                           <div className="fc-ap__acts">
@@ -2774,7 +2774,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
                               <div key={w} className="ap-slot">
                                 <span className="text-[10px] font-black text-slate-600">{label}</span>
                                 <span className="text-[10px] font-mono font-bold text-slate-500">
-                                  {status ? `${Math.round(weekValue).toLocaleString('ar-EG')} ج.م` : 'لم يُكتب'}
+                                  {status ? `${Math.round(weekValue).toLocaleString('ar-EG-u-nu-latn')} ج.م` : 'لم يُكتب'}
                                 </span>
                                 {(['approved', 'submitted', 'draft', 'change_requested'] as ForecastStatus[]).map((slotStatus) => {
                                   const count = slotStatuses.filter((item) => item === slotStatus).length;

@@ -87,7 +87,7 @@ export const SalesKpiCards: React.FC<SalesKpiCardsProps> = ({
       >
         <div className="mt-3">
           <div className="text-[22px] leading-tight font-black text-slate-900 font-mono">
-            {hasOrders ? invoicesCount.toLocaleString('ar-EG') : '—'}
+            {hasOrders ? invoicesCount.toLocaleString('ar-EG-u-nu-latn') : '—'}
           </div>
           <div className="mt-2 text-[10px] text-slate-400 font-medium">
             {hasOrders ? 'أمر بيع منفذ في الفترة' : 'الشيت لا يحتوي على أرقام أوامر بيع'}
@@ -102,11 +102,11 @@ export const SalesKpiCards: React.FC<SalesKpiCardsProps> = ({
       >
         <div className="mt-3">
           <div className="text-[22px] leading-tight font-black text-slate-900 font-mono">
-            {customersCount.toLocaleString('ar-EG')}
+            {customersCount.toLocaleString('ar-EG-u-nu-latn')}
           </div>
           <div className="mt-2 text-[10px] text-slate-400 font-medium">
-            عميل اشترى {itemsCount.toLocaleString('ar-EG')} صنف /{' '}
-            {totalQuantity.toLocaleString('ar-EG')} وحدة
+            عميل اشترى {itemsCount.toLocaleString('ar-EG-u-nu-latn')} صنف /{' '}
+            {totalQuantity.toLocaleString('ar-EG-u-nu-latn')} وحدة
           </div>
         </div>
       </CardShell>
@@ -128,7 +128,7 @@ export const SalesKpiCards: React.FC<SalesKpiCardsProps> = ({
             )}
             {topItem && (
               <span className="text-[10px] text-slate-400 font-medium">
-                {topItem.quantity.toLocaleString('ar-EG')} وحدة
+                {topItem.quantity.toLocaleString('ar-EG-u-nu-latn')} وحدة
               </span>
             )}
           </div>

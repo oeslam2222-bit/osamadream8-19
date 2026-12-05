@@ -173,7 +173,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   const cartSummary = getCartSummary();
-  const todayLabel = new Date().toLocaleDateString('ar-EG', {
+  const todayLabel = new Date().toLocaleDateString('ar-EG-u-nu-latn', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',

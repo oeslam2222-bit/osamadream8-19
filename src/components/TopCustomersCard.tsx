@@ -43,7 +43,7 @@ export const TopCustomersCard: React.FC<TopCustomersCardProps> = ({
             أعلى العملاء في الفترة
           </h3>
           <p className="text-[11px] text-slate-500 mt-1">
-            {customers.length.toLocaleString('ar-EG')} عميل متعامل • اضغط على أي عميل لعرض ملفه
+            {customers.length.toLocaleString('ar-EG-u-nu-latn')} عميل متعامل • اضغط على أي عميل لعرض ملفه
           </p>
         </div>
 

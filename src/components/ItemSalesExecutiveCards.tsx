@@ -52,7 +52,7 @@ const ShareRow: React.FC<{
     <div className="mt-1 flex items-center justify-between text-[9.5px] font-bold text-[var(--app-text-muted)]">
       <span>{share.toFixed(1)}% من المبيعات</span>
       <span>
-        {Math.round(quantity).toLocaleString('ar-EG')} قطعة{meta ? ` · ${meta}` : ''}
+        {Math.round(quantity).toLocaleString('ar-EG-u-nu-latn')} قطعة{meta ? ` · ${meta}` : ''}
       </span>
     </div>
   </div>
@@ -134,7 +134,7 @@ export const ItemSalesExecutiveCards: React.FC<ItemSalesExecutiveCardsProps> = (
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
       <CardShell
         title="توزيع المبيعات على القطاعات"
-        subtitle={`${records.length.toLocaleString('ar-EG')} حركة · ${formatCurrency(analysis.total)}`}
+        subtitle={`${records.length.toLocaleString('ar-EG-u-nu-latn')} حركة · ${formatCurrency(analysis.total)}`}
         icon={<Zap className="w-4 h-4" />}
         iconClass="bg-[var(--app-violet-tint)] text-[var(--app-violet-text)]"
       >
@@ -158,8 +158,8 @@ export const ItemSalesExecutiveCards: React.FC<ItemSalesExecutiveCardsProps> = (
                   {formatCurrency(sector.amount)}
                 </div>
                 <div className="mt-1 text-[9.5px] font-bold text-[var(--app-text-muted)]">
-                  {share.toFixed(1)}% · {Math.round(sector.quantity).toLocaleString('ar-EG')} قطعة ·{' '}
-                  {sector.customers.toLocaleString('ar-EG')} عميل
+                  {share.toFixed(1)}% · {Math.round(sector.quantity).toLocaleString('ar-EG-u-nu-latn')} قطعة ·{' '}
+                  {sector.customers.toLocaleString('ar-EG-u-nu-latn')} عميل
                 </div>
               </div>
             );
@@ -184,7 +184,7 @@ export const ItemSalesExecutiveCards: React.FC<ItemSalesExecutiveCardsProps> = (
               quantity={branch.quantity}
               share={percent(branch.amount, analysis.total)}
               color={PALETTE[index % PALETTE.length]}
-              meta={`${branch.customers.size.toLocaleString('ar-EG')} عميل`}
+              meta={`${branch.customers.size.toLocaleString('ar-EG-u-nu-latn')} عميل`}
             />
           ))}
         </div>

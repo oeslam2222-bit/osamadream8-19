@@ -173,7 +173,7 @@ export const SyncStatusCenter: React.FC<SyncStatusCenterProps> = ({ isOpen, onCl
                       <div className="min-w-0">
                         <div className="text-xs font-black text-slate-900">{entityLabel[it.entity] || it.entity} · {opLabel[it.op] || it.op}</div>
                         <div className="text-[10px] font-mono text-slate-500 mt-0.5 truncate" dir="ltr">ID: {it.entityId}</div>
-                        <div className="text-[10px] font-bold text-slate-500 mt-0.5">وقت الإضافة: {new Date(it.queuedAt).toLocaleString('ar-EG')} · محاولات: {it.attempts || 0}</div>
+                        <div className="text-[10px] font-bold text-slate-500 mt-0.5">وقت الإضافة: {new Date(it.queuedAt).toLocaleString('ar-EG-u-nu-latn')} · محاولات: {it.attempts || 0}</div>
                         {it.lastError && <div className="text-[10px] font-extrabold text-rose-700 mt-1">سبب/تنبيه: {it.lastError}</div>}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">

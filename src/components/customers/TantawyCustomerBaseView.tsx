@@ -231,8 +231,12 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
   const uniqueReps = useMemo(() => {
     const set = new Set<string>();
     scopedCustomers.forEach((c) => {
-      const rep = c.repName || c.salesRepName;
-      if (rep) set.add(rep.trim());
+      const rep = (c.repName || c.salesRepName || '').trim();
+      if (!rep) return;
+      if (rep.length < 3) return;
+      if (/^#(N\/A|REF!|VALUE!|NAME\?)/i.test(rep)) return;
+      if (/^[\d\s\-_.]+$/.test(rep)) return;
+      set.add(rep);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'));
   }, [scopedCustomers]);

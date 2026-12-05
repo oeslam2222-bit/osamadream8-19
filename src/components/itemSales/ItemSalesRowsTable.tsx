@@ -220,7 +220,7 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
         </div>
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="px-2 py-1 rounded-lg tg-rows-soft tg-rows-muted text-[10px] font-black tabular-nums">
-            مرئي: {virtualRange.start.toLocaleString('ar-EG')}–{virtualRange.end.toLocaleString('ar-EG')} من {filtered.length.toLocaleString('ar-EG')} صف مجمّع
+            مرئي: {virtualRange.start.toLocaleString('ar-EG-u-nu-latn')}–{virtualRange.end.toLocaleString('ar-EG-u-nu-latn')} من {filtered.length.toLocaleString('ar-EG-u-nu-latn')} صف مجمّع
           </span>
           <button
             type="button"
@@ -319,7 +319,7 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
                     </span>
                   </td>
                   <td className="px-3 py-2 font-mono font-bold tg-rows-ink whitespace-nowrap">
-                    {Math.round(row.quantity).toLocaleString('ar-EG')}
+                    {Math.round(row.quantity).toLocaleString('ar-EG-u-nu-latn')}
                   </td>
                   <td className="px-3 py-2 font-mono font-black tg-rows-ink whitespace-nowrap">
                     {formatCurrency(row.amount)}
@@ -334,7 +334,7 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
                 الإجمالي (كل الصفوف المطابقة للفلاتر والبحث)
               </td>
               <td className="px-3 py-2 font-mono whitespace-nowrap">
-                {Math.round(totals.quantity).toLocaleString('ar-EG')}
+                {Math.round(totals.quantity).toLocaleString('ar-EG-u-nu-latn')}
               </td>
               <td className="px-3 py-2 font-mono whitespace-nowrap">{formatCurrency(totals.amount)}</td>
             </tr>

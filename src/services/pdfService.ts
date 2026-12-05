@@ -557,7 +557,7 @@ function escHtml(s: unknown): string {
 }
 
 function fmtMoney(n: number, currency = 'EGP'): string {
-  const v = Number(n || 0).toLocaleString('ar-EG', { maximumFractionDigits: 2 });
+  const v = Number(n || 0).toLocaleString('ar-EG-u-nu-latn', { maximumFractionDigits: 2 });
   return `${v} ${currency === 'EGP' ? 'ج.م' : currency}`;
 }
 

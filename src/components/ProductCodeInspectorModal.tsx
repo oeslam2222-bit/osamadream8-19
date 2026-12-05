@@ -512,7 +512,7 @@ export const ProductCodeInspectorModal: React.FC<ProductCodeInspectorModalProps>
                     {/* Secondary details: Factor, Pricing */}
                     <div className="flex items-center justify-between text-[11px] bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200 text-slate-600">
                       <div>
-                        الشدة (Factor): <strong className="text-slate-900">{factor} قطعة بالكرتونة</strong>
+                        الشدة: <strong className="text-slate-900">{factor} قطعة بالكرتونة</strong>
                       </div>
                       <div className="flex items-center gap-3">
                         <span>

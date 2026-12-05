@@ -512,7 +512,7 @@ const MainLayout: React.FC = () => {
               onClick={() => setSyncCenterOpen(true)}
               className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[10.5px] sm:text-[11px] font-black cursor-pointer hover:bg-white/30 transition"
             >
-              {pendingTotal.toLocaleString('ar-EG')} عملية معلّقة
+              {pendingTotal.toLocaleString('ar-EG-u-nu-latn')} عملية معلّقة
             </button>
           )}
           <button

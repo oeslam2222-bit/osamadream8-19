@@ -73,7 +73,7 @@ export function buildConsolidatedInvoicesData(
       totalBranchAvailableCartons: 0,
       octoberDeficitCount: 0,
       branchName: defaultBranch,
-      dateLabel: new Date().toLocaleDateString('ar-EG'),
+      dateLabel: new Date().toLocaleDateString('ar-EG-u-nu-latn'),
       invoiceNumbers: [],
       lines: [],
     };
@@ -260,7 +260,7 @@ export function buildConsolidatedInvoicesData(
     totalBranchAvailableCartons: totalBranchAvailable,
     octoberDeficitCount,
     branchName,
-    dateLabel: new Date().toLocaleDateString('ar-EG'),
+    dateLabel: new Date().toLocaleDateString('ar-EG-u-nu-latn'),
     invoiceNumbers,
     lines,
   };
@@ -278,7 +278,7 @@ export function exportConsolidatedInvoiceToExcel(
   const wb = XLSX.utils.book_new();
 
   const title = options?.customTitle || 'مجموعة الطنطاوي للتجارة والتوزيع — بيان دمج الفواتير وطلب توريد مخزن 6 أكتوبر';
-  const exportDate = options?.exportDate || new Date().toLocaleDateString('ar-EG', {
+  const exportDate = options?.exportDate || new Date().toLocaleDateString('ar-EG-u-nu-latn', {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
@@ -293,7 +293,7 @@ export function exportConsolidatedInvoiceToExcel(
       `إجمالي الكراتين المطلوبة: ${summary.totalCartons} كرتونة`,
       `إجمالي القطع: ${summary.totalPieces} قطعة`,
       `المطلوب توريده من مخزن أكتوبر: ${summary.totalRequiredFromOctober} كرتونة`,
-      `الإجمالي المالي: ${summary.totalAmount.toLocaleString('ar-EG', { minimumFractionDigits: 2 })} ج.م`,
+      `الإجمالي المالي: ${summary.totalAmount.toLocaleString('ar-EG-u-nu-latn', { minimumFractionDigits: 2 })} ج.م`,
     ],
     [], // Blank line
     // Table Headers:

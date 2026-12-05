@@ -63,7 +63,7 @@ export const CustomerDossiers: React.FC<CustomerDossiersProps> = ({
           إجمالي <strong className="text-slate-900">{summaries.length}</strong> عميل مطابق
           <span className="text-[var(--app-warn-text)]">
             {' '}
-            • مرئي: {virtualRange.start.toLocaleString('ar-EG')}–{virtualRange.end.toLocaleString('ar-EG')} (تمرير فوري Windowing)
+            • مرئي: {virtualRange.start.toLocaleString('ar-EG-u-nu-latn')}–{virtualRange.end.toLocaleString('ar-EG-u-nu-latn')} (تمرير فوري Windowing)
           </span>
         </div>
 
@@ -173,7 +173,7 @@ export const CustomerDossiers: React.FC<CustomerDossiersProps> = ({
                       {formatCurrency(summary.totalAmount)}
                     </div>
                     <div className="text-[9px] text-slate-400">
-                      {summary.totalQuantity.toLocaleString('ar-EG')} وحدة
+                      {summary.totalQuantity.toLocaleString('ar-EG-u-nu-latn')} وحدة
                     </div>
                   </div>
 
@@ -302,7 +302,7 @@ export const CustomerDossiers: React.FC<CustomerDossiersProps> = ({
                           <td className="p-2.5 font-bold text-slate-700">{item.unit || 'كرتونة'}</td>
                           <td className="p-2.5 font-mono text-slate-700">{item.factor} قطعة</td>
                           <td className="p-2.5 font-mono font-black text-[var(--app-ok-text)]">
-                            {item.totalQuantity.toLocaleString('ar-EG')}
+                            {item.totalQuantity.toLocaleString('ar-EG-u-nu-latn')}
                           </td>
                           <td className="p-2.5 font-mono font-black text-[var(--app-ok-text)]">
                             {formatCurrency(item.totalAmount)}

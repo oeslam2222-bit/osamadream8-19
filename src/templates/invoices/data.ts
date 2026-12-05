@@ -127,5 +127,5 @@ export const formatEGP = (v: number) => `${v.toLocaleString("en-US")} ج.م`;
 export const fmtDate = (iso: string) => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "short" }).format(d);
+  return new Intl.DateTimeFormat("ar-EG-u-nu-latn", { day: "numeric", month: "short" }).format(d);
 };

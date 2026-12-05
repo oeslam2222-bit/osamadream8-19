@@ -54,8 +54,8 @@ button.vaa-rowbtn .vap-card__meta { margin-inline-start: auto; }
 .vaa-staffrow > div { flex: 1 1 160px; }
 @media (max-width: 520px) { .vaa-tr { font-size: 11px; padding: 6px 8px; } }
 
-.vap-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--app-card, #fff); border: 1px solid var(--app-border, #e2e8f0); }
-button.vap-tab { padding: 8px 16px; border-radius: 10px; border: 0; background: transparent; color: var(--app-text-muted, #64748b); font-size: 13px; font-weight: 900; cursor: pointer; }
+.vap-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 14px; background: var(--app-card, #fff); border: 1px solid var(--app-border, #e2e8f0); justify-content: center; }
+button.vap-tab { padding: 8px 12px; border-radius: 10px; border: 0; background: transparent; color: var(--app-text-muted, #64748b); font-size: 13px; font-weight: 900; cursor: pointer; white-space: nowrap; }
 button.vap-tab.is-on { background: #2563eb; color: #fff; }
 
 /* ===== كروت المندوب الذكية ===== */

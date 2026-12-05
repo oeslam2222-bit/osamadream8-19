@@ -504,7 +504,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
           <div className="tg-hero__main">
             <div className="tg-chip">
               <Activity size={14} />
-              <span>{today.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
+              <span>{today.toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
             </div>
             <div className="tg-hero__head">
               <div className="tg-avatar" style={{ background: avatarBg }}>
@@ -514,7 +514,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                 <div className="tg-hero__title">أهلاً بك، {displayName}</div>
                 <p className="tg-hero__sub">
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/15 border border-white/25 px-2 py-0.5 font-black text-white ml-1.5">
-                    📅 بيانات شهر {MONTHS_AR[latestPeriod.month - 1]} {latestPeriod.year} (الشهر الحالي)
+                    📅 بيانات شهر {MONTHS_AR[latestPeriod.month - 1]} {latestPeriod.year}
                   </span>
                   {visibleSectorCards.length > 1 ? 'جميع الأرقام أدناه خاصة بهذا الشهر — عرض مستقل لكل قطاع (منزلي وكهرباء) بدون دمج.' : `جميع الأرقام أدناه خاصة بهذا الشهر — بيانات ${visibleSectorCards[0]?.title || 'قطاعك'} فقط.`}
                 </p>

@@ -463,7 +463,7 @@ export const UnifiedReturnsView: React.FC = () => {
         customerName: selectedCustomer.name,
         customerCode: selectedCustomer.code,
         date: new Date().toISOString().slice(0, 10),
-        time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+        time: new Date().toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }),
         repId: currentUser?.id,
         repName: currentUser?.name || 'المندوب',
         branchName: selectedCustomer.branchName || currentUser?.branchName || 'الفرع الرئيسي',

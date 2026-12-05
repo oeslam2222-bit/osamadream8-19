@@ -223,7 +223,7 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
         </div>
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="px-2 py-1 rounded-lg tg-rows-soft tg-rows-muted text-[10px] font-black tabular-nums">
-            {filtered.length.toLocaleString('ar-EG')} صف مجمّع
+            {filtered.length.toLocaleString('ar-EG-u-nu-latn')} صف مجمّع
           </span>
           <button
             type="button"
@@ -314,7 +314,7 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
                     </span>
                   </td>
                   <td className="px-3 py-2 font-mono font-bold tg-rows-ink whitespace-nowrap">
-                    {Math.round(row.quantity).toLocaleString('ar-EG')}
+                    {Math.round(row.quantity).toLocaleString('ar-EG-u-nu-latn')}
                   </td>
                   <td className="px-3 py-2 font-mono font-black tg-rows-ink whitespace-nowrap">
                     {formatCurrency(row.amount)}
@@ -329,7 +329,7 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
                 الإجمالي (كل الصفوف المطابقة للفلاتر والبحث)
               </td>
               <td className="px-3 py-2 font-mono whitespace-nowrap">
-                {Math.round(totals.quantity).toLocaleString('ar-EG')}
+                {Math.round(totals.quantity).toLocaleString('ar-EG-u-nu-latn')}
               </td>
               <td className="px-3 py-2 font-mono whitespace-nowrap">{formatCurrency(totals.amount)}</td>
             </tr>
@@ -345,7 +345,7 @@ export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
             className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border tg-rows-line tg-rows-soft hover:tg-rows-soft text-[11px] font-black tg-rows-ink transition cursor-pointer"
           >
             <ChevronDown className="w-3.5 h-3.5" />
-            عرض المزيد ({remaining.toLocaleString('ar-EG')} صف متبقي)
+            عرض المزيد ({remaining.toLocaleString('ar-EG-u-nu-latn')} صف متبقي)
           </button>
         </div>
       )}

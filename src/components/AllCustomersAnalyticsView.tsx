@@ -1525,7 +1525,7 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
         return lastTouch ? (
           <>
             <div className="font-bold text-slate-600 text-[11px]">
-              {new Date(lastTouch).toLocaleDateString('ar-EG')}
+              {new Date(lastTouch).toLocaleDateString('ar-EG-u-nu-latn')}
             </div>
             <div className="text-[10px] t-muted">{lastTouchInfo.text}</div>
           </>
@@ -1901,7 +1901,7 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
               </div>
               <div className="h-64 sm:h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={kpiStats.monthlyChartData} margin={{ top: 10, right: 10, left: 10, bottom: 20 }}>
+                  <BarChart data={kpiStats.monthlyChartData} margin={{ top: 10, right: 10, left: 42, bottom: 20 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                     <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748B' }} />
                     <YAxis
@@ -1930,7 +1930,7 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
               </div>
               <div className="h-64 sm:h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={branchAnalyticsData} margin={{ top: 10, right: 10, left: 10, bottom: 20 }}>
+                  <BarChart data={branchAnalyticsData} margin={{ top: 10, right: 10, left: 42, bottom: 20 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                     <XAxis dataKey="branch" tick={{ fontSize: 11, fill: '#64748B' }} />
                     <YAxis
@@ -3934,7 +3934,7 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
                               collections: analyzedRep.monthlyCollections[mNum] || 0,
                             };
                           })}
-                          margin={{ top: 10, right: 10, left: 10, bottom: 20 }}
+                          margin={{ top: 10, right: 10, left: 42, bottom: 20 }}
                         >
                           <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.3} />
                           <XAxis dataKey="name" tick={{ fontSize: 11 }} />

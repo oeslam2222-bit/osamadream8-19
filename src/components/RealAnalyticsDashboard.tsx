@@ -201,7 +201,7 @@ export const RealAnalyticsDashboard: React.FC<{
     if (!y || !m) return { prefix: "", label: selectedDay };
     return {
       prefix: `${y}-${String(m).padStart(2, "0")}`,
-      label: new Intl.DateTimeFormat("ar-EG", { month: "long", year: "numeric" }).format(
+      label: new Intl.DateTimeFormat("ar-EG-u-nu-latn", { month: "long", year: "numeric" }).format(
         new Date(y, m - 1, 1)
       ),
     };
@@ -425,7 +425,7 @@ export const RealAnalyticsDashboard: React.FC<{
     for (let i = days - 1; i >= 0; i -= step) {
       const d = localISO(new Date(Date.now() - i * 86400000));
       points.push({
-        label: new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "short" }).format(new Date(d)),
+        label: new Intl.DateTimeFormat("ar-EG-u-nu-latn", { day: "numeric", month: "short" }).format(new Date(d)),
         sales: byDay.get(d) || 0,
         collections: colByDay.get(d) || 0,
       });

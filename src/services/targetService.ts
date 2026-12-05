@@ -56,7 +56,7 @@ export const QUARTER_LABELS: Record<TargetQuarter, { label: string; months: stri
  * Format currency with Egyptian Pounds symbol
  */
 export function formatEGP(amount: number): string {
-  return new Intl.NumberFormat('ar-EG', {
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', {
     maximumFractionDigits: 0,
   }).format(amount) + ' ج.م';
 }

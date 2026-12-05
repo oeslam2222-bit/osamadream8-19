@@ -74,7 +74,7 @@ export const MonthlyAggregateCard: React.FC<MonthlyAggregateCardProps> = ({ sect
       const filtered = sector === 'all' ? built : built.filter((doc) => doc.sector === sector);
       const res = await saveItemSalesAggregates(filtered);
       if (res.success) {
-        setMessage(`تم تحديث الملخص: ${res.saved} شهر/قطاع (${filtered.reduce((sum, doc) => sum + doc.rows, 0).toLocaleString('ar-EG')} صف تم تجميعه).`);
+        setMessage(`تم تحديث الملخص: ${res.saved} شهر/قطاع (${filtered.reduce((sum, doc) => sum + doc.rows, 0).toLocaleString('ar-EG-u-nu-latn')} صف تم تجميعه).`);
         await load();
       } else {
         setMessage(res.error || 'فشل حفظ الملخص');
