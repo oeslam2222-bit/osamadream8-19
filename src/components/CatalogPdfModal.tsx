@@ -63,16 +63,29 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
   );
 
   // الأصناف المتاحة (حسب الرصيد) واللي ليها صورة
-  const available = useMemo(() => {
-    if (!open) return [] as Product[];
-    return products.filter((p) => {
-      // الصورة ممكن تيجي من mapping/كاش من غير ما تكون في p.imageUrl نفسها
-      if (!(getImageUrl(p) || p.imageUrl) || p.photoStatus === 'rejected') return false;
+  // النطاق: المتاح بفرعي، أو بفرعي + المخزن الرئيسي (الأرقام مش بتظهر في الملف)
+  const inScope = useCallback(
+    (p: Product) => {
       const branchStock = getBranchStock(p);
       if (scope === 'branch') return branchStock > 0;
       return branchStock > 0 || (p.mainWarehouseActual || 0) > 0;
-    });
-  }, [open, products, scope, getBranchStock, getImageUrl]);
+    },
+    [scope, getBranchStock]
+  );
+
+  const scoped = useMemo(
+    () => (open ? products.filter(inScope) : ([] as Product[])),
+    [open, products, inScope]
+  );
+
+  // الكتالوج صور فقط: أي صنف مالوش صورة (أو صورته مرفوضة) مش بيتصدّر خالص
+  const available = useMemo(
+    () =>
+      scoped.filter((p) => Boolean(getImageUrl(p) || p.imageUrl) && p.photoStatus !== 'rejected'),
+    [scoped, getImageUrl]
+  );
+
+  const withoutImageCount = scoped.length - available.length;
 
   const deptOptions = useMemo(
     () => Array.from(new Set(available.map(deptOf).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ar')),
@@ -322,7 +335,11 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
                   </button>
                 </div>
                 <div className="cp-hint">
-                  فرعك: {branchName}. اللي ليه صورة بس هيتصدّر، والمتاح بيتحدد من الرصيد من غير ما يظهر في الملف.
+                  فرعك: {branchName}. المتاح بيتحدد من الرصيد من غير ما يظهر في الملف.
+                  الأصناف اللي مالهاش صورة مش بتتصدّر خالص.
+                  {withoutImageCount > 0
+                    ? ` (${withoutImageCount.toLocaleString('en-US')} صنف مستبعد لعدم وجود صورة)`
+                    : ''}
                 </div>
               </div>
 

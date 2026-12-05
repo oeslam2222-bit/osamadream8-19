@@ -254,7 +254,10 @@ export async function buildCatalogPdf(
   for (let i = 0; i < items.length; i += 8) {
     if (cancelled()) throw new Error('cancelled');
     const batch = items.slice(i, i + 8);
-    const loaded = await Promise.all(batch.map((it) => loadCatalogImage(it.imageUrl)));
+    // صنف من غير رابط صورة: ما بنحاولش نحمّله أصلاً — بيتشال زي اللي صورته فشلت
+    const loaded = await Promise.all(
+      batch.map((it) => (it.imageUrl ? loadCatalogImage(it.imageUrl) : Promise.resolve(null))),
+    );
     loaded.forEach((dataUrl, idx) => {
       const it = batch[idx];
       if (!dataUrl) {
