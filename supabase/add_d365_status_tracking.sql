@@ -158,6 +158,10 @@ BEGIN
     RETURN;
   END IF;
 
+  -- العرض القديم (من add_d365_push_queue.sql) مفيهوش d365_status، و
+  -- CREATE OR REPLACE مش بيسمح بترتيب/تسمية أعمدة مختلفة (42P16) — فبنعيد إنشاءه.
+  EXECUTE 'DROP VIEW IF EXISTS public.d365_push_status';
+
   EXECUTE $view$
 CREATE OR REPLACE VIEW public.d365_push_status AS
 SELECT
