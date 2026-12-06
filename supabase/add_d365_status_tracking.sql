@@ -12,6 +12,14 @@
 --   canceled  → Canceled                    → «ملغاة في Dynamics» + فك الحجز المحلي
 --
 -- التشغيل: Supabase Dashboard → SQL Editor → لصق الملف → Run (idempotent).
+--
+-- ترتيب التشغيل المفضّل:
+--   1) add_d365_push_queue.sql      (بيعمل جدول d365_push_queue و can_read_order_dispatch)
+--   2) add_order_lifecycle_columns.sql
+--   3) الملف ده
+-- الملف ده **بيشتغل برضه بدون خطوتين 1 و 2**: أي جزء معتمد على الطابور بيتخطّاه
+-- برسالة NOTICE، وباقي الأعمدة على orders بتتنفّذ عادي. بعد ما تشغّل ملف
+-- الطابور، أعد تشغيل الملف ده عشان يكمّل أعمدة الطابور والعرض.
 -- =============================================================================
 
 -- 1) الأعمدة على الطلبية -----------------------------------------------------
@@ -20,9 +28,23 @@ ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS d365_status_updated_at timest
 -- علامة فك الحجز المحلي مرة واحدة فقط (الإلغاء ممكن يتبعت أكتر من مرة).
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS d365_reservation_released_at timestamptz;
 
+-- 1ب) أعمدة بتستخدمها دالة فك الحجز (أصلها في add_order_lifecycle_columns.sql
+--     و add_products_rich_columns.sql — مكرّرة هنا كاحتياط عشان الملف يشتغل لوحده).
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS reservation_status text;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS dynamics_order_no text;
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS branch_stock_reserved numeric;
+
 -- 2) الأعمدة على الطابور (مرآة لآخر حالة مقروءة من Dynamics) -----------------
-ALTER TABLE public.d365_push_queue ADD COLUMN IF NOT EXISTS d365_status text;
-ALTER TABLE public.d365_push_queue ADD COLUMN IF NOT EXISTS d365_status_updated_at timestamptz;
+-- الطابور نفسه بيتعمل في add_d365_push_queue.sql — لو لسه مش موجود بنتخطّى.
+DO $$
+BEGIN
+  IF to_regclass('public.d365_push_queue') IS NULL THEN
+    RAISE NOTICE 'd365_push_queue مش موجود — شغّل supabase/add_d365_push_queue.sql بعدين أعد تشغيل الملف ده.';
+  ELSE
+    EXECUTE 'ALTER TABLE public.d365_push_queue ADD COLUMN IF NOT EXISTS d365_status text';
+    EXECUTE 'ALTER TABLE public.d365_push_queue ADD COLUMN IF NOT EXISTS d365_status_updated_at timestamptz';
+  END IF;
+END $$;
 
 -- 3) القيود (NULL مسموح للصفوف القديمة) --------------------------------------
 DO $$
@@ -31,9 +53,10 @@ BEGIN
     ALTER TABLE public.orders ADD CONSTRAINT orders_d365_status_check
       CHECK (d365_status IS NULL OR d365_status IN ('open', 'delivered', 'invoiced', 'canceled'));
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'd365_push_queue_d365_status_check') THEN
-    ALTER TABLE public.d365_push_queue ADD CONSTRAINT d365_push_queue_d365_status_check
-      CHECK (d365_status IS NULL OR d365_status IN ('open', 'delivered', 'invoiced', 'canceled'));
+  IF to_regclass('public.d365_push_queue') IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'd365_push_queue_d365_status_check') THEN
+    EXECUTE 'ALTER TABLE public.d365_push_queue ADD CONSTRAINT d365_push_queue_d365_status_check
+      CHECK (d365_status IS NULL OR d365_status IN (''open'', ''delivered'', ''invoiced'', ''canceled''))';
   END IF;
 END $$;
 
@@ -42,9 +65,13 @@ CREATE INDEX IF NOT EXISTS idx_orders_d365_status
   WHERE d365_status IS NOT NULL;
 
 -- الفلو المجدول بيسأل: هات كل الفواتير المرفوعة اللي لسه مفتوحة.
-CREATE INDEX IF NOT EXISTS idx_d365_push_queue_sales_order
-  ON public.d365_push_queue (sales_order)
-  WHERE sales_order IS NOT NULL;
+DO $$
+BEGIN
+  IF to_regclass('public.d365_push_queue') IS NOT NULL THEN
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_d365_push_queue_sales_order
+      ON public.d365_push_queue (sales_order) WHERE sales_order IS NOT NULL';
+  END IF;
+END $$;
 
 COMMENT ON COLUMN public.orders.d365_status IS
   'حالة أمر البيع في Dynamics بعد الرفع: open / delivered / invoiced / canceled (يقرأها فلو مجدول — التطبيق لا يغيّرها).';
@@ -122,6 +149,16 @@ GRANT EXECUTE ON FUNCTION public.release_order_reservation_for_cancel(text) TO s
 -- =============================================================================
 -- 5) عرض الحالة الآمن — نضيف حالة Dynamics (بلا باركود ولا حمولة)
 -- =============================================================================
+-- العرض محتاج جدول الطابور ودالة can_read_order_dispatch — بنتخطّاه لو لسه مش موجودين.
+DO $$
+BEGIN
+  IF to_regclass('public.d365_push_queue') IS NULL
+     OR to_regprocedure('public.can_read_order_dispatch(text)') IS NULL THEN
+    RAISE NOTICE 'اتخطّى عرض d365_push_status — شغّل supabase/add_d365_push_queue.sql بعدين أعد تشغيل الملف ده.';
+    RETURN;
+  END IF;
+
+  EXECUTE $view$
 CREATE OR REPLACE VIEW public.d365_push_status AS
 SELECT
   q.invoice_id,
@@ -139,10 +176,12 @@ SELECT
   q.response -> 'lines' AS lines,
   q.response -> 'price_differences' AS price_differences
 FROM public.d365_push_queue q
-WHERE public.can_read_order_dispatch(q.invoice_id);
+WHERE public.can_read_order_dispatch(q.invoice_id)
+$view$;
 
-REVOKE ALL ON public.d365_push_status FROM anon;
-GRANT SELECT ON public.d365_push_status TO authenticated;
+  EXECUTE 'REVOKE ALL ON public.d365_push_status FROM anon';
+  EXECUTE 'GRANT SELECT ON public.d365_push_status TO authenticated';
+END $$;
 
 -- تحقق بعد التشغيل:
 --   select d365_status, count(*) from public.orders group by 1;
