@@ -132,7 +132,7 @@ button.cp-seg__b.is-on {
 .cp-sum__c--b { background: rgba(16, 185, 129, 0.10); }
 .cp-sum__c--c { background: rgba(245, 158, 11, 0.12); }
 .cp-sum__n { font-size: 20px; font-weight: 900; line-height: 1.1; }
-.cp-sum__l { font-size: 10.5px; font-weight: 800; color: var(--app-text-muted, #64748b); margin-top: 3px; }
+.cp-sum__l { font-size: 11px; font-weight: 800; color: var(--app-text-muted, #64748b); margin-top: 3px; }
 .cp-note {
   font-size: 11.5px;
   font-weight: 800;
@@ -221,7 +221,7 @@ button.cp-file__b--p { background: #16a34a; border-color: #16a34a; color: #fff; 
   .cp-opt { padding: 12px; }
   .cp-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   .cp-sum__n { font-size: 17px; }
-  .cp-sum__l { font-size: 9.5px; line-height: 1.35; }
+  .cp-sum__l { font-size: 11px; line-height: 1.35; }
 }
 
 /* بحث الأصناف + معاينة الصور بعد الفلترة (نفس شكل كارت الـ PDF) */
@@ -258,7 +258,7 @@ button.cp-search__x {
 .cp-lbl__n {
   display: inline-block;
   margin-inline-start: 8px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 900;
   color: #e11d48;
   background: rgba(225, 29, 72, 0.10);
@@ -301,14 +301,14 @@ button.cp-search__x {
   inset-inline-start: 5px;
   background: #0f172a;
   color: #fff;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 900;
   border-radius: 6px;
   padding: 1px 5px;
   line-height: 1.5;
 }
 .cp-pv__n {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 900;
   line-height: 1.35;
   text-align: center;
@@ -327,7 +327,7 @@ button.cp-search__x {
   padding: 4px 5px 7px;
 }
 .cp-pv__b {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 900;
   background: var(--app-primary-tint, #eff6ff);
   color: var(--app-primary-text, #1d4ed8);
@@ -339,7 +339,7 @@ button.cp-search__x {
   white-space: nowrap;
 }
 .cp-pv__k {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 800;
   background: var(--app-card-secondary, #f1f5f9);
   color: var(--app-text-muted, #334155);

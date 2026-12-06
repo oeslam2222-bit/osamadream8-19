@@ -919,7 +919,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
                 {/* QR Code Identification */}
                 <div className="w-16 h-16 bg-[var(--einv-card)] p-1 rounded-xl border-2 border-[var(--einv-ink-strong)] flex flex-col items-center justify-center text-center shrink-0 shadow-xs" title="كود التحقق من الفاتورة">
                   <QrCode className="w-8 h-8 text-[var(--einv-ink-strong)]" />
-                  <span className="text-[6.5px] font-black text-[var(--einv-ink)] pt-0.5 font-mono">{effectiveCompanyInfo.logoLetter || 'DREAM'} DIST</span>
+                  <span className="text-[11px] font-black text-[var(--einv-ink)] pt-0.5 font-mono">{effectiveCompanyInfo.logoLetter || 'DREAM'} DIST</span>
                 </div>
               </div>
 

@@ -143,11 +143,17 @@ function loadViaImageElement(src: string, timeoutMs: number): Promise<string | n
   });
 }
 
-async function loadCatalogImage(rawSrc: string, timeoutMs = 9000): Promise<string | null> {
-  if (!rawSrc) return null;
-  const src = optimizeImageUrl(rawSrc, IMAGE_MAX_SIDE);
-  if (!src) return null;
+/** استخراج معرّف ملف Google Drive من أي شكل من أشكال الروابط */
+const driveFileId = (url: string): string | null => {
+  if (!url) return null;
+  const m =
+    url.match(/drive\.google\.com\/thumbnail\?[^#]*\bid=([\w-]{10,})/) ||
+    url.match(/drive\.google\.com\/(?:file\/d|open\?id=|uc\?(?:[^#]*&)?id=)([\w-]{10,})/) ||
+    url.match(/lh3\.googleusercontent\.com\/d\/([\w-]{10,})/);
+  return m ? m[1] : null;
+};
 
+async function loadCatalogImageFromUrl(src: string, rawSrc: string, timeoutMs: number): Promise<string | null> {
   // 1) كاش الصور المحلي (بيشتغل أوفلاين)
   if (typeof window !== 'undefined' && 'caches' in window) {
     try {
@@ -186,6 +192,35 @@ async function loadCatalogImage(rawSrc: string, timeoutMs = 9000): Promise<strin
 
   // 3) عنصر Image + canvas
   return loadViaImageElement(src, timeoutMs);
+}
+
+/**
+ * تحميل صورة الصنف مع بدائل: روابط drive.google.com/thumbnail مش بترجّع
+ * CORS (fetch بيفشل والـ canvas بيتلوّث) — فبنجرب lh3.googleusercontent.com/d/<id>
+ * اللي بيدعم CORS قبل ما نعتبر الصورة مفقودة ونشيل الصنف من الكتالوج.
+ */
+async function loadCatalogImage(rawSrc: string, timeoutMs = 9000): Promise<string | null> {
+  if (!rawSrc) return null;
+  const optimized = optimizeImageUrl(rawSrc, IMAGE_MAX_SIDE);
+
+  const candidates: string[] = [];
+  const push = (u?: string | null) => {
+    if (u && !candidates.includes(u)) candidates.push(u);
+  };
+
+  const id = driveFileId(rawSrc) || (optimized ? driveFileId(optimized) : null);
+  if (id) {
+    push(`https://lh3.googleusercontent.com/d/${id}=w${IMAGE_MAX_SIDE}`);
+    push(`https://lh3.googleusercontent.com/d/${id}=s${IMAGE_MAX_SIDE}`);
+  }
+  push(optimized);
+  push(rawSrc);
+
+  for (const url of candidates) {
+    const dataUrl = await loadCatalogImageFromUrl(url, rawSrc, timeoutMs);
+    if (dataUrl) return dataUrl;
+  }
+  return null;
 }
 
 const formatPrice = (value: number): string => `${Math.round(value).toLocaleString('en-US')} ج.م`;

@@ -40,6 +40,24 @@
   }
 }
 
+/* 5ب) معاينة شيت Excel: زر الإغلاق (36px) و«تحميل Excel» (33px) كانوا أقصر من 40px
+   على الديسكتوب كمان — نرفعهم لأرضية 40px. */
+#excel-invoice-preview-modal button {
+  min-height: 40px;
+}
+#excel-invoice-preview-modal button:has(> svg:only-child) {
+  min-width: 40px;
+}
+
+/* 5ج) نفس المشكلة جوه المودالات (خارج main): زر «فتح جدول تدقيق الائتمان»
+   في معاينة أمر البيع كان 29px — نرفعه لـ40px على الموبايل. */
+@media (max-width: 767px) {
+  [role="dialog"] button[class*="py-1.5"],
+  [role="dialog"] button[class*="py-2"] {
+    min-height: 40px !important;
+  }
+}
+
 /* 5) أزرار شرائح القطاع وأزرار إجراءات الأوامر كانت 28–34px على الموبايل. */
 @media (max-width: 767px) {
   /* `main button.x` أعلى في الأولوية من `button.x` المكتوب في ملفات الستايل القديمة. */
