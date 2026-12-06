@@ -790,7 +790,7 @@ html.dark .tg-stat--colored .tg-stat__sub {
   align-items: center;
   justify-content: space-between;
   gap: 6px 8px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: rgba(226, 232, 240, 0.92) !important;
   min-width: 0;
@@ -1411,9 +1411,9 @@ html.dark .border-slate-200 {
 }
 
 /* تحسين قراءة النصوص الصغيرة جدًا في الوضع الليلي (الجداول التحليلية) */
-html.dark .app-main .text-\[8px\] { font-size: 9.5px !important; }
-html.dark .app-main .text-\[8\.5px\] { font-size: 10px !important; }
-html.dark .app-main .text-\[9px\] { font-size: 10.5px !important; }
+html.dark .app-main .text-\[8px\] { font-size: 11px !important; }
+html.dark .app-main .text-\[8\.5px\] { font-size: 11px !important; }
+html.dark .app-main .text-\[9px\] { font-size: 11px !important; }
 
 /* ---------- المودالات (بورتاب خارج .app-main) ----------
    زر «مفعّل/معطّل» وأيقونات الحالة بتستخدم bg-slate-200 — من غير القاعدة دي

@@ -159,7 +159,7 @@ html, body { overflow-x: clip !important; }
 }
 .shell-side .ds-sidebar__logo { width: 34px !important; height: 34px !important; border-radius: 10px !important; flex-shrink: 0; }
 .shell-side .ds-sidebar__brand-text strong { font-size: 13.5px !important; line-height: 1.2; }
-.shell-side .ds-sidebar__brand-text span { font-size: 10px !important; }
+.shell-side .ds-sidebar__brand-text span { font-size: 11px !important; }
 .shell-side .ds-sidebar__collapse-btn {
   width: 28px;
   height: 28px;
@@ -197,7 +197,7 @@ html, body { overflow-x: clip !important; }
 /* عناوين الأقسام */
 .shell-side .ds-sidebar__section,
 .shell-side .ds-sidebar__group-label {
-  font-size: 10.5px !important;
+  font-size: 11px !important;
   font-weight: 700 !important;
   color: rgba(226, 236, 248, 0.45) !important;
   padding: 10px 10px 4px !important;
@@ -252,7 +252,7 @@ html, body { overflow-x: clip !important; }
 /* شارة «مميز» وأي عدّاد: أصغر وما تسرقش العين */
 .shell-side .ds-sidebar__item .ds-count,
 .shell-side .ds-sidebar__item [class*="badge"]:not(.ds-sidebar__icon-badge) {
-  font-size: 10.5px !important;
+  font-size: 11px !important;
   padding: 1px 7px !important;
   min-height: 0 !important;
   box-shadow: none !important;
@@ -309,7 +309,7 @@ html, body { overflow-x: clip !important; }
     top: 2px;
     inset-inline-end: 2px;
     padding: 0 4px !important;
-    font-size: 9px !important;
+    font-size: 11px !important;
     line-height: 14px;
   }
   .shell-side .ds-sidebar--collapsed .ds-sidebar__status {

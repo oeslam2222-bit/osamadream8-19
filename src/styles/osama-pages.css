@@ -258,7 +258,7 @@ button.tg-kpi-big .tg-kpi-big__icon svg:not(#_),
     --osc-pad: 11px 12px;
     --osc-label: 12px;
     --osc-value: 19px;
-    --osc-hint: 10.5px;
+    --osc-hint: 11px;
     --osc-icon: 30px;
   }
 }
@@ -331,7 +331,7 @@ html.dark .rk, [data-theme='dark'] .rk { color: #93c5fd; }
   background: linear-gradient(135deg, var(--kpi-warn-a, #b45309), var(--kpi-warn, #d97706));
   color: #fff; border-color: transparent; box-shadow: 0 4px 10px -6px var(--kpi-warn, #d97706);
 }
-.rk.rk--sm { width: 20px; height: 20px; border-radius: 6px; font-size: 10px; }
+.rk.rk--sm { width: 20px; height: 20px; border-radius: 6px; font-size: 11px; }
 
 /* المبالغ في جداول الترتيب: أخضر */
 .amt:not(#_) { color: var(--kpi-collection-a, #047857) !important; font-weight: 900; }
@@ -435,7 +435,7 @@ html.dark .amt:not(#_), [data-theme='dark'] .amt:not(#_) { color: #34d399 !impor
   border-radius: 12px; padding: 8px 10px; display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: center;
   background: var(--app-blue-soft, #eff6ff); color: var(--kpi-sales-a, #1d4ed8);
 }
-.cqp__tile span { font-size: 10.5px; font-weight: 800; color: var(--app-text-muted); }
+.cqp__tile span { font-size: 11px; font-weight: 800; color: var(--app-text-muted); }
 .cqp__tile b { grid-column: 1 / -1; font-size: 13px; font-weight: 900; color: var(--app-text); font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cqp__tile.is-debt { background: color-mix(in srgb, var(--kpi-debt, #e11d48) 10%, var(--app-card, #fff)); color: var(--kpi-debt-a, #be123c); }
 .cqp__tile.is-debt b { color: var(--kpi-debt-a, #be123c); }

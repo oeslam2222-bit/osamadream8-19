@@ -68,7 +68,7 @@
 }
 .ord-hd__no {
   margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10.5px; font-weight: 700; color: rgba(255, 255, 255, 0.88);
+  font-size: 11px; font-weight: 700; color: rgba(255, 255, 255, 0.88);
   text-align: start;
 }
 .ord-badge {
@@ -76,7 +76,7 @@
   padding: 3px 10px; border-radius: 999px;
   background: rgba(255, 255, 255, 0.2);
   border: 1px solid rgba(255, 255, 255, 0.4);
-  color: #ffffff; font-size: 10.5px; font-weight: 800; line-height: 1.5; white-space: nowrap;
+  color: #ffffff; font-size: 11px; font-weight: 800; line-height: 1.5; white-space: nowrap;
 }
 .ord-hd__toggle {
   flex: 0 0 auto; display: grid; place-items: center;
@@ -134,7 +134,7 @@
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 20%, transparent);
 }
 .ord-nl {
-  font-size: 10.5px; font-weight: 700; line-height: 1.25; text-align: center;
+  font-size: 11px; font-weight: 700; line-height: 1.25; text-align: center;
   color: var(--app-text-muted);
 }
 .ord-n.is-now .ord-nl { color: var(--c); font-weight: 800; }
@@ -207,7 +207,7 @@ html.dark .ord-btn--danger { color: #fca5a5; }
   .ord-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .ord-list > .ord-card.is-open { grid-column: 1 / -1; }
   .ord-list > .ord-card:not(.is-open) .ord-btn { padding: 8px 10px; font-size: 11.5px; }
-  .ord-list > .ord-card:not(.is-open) .ord-nl { font-size: 10px; }
+  .ord-list > .ord-card:not(.is-open) .ord-nl { font-size: 11px; }
 }
 
 /* جسم الكارت متدرّج بلون المرحلة */

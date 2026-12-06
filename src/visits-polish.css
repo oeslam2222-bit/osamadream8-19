@@ -12,7 +12,7 @@
 .vp-page .vis-seg button[class*='bg-white'] { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--vp-info)); color: #fff; }
 .vp-page .vp-morebtn { background: var(--app-card-secondary, var(--app-card)); color: var(--app-text); border: 1px solid var(--app-border); }
 .vp-page .vp-morebtn:hover { border-color: var(--vp-info); }
-.vp-page .vp-morebtn__n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--vp-info); color: #fff; font-size: 10.5px; }
+.vp-page .vp-morebtn__n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--vp-info); color: #fff; font-size: 11px; }
 .vp-page .vp-filters[data-more='off'] .vp-extra { display: none; }
 .vp-page .vp-filters label { color: var(--app-text-muted); }
 .vp-page .vp-filters .tg-select, .vp-page .vp-filters-card .tg-input { background: var(--app-card-secondary, var(--app-card)); color: var(--app-text); border: 1px solid var(--app-border); }

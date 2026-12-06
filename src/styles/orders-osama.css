@@ -16,18 +16,18 @@
 .ord-hd { padding: 9px 12px; gap: 6px; }
 .ord-av { width: 32px; height: 32px; flex-basis: 32px; border-radius: 10px; font-size: 14px; }
 .ord-hd__name { font-size: 14px; }
-.ord-chips > span { padding: 2px 8px; font-size: 10.5px; }
+.ord-chips > span { padding: 2px 8px; font-size: 11px; }
 .ord-bd { padding: 10px 12px; gap: 8px; }
 .ord-am b { font-size: 18px; color: var(--st); }
 html.dark .ord-am b { color: color-mix(in srgb, var(--st) 55%, #fff); }
 
 /* شريط المراحل: كل المراحل بأسمائها حتى على الموبايل */
 .ord-trk { padding-bottom: 2px; }
-.ord-dot { width: 20px; height: 20px; font-size: 10px; }
+.ord-dot { width: 20px; height: 20px; font-size: 11px; }
 .ord-n:not(:last-child)::after { top: 9px; }
-.ord-nl { font-size: 10px; }
+.ord-nl { font-size: 11px; }
 @media (max-width: 420px) {
-  .ord-nl { display: block !important; position: static !important; font-size: 9px; white-space: normal; }
+  .ord-nl { display: block !important; position: static !important; font-size: 11px; white-space: normal; }
   .ord-n.is-now .ord-nl { position: static !important; }
   .ord-trk { padding-bottom: 0; }
 }

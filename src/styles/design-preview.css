@@ -38,7 +38,7 @@ body {
   flex-wrap: wrap;
 }
 .dp-head__crumb {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: rgba(255, 255, 255, 0.72);
 }
@@ -106,7 +106,7 @@ body {
   color: var(--app-text);
 }
 .dp-card__hint {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--app-text-muted);
 }
@@ -139,7 +139,7 @@ body {
   background: var(--dp-accent);
 }
 .dp-kpi__label {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 800;
   color: var(--dp-muted);
 }
@@ -152,7 +152,7 @@ body {
 }
 .dp-kpi__meta {
   margin-top: 3px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--dp-muted);
 }
@@ -216,7 +216,7 @@ html.dark .dp-btn--ghost { background: #17243a; border-color: #2b3d57; color: #e
 /* ---------- شارات ---------- */
 .dp-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .dp-badge {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   padding: 4px 9px;
   border-radius: 9px;
@@ -247,7 +247,7 @@ html.dark .dp-badge--violet { color: #ddd6fe; background: rgba(124, 58, 237, 0.2
   gap: 4px;
 }
 .dp-field span {
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 800;
   color: var(--app-text-muted);
 }
@@ -286,7 +286,7 @@ html.dark .dp-input:focus {
 .dp-table thead th {
   background: var(--app-card-secondary);
   color: var(--app-text-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   text-align: right;
   padding: 9px 10px;
@@ -309,7 +309,7 @@ html.dark .dp-input:focus {
 .dp-type { display: grid; gap: 6px; }
 .dp-type div { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .dp-type code {
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--app-text-muted);
   background: var(--app-card-secondary);
@@ -321,7 +321,7 @@ html.dark .dp-input:focus {
 .dp-h2 { font-size: 15px; font-weight: 800; color: var(--app-text); }
 .dp-h3 { font-size: 12.5px; font-weight: 800; color: var(--app-text); }
 .dp-body { font-size: 11.5px; font-weight: 600; color: var(--app-text); }
-.dp-muted { font-size: 10.5px; font-weight: 700; color: var(--app-text-muted); }
+.dp-muted { font-size: 11px; font-weight: 700; color: var(--app-text-muted); }
 
 .dp-grid2 {
   display: grid;
@@ -332,7 +332,7 @@ html.dark .dp-input:focus {
   .dp-grid2 { grid-template-columns: minmax(0, 1fr); }
 }
 .dp-note {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--app-text-muted);
   text-align: center;

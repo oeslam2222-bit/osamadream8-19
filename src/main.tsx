@@ -54,6 +54,8 @@ import './styles/osama-pages.css';
 import './styles/ui-compact.css';
 // توحيد الكروت الأخيرة: لازم يفضل آخر import عشان يغلب كل التعديلات اللي قبله
 import './styles/unified-kpi.css';
+// آخر ملف CSS: أرضية حجم الخط 11px وأهداف اللمس على الموبايل (لازم يتحمّل آخر واحد)
+import './styles/ux-readability.css';
 
 import { initMonitoring } from './services/monitoring';
 

@@ -3587,10 +3587,17 @@ async function fetchInvoicesFromSupabaseImpl(
      * لو ناقص → العائلة كلها بتشترط من القائمة (ممنوع نعيد المحاولة
      * عمود ورا عمود ونهوّي قراءة الجدول كله).
      */
-    const invoiceSelectColumns = (table: 'invoices' | 'orders'): string =>
-      selectWithIntegrationColumns(INVOICES_BASE_COLUMNS, activeMissingColumns(table)).join(',');
-
-    const INVOICES_FALLBACK_COLUMNS = INVOICES_BASE_COLUMNS.join(',');
+    /**
+     * أعمدة القراءة: الأساسية + أعمدة التكامل **بعد** استبعاد أي عمود اتسجّل
+     * ناقصًا على هذا الجدول (migrations دورة الحياة/الحجز/Dynamics لسه ما
+     * اتنفذتش على قاعدة البيانات).
+     */
+    const invoiceSelectColumns = (table: 'invoices' | 'orders'): string => {
+      const missing = activeMissingColumns(table);
+      return selectWithIntegrationColumns(INVOICES_BASE_COLUMNS, missing)
+        .filter((column) => !missing.has(column))
+        .join(',');
+    };
 
     const buildQuery = async (table: 'invoices' | 'orders') => {
       const makeQuery = (selectCols: string, filterCol: 'updated_at' | 'created_at' | null) => {
@@ -3619,35 +3626,40 @@ async function fetchInvoicesFromSupabaseImpl(
         }
         return query;
       };
-      const selectCols = invoiceSelectColumns(table);
-      let first = await makeQuery(selectCols, updatedSince ? sinceCol : null);
-      if (first?.error && isMissingSectorError(first.error)) {
-        rememberMissingColumn(table, 'sector');
-        first = await makeQuery(selectCols, updatedSince ? sinceCol : null);
-      }
-      if (first?.error && updatedSince && sinceCol === 'updated_at' && isMissingColumnError(first.error)) {
-        first = await makeQuery(selectCols, 'created_at');
-      }
-      if (first?.error && isMissingColumnError(first.error)) {
-        const missing = extractMissingColumn(first.error);
-        // عمود تكامل ناقص (الـmigration لسه ما اتنفذش) → نشيل عائلته كلها
-        // ونعيد **مرة واحدة**. من غير الفرع ده كان الرد: نشيل عمود واحد،
-        // نعيد، نقع في عمود تكامل تاني… لحد ما تفشل القراءة كلها.
-        if (missing && isIntegrationColumn(missing)) {
-          rememberMissingColumn(table, missing);
+
+      /**
+       * المحاولة الأولى بالقائمة الكاملة، وبعدها بنشيل العمود الناقص اللي
+       * PostgREST بيرجّعه في الرسالة ونعيد — لحد 12 محاولة.
+       * قبل كده كان فيه محاولة واحدة بس، فلو الجدول ناقصه أكتر من عمود
+       * (زي ما بيحصل لما migrations التكامل ما اتنفذتش) القراءة كلها كانت
+       * بتفشل بـ400 وقائمة الفواتير تفضل فاضية.
+       */
+      let filterCol: 'updated_at' | 'created_at' | null = updatedSince ? sinceCol : null;
+      let result = await makeQuery(invoiceSelectColumns(table), filterCol);
+
+      for (let attempt = 0; attempt < 12 && result?.error; attempt++) {
+        const error = result.error;
+        const missing = extractMissingColumn(error);
+
+        // عمود updated_at نفسه مش موجود → نفلتر بـcreated_at بدل ما نفشل
+        if (missing === 'updated_at' && updatedSince && filterCol === 'updated_at') {
+          filterCol = 'created_at';
+          result = await makeQuery(invoiceSelectColumns(table), filterCol);
+          continue;
+        }
+
+        if (!missing) break;
+
+        // عمود تكامل ناقص → نشيل عائلته كلها مرة واحدة
+        if (isIntegrationColumn(missing)) {
           const famIdx = INTEGRATION_COLUMN_FAMILIES.findIndex((f) => (f as readonly string[]).includes(missing));
           if (famIdx >= 0) integrationColumnState[`${table}:${famIdx}`] = 'missing';
-          return makeQuery(invoiceSelectColumns(table), updatedSince ? sinceCol : null);
         }
-        // Never use '*': it pulls items JSON + all columns = massive egress
-        // Instead, retry with safe fallback list (excludes the missing column dynamically)
-        if (missing === 'sector' || isMissingSectorError(first.error)) rememberMissingColumn(table, 'sector');
-        const safeCols = missing
-          ? INVOICES_FALLBACK_COLUMNS.split(',').filter((c) => c !== missing).join(',')
-          : INVOICES_FALLBACK_COLUMNS;
-        return makeQuery(safeCols, updatedSince ? 'created_at' : null);
+        rememberMissingColumn(table, missing);
+        result = await makeQuery(invoiceSelectColumns(table), filterCol);
       }
-      return first;
+
+      return result;
     };
 
     // الكتابة بتروح لجدول invoices (لو مفتوح) أو orders (لو مقفول)، فلازم القراءة
@@ -3657,7 +3669,11 @@ async function fetchInvoicesFromSupabaseImpl(
       buildQuery('orders'),
       invoicesReadDisabled ? Promise.resolve({ data: [], error: null }) : buildQuery('invoices'),
     ]);
-    if ((invResult as any)?.error) invoicesReadDisabled = true;
+    // أخطاء الأعمدة الناقصة اتعالجت بإعادة المحاولة فوق — ما نوقفش قراءة
+    // invoices للجلسة كلها بسببها. التعطيل بس لو الجدول نفسه مش متاح.
+    if ((invResult as any)?.error && !isMissingColumnError((invResult as any).error)) {
+      invoicesReadDisabled = true;
+    }
     const seenIds = new Set<string>();
     const rawInvoices: any[] = [];
     [invResult, ordResult].forEach((res: any) => {

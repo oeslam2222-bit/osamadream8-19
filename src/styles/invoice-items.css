@@ -17,7 +17,7 @@
   background: color-mix(in srgb, var(--ist) 10%, var(--app-card));
   border: 1px solid color-mix(in srgb, var(--ist) 28%, var(--app-border));
 }
-.ord-stat em { font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--app-text-muted); }
+.ord-stat em { font-style: normal; font-size: 11px; font-weight: 700; color: var(--app-text-muted); }
 .ord-stat b { font-size: 12px; font-weight: 800; color: var(--app-text); font-variant-numeric: tabular-nums; }
 .ord-stat--disc { background: color-mix(in srgb, #dc2626 10%, var(--app-card)); border-color: color-mix(in srgb, #dc2626 30%, var(--app-border)); }
 .ord-stat--disc b { color: #dc2626; }

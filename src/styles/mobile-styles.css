@@ -28,11 +28,11 @@
 
   /* Reduce font sizes on mobile */
   .kpi-card__label {
-    font-size: 10px !important;
+    font-size: 11px !important;
   }
 
   .kpi-card__meta {
-    font-size: 9px !important;
+    font-size: 11px !important;
   }
 
   /* Progress bar height on mobile */
@@ -42,7 +42,7 @@
 
   /* Footer badge text size on mobile */
   .kpi-card__badge {
-    font-size: 9px !important;
+    font-size: 11px !important;
     padding: 1px 6px !important;
   }
 
@@ -307,7 +307,7 @@
   .badge,
   .tag,
   .chip {
-    font-size: 10px !important;
+    font-size: 11px !important;
     padding: 2px 8px !important;
     border-radius: 999px !important;
   }

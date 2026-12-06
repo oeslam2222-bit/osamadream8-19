@@ -58,7 +58,7 @@
 .pm-modal .pm-user.is-on *:not(#_) { color: #fff !important; }
 .pm-modal .pm-user.is-on > div:last-child:not(#_) { opacity: .92; }
 .pm-chip {
-  font-size: 10.5px; font-weight: 800; padding: 1px 8px; border-radius: 8px;
+  font-size: 11px; font-weight: 800; padding: 1px 8px; border-radius: 8px;
   border: 1px solid var(--app-border); background: color-mix(in srgb, #64748b 12%, var(--app-card)); color: var(--app-text-muted);
 }
 .pm-chip.is-on {

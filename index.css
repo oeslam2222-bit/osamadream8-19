@@ -410,15 +410,7 @@ button svg,
   #invoice-print-root { display: none; }
 }
 
-/* === مراجعة UX: حد أدنى مقروء لحجم الخط ===
-   كان فيه أكتر من 1800 موضع بخط 8–10.5px (أرقام وأسماء عربية) وده كان غير مقروء
-   خصوصًا على الموبايل. هنا بنرفع الحد الأدنى لـ 11px من غير ما نلمس باقي المقاسات.
-   القاعدة غير ملفوفة في @layer عشان تكسب على utilities بتاعة Tailwind. */
-.text-\[8px\], .text-\[8\.5px\], .text-\[9px\], .text-\[9\.5px\],
-.text-\[10px\], .text-\[10\.5px\] {
-  font-size: 0.6875rem; /* 11px */
-  line-height: 1.45;
-}
+
 
 /* App-wide responsive rules for catalog, invoices, customers, inventory and dashboards. */
 @media (max-width: 767px) {
@@ -526,13 +518,6 @@ button svg,
   main input,
   main select,
   main textarea { max-width: 100%; }
-  /* === مراجعة UX: أهداف لمس مريحة على الموبايل ===
-     أزرار الأيقونات (اللي جواها أيقونة بس) كانت بتطلع 15–30px وده صعب على الإصبع،
-     بنضمن لها 44×44px كحد أدنى. الأزرار اللي فيها نص مش بتتأثر. */
-  main button:has(> svg:only-child) {
-    min-width: 44px;
-    min-height: 44px;
-  }
 }
 
 @media (min-width: 768px) and (max-width: 1023px) {
@@ -679,7 +664,7 @@ main .border-slate-200 { border-color: var(--app-line) !important; }
 @media (max-width: 767px) {
   html, body, #root { width: 100%; overflow-x: hidden; }
   main { padding-inline: .7rem !important; }
-  .tantawy-mobile-nav span { font-size: 10px; }
+  .tantawy-mobile-nav span { font-size: 11px; }
   .tantawy-mobile-nav button { flex: 0 0 66px; }
   .tantawy-topbar > div { min-width: 0; }
   .tantawy-topbar > div > div:last-child { max-width: 60vw; overflow-x: auto; scrollbar-width: none; }
@@ -824,7 +809,7 @@ main .border-slate-200 { border-color: var(--app-line) !important; }
   .cust-table tbody td:first-child { border-top: none; }
   .cust-table tbody td::before {
     content: attr(data-label); flex: none;
-    font-size: 10px; font-weight: 800; color: var(--app-muted);
+    font-size: 11px; font-weight: 800; color: var(--app-muted);
   }
   .cust-table tbody td[data-label=""]::before { display: none; }
   .cust-table tbody td[data-label=""] { justify-content: flex-start; }

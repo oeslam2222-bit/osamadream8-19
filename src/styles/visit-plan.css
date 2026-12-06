@@ -26,7 +26,7 @@ button.vap-btn--danger { background: transparent; border: 1px solid rgba(225, 29
 .vap-card__meta { font-size: 11px; font-weight: 700; color: var(--app-text-muted, #64748b); }
 .vap-card__bal { font-size: 12px; font-weight: 900; color: #e11d48; }
 .vap-tags { display: flex; flex-wrap: wrap; gap: 5px; }
-.vap-tag { font-size: 10.5px; font-weight: 900; padding: 2px 8px; border-radius: 999px; background: var(--app-border, #e2e8f0); color: var(--app-text, #0f172a); }
+.vap-tag { font-size: 11px; font-weight: 900; padding: 2px 8px; border-radius: 999px; background: var(--app-border, #e2e8f0); color: var(--app-text, #0f172a); }
 .vap-tag--ok { background: rgba(22, 163, 74, .15); color: #15803d; }
 .vap-tag--warn { background: rgba(245, 158, 11, .18); color: #b45309; }
 .vap-tag--risk { background: rgba(225, 29, 72, .14); color: #be123c; }
@@ -74,7 +74,7 @@ button.vap-tab.is-on { background: #2563eb; color: #fff; }
 .vap-card--done { border-inline-start-color: #16a34a; background: rgba(22, 163, 74, .07); }
 .vap-card__top { display: flex; align-items: flex-start; gap: 6px; }
 .vap-card__top .vap-card__name { flex: 1; }
-.vap-prio { font-size: 10px; font-weight: 900; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.vap-prio { font-size: 11px; font-weight: 900; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
 .vap-prio--high { background: rgba(225, 29, 72, .14); color: #be123c; }
 .vap-prio--mid { background: rgba(245, 158, 11, .18); color: #b45309; }
 .vap-prio--low { background: rgba(59, 130, 246, .14); color: #1d4ed8; }
@@ -82,7 +82,7 @@ button.vap-tab.is-on { background: #2563eb; color: #fff; }
 .vap-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .vap-fact { border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; background: var(--app-card, #fff); border: 1px solid var(--app-border, #e2e8f0); }
 .vap-fact b { font-size: 15px; font-weight: 900; line-height: 1.2; }
-.vap-fact span { font-size: 10px; font-weight: 800; color: var(--app-text-muted, #64748b); }
+.vap-fact span { font-size: 11px; font-weight: 800; color: var(--app-text-muted, #64748b); }
 .vap-fact--bal b { color: #e11d48; }
 .vap-fact--days b { color: #2563eb; }
 .vap-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; align-items: stretch; }
@@ -125,13 +125,13 @@ a.vap-act { display: inline-flex; align-items: center; gap: 4px; padding: 8px 10
 .vap-week__d.has { background: rgba(37,99,235,.07); border-color: rgba(37,99,235,.3); }
 .vap-week__d.is-today { outline: 2px solid #2563eb; }
 .vap-week__n { font-weight: 900; font-size: 12px; }
-.vap-week__dt { font-size: 10px; color: var(--app-text-muted, #64748b); font-weight: 800; margin-bottom: 4px; }
+.vap-week__dt { font-size: 11px; color: var(--app-text-muted, #64748b); font-weight: 800; margin-bottom: 4px; }
 .vap-week__p { font-size: 11px; font-weight: 800; color: #1d4ed8; line-height: 1.4; }
 .vap-week__e { font-size: 12px; color: var(--app-text-muted, #94a3b8); }
 .vap-tvl { display: flex; flex-direction: column; gap: 6px; }
 .vap-tv { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--app-border, #e2e8f0); background: var(--app-card, #fff); }
 .vap-tv__n { display: flex; flex-direction: column; font-size: 12px; }
-.vap-tv__n span { font-size: 10.5px; color: var(--app-text-muted, #64748b); font-weight: 700; }
+.vap-tv__n span { font-size: 11px; color: var(--app-text-muted, #64748b); font-weight: 700; }
 
 /* نتائج الزيارات + دائري */
 .vaa-res { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }

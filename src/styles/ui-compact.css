@@ -87,7 +87,7 @@
     min-height: 0 !important;
     border-radius: 10px !important;
   }
-  .cust-filters:not(#_) .cf-grid > div > span { font-size: 10px !important; margin-bottom: 1px !important; }
+  .cust-filters:not(#_) .cf-grid > div > span { font-size: 11px !important; margin-bottom: 1px !important; }
   .cust-filters:not(#_) .cf-grid select { font-size: 12.5px !important; height: auto !important; padding: 0 !important; min-height: 0 !important; border: 0 !important; background-color: transparent !important; }
   .cust-filters:not(#_) .cf-search input { padding-block: 9px !important; font-size: 13px !important; }
 }
@@ -100,7 +100,7 @@
 .cr-card:not(#_) .cr-card__name { font-size: 15px !important; line-height: 1.35 !important; }
 .cr-card:not(#_) .cr-card__meta { font-size: 11.5px !important; gap: 4px !important; margin-top: 2px !important; }
 .cr-card:not(#_) .cr-card__rep { font-size: 11.5px !important; margin-top: 2px !important; }
-.cr-card:not(#_) .cr-card__state { font-size: 10.5px !important; padding: 3px 8px !important; }
+.cr-card:not(#_) .cr-card__state { font-size: 11px !important; padding: 3px 8px !important; }
 .cr-card:not(#_) .cr-card__body { padding: 10px 12px 12px !important; gap: 10px !important; }
 
 /* الأربع أرقام في شبكة 2×2: خلفية هادية، والرقم بلونه
@@ -149,10 +149,10 @@
   align-items: baseline;
   column-gap: 3px;
 }
-.cr-card:not(#_) .cr-num em { font-size: 10px !important; font-style: normal; opacity: 0.8; color: var(--app-text-muted) !important; }
+.cr-card:not(#_) .cr-num em { font-size: 11px !important; font-style: normal; opacity: 0.8; color: var(--app-text-muted) !important; }
 .cr-card:not(#_) .cr-row__hint {
   display: block !important;
-  font-size: 10.5px !important;
+  font-size: 11px !important;
   line-height: 1.3 !important;
   color: var(--app-text-muted, #94a3b8) !important;
   white-space: nowrap;
@@ -257,7 +257,7 @@ html:not(.dark) .cr-card:not(#_):not(#__) .cr-row__hint { color: color-mix(in sr
   /* أرقام الترويسة: العنوان سطر واحد */
   .ord-hk:not(#_) { padding: 6px 8px !important; }
   .ord-hk:not(#_) > div:first-child {
-    font-size: 9.5px !important;
+    font-size: 11px !important;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -370,9 +370,9 @@ input.pl-10:not(#_) { padding-left: 2.5rem !important; }
   /* فلاتر حالة التوقع (مؤكد، محتمل، متعثر...): 4 في الصف بدل 2 */
   .fb-chips:not(#_) { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 6px !important; }
   .fb-chip:not(#_):not(#__) { padding: 6px 5px !important; min-height: 0 !important; border-radius: 11px !important; gap: 1px !important; }
-  .fb-chip:not(#_):not(#__) > * { font-size: 10px !important; line-height: 1.35 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .fb-chip:not(#_):not(#__) > * { font-size: 11px !important; line-height: 1.35 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .fb-chip:not(#_):not(#__) > :nth-child(2) { font-size: 15px !important; font-weight: 900 !important; }
-  .fb-chip:not(#_):not(#__) > :nth-child(3) { font-size: 9.5px !important; opacity: 0.85; }
+  .fb-chip:not(#_):not(#__) > :nth-child(3) { font-size: 11px !important; opacity: 0.85; }
 }
 
 /* كارت العميل في التوقعات: نفس ألوان كارت العميل (المديونية كهرماني، المستحق أحمر)
@@ -400,7 +400,7 @@ html:not(.dark) .fc-card:not(#_) .fc-num > b { color: color-mix(in srgb, var(--f
 .fc-card:not(#_) .fc-card__inputs > .fc-more { grid-column: 1 / -1; }
 .fc-card:not(#_) .fc-field { padding: 8px !important; gap: 4px !important; border-radius: 12px !important; min-height: 0 !important; }
 .fc-card:not(#_) .fc-field__l { font-size: 11px !important; line-height: 1.3 !important; min-height: 0 !important; }
-.fc-card:not(#_) .fc-field__l small { font-size: 9.5px !important; }
+.fc-card:not(#_) .fc-field__l small { font-size: 11px !important; }
 .fc-card:not(#_) .fc-field input { height: 38px !important; min-height: 0 !important; font-size: 14px !important; padding: 0 8px !important; }
 .fc-card:not(#_) .fc-more { height: 32px !important; min-height: 0 !important; font-size: 11.5px !important; }
 
@@ -423,7 +423,7 @@ html:not(.dark) .fc-card:not(#_) .fc-num > b { color: color-mix(in srgb, var(--f
 .vap__planhead:not(#_) > * { align-self: center !important; }
 .vap__planhead:not(#_) > svg:first-child { display: none; }
 .vap__planhead:not(#_) .vap__gov { font-size: 15px !important; margin: 0 !important; }
-.vap__planhead:not(#_) .vap-tag { font-size: 10.5px !important; padding: 2px 8px !important; margin: 0 !important; max-width: 100%; white-space: normal; }
+.vap__planhead:not(#_) .vap-tag { font-size: 11px !important; padding: 2px 8px !important; margin: 0 !important; max-width: 100%; white-space: normal; }
 .vap__planhead:not(#_) .vap__rep { flex: 1 1 100%; font-size: 11.5px !important; margin: 0 !important; }
 .vap__planhead:not(#_) .vap__prog { flex: 1 1 100%; display: flex !important; align-items: center !important; gap: 8px !important; margin: 0 !important; }
 .vap__planhead:not(#_) .vap__bar { flex: 1 1 auto; height: 6px !important; min-width: 40px; background: rgba(255, 255, 255, 0.25) !important; }
@@ -465,7 +465,7 @@ html:not(.dark) .fc-card:not(#_) .fc-num > b { color: color-mix(in srgb, var(--f
   align-self: center !important;
 }
 .vp-prio__row:not(#_) .min-w-0 > div:nth-child(2) { font-size: 11px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vp-prio__row:not(#_) .min-w-0 > div:nth-child(3) { font-size: 10.5px !important; }
+.vp-prio__row:not(#_) .min-w-0 > div:nth-child(3) { font-size: 11px !important; }
 
 /* ---------- 13) كارت المرتجع ---------- */
 .rt-card:not(#_):not(#__) { padding: 0 !important; overflow: hidden; }
@@ -489,7 +489,7 @@ html:not(.dark) .fc-card:not(#_) .fc-num > b { color: color-mix(in srgb, var(--f
 
 /* ---------- 14) شريط التنقل السفلي ----------
    «المرتجعات» كانت بتتقص («المرتجع…») على الموبايلات العادية */
-.ds-bottom__label:not(#_) { font-size: 10.5px !important; letter-spacing: -0.1px; }
+.ds-bottom__label:not(#_) { font-size: 11px !important; letter-spacing: -0.1px; }
 .ds-bottom__item:not(#_) { padding-inline: 2px !important; min-width: 0 !important; }
 
 /* ترويسة كارت المرتجع: كحلي الهوية لكل الحالات، والحالة بتبان في شريط ملوّن
@@ -534,7 +534,7 @@ html:not(.dark) .fc-card:not(#_) .fc-num > b { color: color-mix(in srgb, var(--f
     justify-content: space-between !important;
     gap: 6px;
   }
-  .cat-card:not(#_) .sc-cell__label { font-size: 10.5px !important; }
+  .cat-card:not(#_) .sc-cell__label { font-size: 11px !important; }
   .cat-card:not(#_) .sc-cell__value { font-size: 13px !important; }
   .cat-card:not(#_) .cat-act { padding-top: 0 !important; }
   .cat-card:not(#_) .cat-add,
@@ -548,9 +548,9 @@ html:not(.dark) .fc-card:not(#_) .fc-num > b { color: color-mix(in srgb, var(--f
 .cat-kpis:not(#_) > .tg-kpi > .flex{flex-direction:column !important;align-items:flex-start !important;gap:4px !important}
 .cat-kpis:not(#_) .tg-kpi__icon{width:24px !important;height:24px !important;border-radius:7px !important}
 .cat-kpis:not(#_) .tg-kpi__icon svg{width:13px !important;height:13px !important}
-.cat-kpis:not(#_) .tg-kpi__label{font-size:10px !important;line-height:1.3 !important;white-space:normal !important;padding:0 !important;min-height:26px}
+.cat-kpis:not(#_) .tg-kpi__label{font-size: 11px !important;line-height:1.3 !important;white-space:normal !important;padding:0 !important;min-height:26px}
 .cat-kpis:not(#_) .tg-kpi__value{font-size:14px !important;line-height:1.25 !important;padding:0 !important;display:flex;flex-direction:column}
-.cat-kpis:not(#_) .tg-kpi__value span{font-size:9.5px !important}
+.cat-kpis:not(#_) .tg-kpi__value span{font-size: 11px !important}
 .cat-kpis:not(#_) .tg-kpi__hint{display:none !important}
 .cat-kpis:not(#_) > .tg-kpi > button{position:absolute !important;top:8px;left:8px;width:22px !important;height:22px !important}
 .cat-kpis:not(#_) > .tg-kpi > button svg{width:12px;height:12px}
@@ -569,7 +569,7 @@ html:not(.dark) .fc-card:not(#_) .fc-num > b { color: color-mix(in srgb, var(--f
 .ss-kpis:not(#_) .ss-kpi{padding:10px 12px !important;min-height:0 !important;border-radius:14px !important}
 .ss-kpis:not(#_) .ss-kpi__label{font-size:11px !important}
 .ss-kpis:not(#_) .ss-kpi__value{font-size:16px !important;line-height:1.3 !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ss-kpis:not(#_) .ss-kpi__meta{font-size:10.5px !important}
+.ss-kpis:not(#_) .ss-kpi__meta{font-size: 11px !important}
 .ss-kpis:not(#_) .ss-kpi__orb{width:60px !important;height:60px !important}
 .si-charts:not(#_) .ss-cardhead{flex-direction:row !important;flex-wrap:nowrap !important;align-items:center !important;justify-content:space-between !important;gap:8px !important}
 .si-charts:not(#_) .ss-cardhead .ss-seg--sm{width:auto !important;flex:0 0 auto}
@@ -578,18 +578,18 @@ html:not(.dark) .fc-card:not(#_) .fc-num > b { color: color-mix(in srgb, var(--f
 .si-donut:not(#_) .si-donut__chart,.si-donut:not(#_) .recharts-responsive-container{height:150px !important;min-height:0 !important}
 .si-donut:not(#_) .si-donut__center{height:150px !important}
 .si-donut:not(#_) .si-donut__center strong{font-size:12px !important;max-width:84px;text-align:center;line-height:1.2}
-.si-donut:not(#_) .si-donut__center span{font-size:10px !important}
+.si-donut:not(#_) .si-donut__center span{font-size: 11px !important}
 .si-donut:not(#_) .si-legend{margin:0 !important;gap:2px !important}
 .si-donut:not(#_) .si-legend li{min-height:0 !important;font-size:12px !important;gap:6px !important}
 .si-donut:not(#_) .si-legend__name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.si-charts:not(#_) .ss-chart .recharts-xAxis .recharts-cartesian-axis-tick text{font-size:9px !important}
-.si-charts:not(#_) .ss-chart .recharts-xAxis-tick-labels text{font-size:9px !important}
+.si-charts:not(#_) .ss-chart .recharts-xAxis .recharts-cartesian-axis-tick text{font-size: 11px !important}
+.si-charts:not(#_) .ss-chart .recharts-xAxis-tick-labels text{font-size: 11px !important}
 .si-charts:not(#_) .ss-chart{height:auto !important}
 .si-charts:not(#_) .ss-chart .recharts-responsive-container{height:200px !important}
 .ss-page--ins .si-tabs:not(#_){display:grid !important;grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:4px !important;width:100%}
 .ss-page--ins .si-tabs:not(#_) .si-tab{justify-content:center !important;padding:0 6px !important;height:34px !important;font-size:12px !important;gap:4px !important;min-width:0}
 .ss-page--ins .si-tabs:not(#_) .si-tab svg{width:13px;height:13px}
-.ss-page--ins .si-tabs:not(#_) .si-tab__n{font-size:10.5px !important;padding:0 5px !important;height:18px !important;line-height:18px !important;min-width:0 !important}
+.ss-page--ins .si-tabs:not(#_) .si-tab__n{font-size: 11px !important;padding:0 5px !important;height:18px !important;line-height:18px !important;min-width:0 !important}
 .ss-page--ins .ss-cardhead:has(.si-tabs){gap:8px !important;padding-bottom:8px !important}
 .ss-page--ins .si-table:not(#_){font-size:12px !important}
 .ss-page--ins .si-table:not(#_) th,.ss-page--ins .si-table:not(#_) td{padding:8px 5px !important}
@@ -605,14 +605,14 @@ html:not(.dark) .fc-card:not(#_) .fc-num > b { color: color-mix(in srgb, var(--f
 .tgt-filters:not(#_) > .grid{grid-template-columns:1fr 1fr !important;gap:8px !important}
 .tgt-filters:not(#_) > .grid > label:first-child{grid-column:1/-1}
 .tgt-filters:not(#_) > .grid > label{gap:3px !important;min-width:0}
-.tgt-filters:not(#_) > .grid > label > span,.tgt-filters:not(#_) > .grid > label > div:first-child:not(.relative){font-size:10.5px !important}
+.tgt-filters:not(#_) > .grid > label > span,.tgt-filters:not(#_) > .grid > label > div:first-child:not(.relative){font-size: 11px !important}
 .tgt-filters:not(#_) select,.tgt-filters:not(#_) input{height:36px !important;min-height:36px !important;font-size:12.5px !important;padding-block:0 !important}
 .tgt-filters:not(#_) > *:first-child{margin-bottom:8px !important}
 .tgt-sec--chart:not(#_) .recharts-xAxis .recharts-cartesian-axis-tick:nth-child(even){display:none}
 /* Recharts 3: أسماء الشهور في مجموعة منفصلة */
 .tgt-sec--chart:not(#_) .recharts-xAxis-tick-labels > .recharts-cartesian-axis-tick-label:nth-child(even){display:none}
-.tgt-sec--chart:not(#_) .recharts-xAxis-tick-labels text{font-size:10px !important}
-.tgt-sec--chart:not(#_) .recharts-cartesian-axis-tick text{font-size:9.5px !important}
+.tgt-sec--chart:not(#_) .recharts-xAxis-tick-labels text{font-size: 11px !important}
+.tgt-sec--chart:not(#_) .recharts-cartesian-axis-tick text{font-size: 11px !important}
 .tgt-sec--chart:not(#_){padding:12px !important}
 .tgt-sec--chart:not(#_) > div:first-child{margin-bottom:8px !important}
 .tgt-sec--chart:not(#_) > div:first-child p{font-size:11px !important}
@@ -640,12 +640,12 @@ html.dark .tgt-sec--table:not(#_) .tgt-table th:first-child,html.dark .tgt-sec--
 .ds-drawer:not(#_) .ds-drawer__user > div{display:grid !important;grid-template-columns:auto 1fr;column-gap:8px;align-items:center}
 .ds-drawer:not(#_) .ds-drawer__name{font-size:15px !important;line-height:1.4 !important}
 .ds-drawer:not(#_) .ds-drawer__role{font-size:11px !important;padding:2px 8px !important;border-radius:99px;background:rgba(59,130,246,.15);justify-self:start;margin:0 !important;line-height:1.5 !important}
-.ds-drawer:not(#_) .ds-drawer__branch{grid-column:1/-1;font-size:10.5px !important;opacity:.75;margin:0 !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-drawer:not(#_) .ds-drawer__branch{grid-column:1/-1;font-size: 11px !important;opacity:.75;margin:0 !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ds-drawer:not(#_) .ds-drawer__user + div{padding:6px 14px 8px !important;display:flex;align-items:center;gap:8px}
-.ds-drawer:not(#_) .ds-drawer__user + div > div:first-child{margin:0 !important;white-space:nowrap;font-size:10.5px !important}
+.ds-drawer:not(#_) .ds-drawer__user + div > div:first-child{margin:0 !important;white-space:nowrap;font-size: 11px !important}
 .ds-drawer:not(#_) .ds-drawer__user + div > .grid{flex:1;padding:3px !important}
 .ds-drawer:not(#_) .ds-drawer__user + div > .grid > button{padding:0 !important;height:32px !important;font-size:12.5px !important}
-.ds-drawer:not(#_) .ds-drawer__label{padding-top:8px !important;padding-bottom:2px !important;font-size:10.5px !important;min-height:0 !important}
+.ds-drawer:not(#_) .ds-drawer__label{padding-top:8px !important;padding-bottom:2px !important;font-size: 11px !important;min-height:0 !important}
 .ds-drawer:not(#_) .ds-drawer__item{min-height:40px !important;height:40px !important;padding-block:0 !important;font-size:14px !important;border-radius:10px !important}
 .ds-drawer:not(#_) .ds-drawer__item .ds-ico{width:30px !important;height:30px !important;border-radius:9px !important}
 .ds-drawer:not(#_) .ds-drawer__item .ds-ico svg{width:16px;height:16px}
@@ -669,20 +669,20 @@ html.dark .tgt-sec--table:not(#_) .tgt-table th:first-child,html.dark .tgt-sec--
 .mac:not(#_) .mac__head{border-bottom:1px solid var(--tg-line)}
 .mac:not(#_) .mac__sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:10px 12px;border-bottom:1px solid var(--tg-line)}
 .mac:not(#_) .mac__sum > div{background:color-mix(in srgb,#3b82f6 8%,transparent);border:1px solid color-mix(in srgb,#3b82f6 18%,transparent);border-radius:12px;padding:7px 9px;min-width:0}
-.mac:not(#_) .mac__sum span{display:block;font-size:10px;font-weight:700;color:var(--tg-muted,#94a3b8)}
+.mac:not(#_) .mac__sum span{display:block;font-size: 11px;font-weight:700;color:var(--tg-muted,#94a3b8)}
 .mac:not(#_) .mac__sum b{display:block;font-size:14px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mac:not(#_) .mac__list{list-style:none;margin:0;padding:4px 12px}
 .mac:not(#_) .mac__row{padding:9px 0;border-bottom:1px dashed var(--tg-line)}
 .mac:not(#_) .mac__row:last-child{border-bottom:0}
 .mac:not(#_) .mac__top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .mac:not(#_) .mac__month{font-size:13.5px;font-weight:900}
-.mac:not(#_) .mac__month em{font-style:normal;font-size:10px;font-weight:800;margin-inline-start:6px;padding:1px 6px;border-radius:99px;background:color-mix(in srgb,#14b8a6 15%,transparent);color:#14b8a6}
+.mac:not(#_) .mac__month em{font-style:normal;font-size: 11px;font-weight:800;margin-inline-start:6px;padding:1px 6px;border-radius:99px;background:color-mix(in srgb,#14b8a6 15%,transparent);color:#14b8a6}
 .mac:not(#_) .mac__amt{font-size:14px;font-weight:900;white-space:nowrap}
 .mac:not(#_) .mac__bar{height:6px;border-radius:99px;background:color-mix(in srgb,#94a3b8 18%,transparent);margin:6px 0 5px;overflow:hidden}
 .mac:not(#_) .mac__bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#2563eb,#14b8a6)}
 .mac:not(#_) .mac__row.is-best .mac__bar i{background:linear-gradient(90deg,#059669,#34d399)}
 .mac:not(#_) .mac__row.is-best .mac__amt{color:#10b981}
-.mac:not(#_) .mac__meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:10.5px;font-weight:700;color:var(--tg-muted,#94a3b8)}
+.mac:not(#_) .mac__meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size: 11px;font-weight:700;color:var(--tg-muted,#94a3b8)}
 .mac:not(#_) .mac__top-item{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mac:not(#_) .mac__more{display:block;width:100%;padding:9px;border-top:1px solid var(--tg-line) !important;font-size:12px;font-weight:900;color:#3b82f6;cursor:pointer}
 @media (max-width:767px){
@@ -730,7 +730,7 @@ div.grid:has(> .tg-report-kpi):not(#_) > .tg-report-kpi:first-child{grid-column:
 .tg-report-kpi:not(#_) .tg-report-kpi__value{font-size:16px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tg-report-kpi:not(#_):first-child .tg-report-kpi__value{font-size:20px !important}
 .tg-report-kpi:not(#_) .tg-report-kpi__value + div{margin-top:5px !important}
-.tg-report-kpi:not(#_) .tg-report-kpi__hint{font-size:9px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tg-report-kpi:not(#_) .tg-report-kpi__hint{font-size: 11px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 /* كروت أعلى «تحليل الإجماليات»: الرقم الكبير مايتقصش */
 section.grid > .osk .font-mono.text-lg{font-size:15px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
@@ -741,7 +741,7 @@ section.grid > .osk .font-mono.text-lg{font-size:15px !important;white-space:now
 .cr-card:not(#_) .cr-card__head{gap:8px !important;padding:0 0 8px !important;align-items:center !important}
 .cr-card:not(#_) .cr-card__avatar{width:34px !important;height:34px !important}
 .cr-card:not(#_) .cr-card__name{font-size:14px !important}
-.cr-card:not(#_) .cr-card__meta{font-size:10.5px !important;gap:2px 4px !important;line-height:1.5 !important}
+.cr-card:not(#_) .cr-card__meta{font-size: 11px !important;gap:2px 4px !important;line-height:1.5 !important}
 .cr-card:not(#_) .cr-card__meta > span{line-height:1.5 !important;min-height:0 !important;padding-block:0 !important}
 .cr-card:not(#_) .cr-card__body{gap:8px !important;padding:0 !important}
 .cr-card:not(#_) .cr-card__metrics{display:grid !important;grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:6px !important}
@@ -749,18 +749,18 @@ section.grid > .osk .font-mono.text-lg{font-size:15px !important;white-space:now
 .cr-card:not(#_) .cr-card__metrics .kpi-card{padding:7px 8px !important;min-height:0 !important;border-radius:12px !important}
 .cr-card:not(#_) .cr-card__metrics .kpi-card__head{min-height:0 !important;margin:0 !important}
 .cr-card:not(#_) .cr-card__metrics .kpi-card__icon{display:none !important}
-.cr-card:not(#_) .cr-card__metrics .kpi-card__label{font-size:10px !important;line-height:1.3 !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cr-card:not(#_) .cr-card__metrics .kpi-card__label{font-size: 11px !important;line-height:1.3 !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cr-card:not(#_) .cr-card__metrics .kpi-card__value{margin:3px 0 1px !important;font-size:13px !important;line-height:1.25 !important;flex-wrap:wrap;gap:2px !important}
 .cr-card:not(#_) .cr-card__metrics .kpi-card__number{font-size:13px !important}
-.cr-card:not(#_) .cr-card__metrics .kpi-card__unit{font-size:9.5px !important}
-.cr-card:not(#_) .cr-card__metrics .kpi-card__meta{font-size:9px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cr-card:not(#_) .cr-card__metrics .kpi-card__unit{font-size: 11px !important}
+.cr-card:not(#_) .cr-card__metrics .kpi-card__meta{font-size: 11px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cr-card:not(#_) .cr-pay{display:grid !important;grid-template-columns:minmax(0,1fr) minmax(0,1fr) !important;gap:6px !important;padding:8px !important;border-radius:12px !important}
-.cr-card:not(#_) .cr-pay__label{gap:3px !important;font-size:10.5px !important;min-width:0}
+.cr-card:not(#_) .cr-pay__label{gap:3px !important;font-size: 11px !important;min-width:0}
 .cr-card:not(#_) .cr-pay__input,.cr-card:not(#_) .cr-pay__full{height:36px !important;min-height:36px !important;font-size:13px !important}
 .cr-card:not(#_) .cr-pay__actions{grid-column:1/-1;display:grid !important;grid-template-columns:1fr 1fr !important;gap:6px !important;margin:0 !important}
 .cr-card:not(#__) .cr-pay__actions .cr-btn{height:38px !important;min-height:38px !important;width:100% !important;white-space:nowrap !important;padding:0 8px !important;font-size:11.5px !important;gap:4px !important}
 .cr-card:not(#__) .cr-pay__actions .cr-btn svg{width:14px;height:14px}
-.cr-card:not(#_) .cr-pay__hint{grid-column:1/-1;margin:0 !important;font-size:10px !important}
+.cr-card:not(#_) .cr-pay__hint{grid-column:1/-1;margin:0 !important;font-size: 11px !important}
 .tg-card:has(.cr-list):not(#_){padding:0 !important}
 .tg-card:has(.cr-list):not(#_) > div:has(> .cr-list){padding:10px 8px !important}
 .tg-card:has(.cr-list):not(#_) > div:first-child{padding:12px 10px !important}
@@ -821,7 +821,7 @@ section.grid > .osk .font-mono.text-lg{font-size:15px !important;white-space:now
 .rp-card:not(#_) .rp-bd{padding:8px 10px 8px !important;gap:6px !important}
 .rp-card:not(#_) .rp-tiles{gap:6px !important}
 .rp-card:not(#_) .rp-tile{padding:6px 9px !important;min-height:0 !important;border-radius:11px !important}
-.rp-card:not(#_) .rp-tile__l{font-size:10.5px !important;line-height:1.4 !important}
+.rp-card:not(#_) .rp-tile__l{font-size: 11px !important;line-height:1.4 !important}
 .rp-card:not(#_) .rp-tile__v{font-size:14px !important;line-height:1.3 !important}
 .rp-card:not(#_) .rp-ft{padding-top:2px !important;margin:0 !important}
 .rep-grid:not(#_){gap:10px !important}
@@ -884,7 +884,7 @@ section.grid > .osk .font-mono.text-lg{font-size:15px !important;white-space:now
 .vcov__kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .vcov__kpis > div{border-radius:12px;padding:8px 10px;background:color-mix(in srgb,#3b82f6 8%,transparent);border:1px solid color-mix(in srgb,#3b82f6 18%,transparent);min-width:0}
 .vcov__kpis > div.is-bad{background:color-mix(in srgb,#ef4444 8%,transparent);border-color:color-mix(in srgb,#ef4444 25%,transparent)}
-.vcov__kpis span{display:block;font-size:10.5px;font-weight:700;color:var(--tg-muted,#94a3b8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vcov__kpis span{display:block;font-size: 11px;font-weight:700;color:var(--tg-muted,#94a3b8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vcov__kpis b{display:block;font-size:15px;font-weight:900;white-space:nowrap}
 .vcov__kpis small{font-size:11px;opacity:.8}
 .vcov__list{list-style:none;margin:0;padding:0}
@@ -896,7 +896,7 @@ section.grid > .osk .font-mono.text-lg{font-size:15px !important;white-space:now
 .vcov__node--l2 > .vcov__row .vcov__name b,.vcov__node--l3 > .vcov__row .vcov__name b{font-size:12.5px;font-weight:800}
 .vcov__chev{width:15px;height:15px;transition:transform .15s;flex-shrink:0;opacity:.7}
 .vcov__chev.is-open{transform:rotate(180deg)}
-.vcov__days{font-style:normal;font-size:10px;font-weight:800;padding:1px 7px;border-radius:99px;background:color-mix(in srgb,#14b8a6 15%,transparent);color:#14b8a6}
+.vcov__days{font-style:normal;font-size: 11px;font-weight:800;padding:1px 7px;border-radius:99px;background:color-mix(in srgb,#14b8a6 15%,transparent);color:#14b8a6}
 .vcov__pct{grid-area:pct;font-size:12px;font-weight:900;padding:1px 8px;border-radius:99px;align-self:center}
 .vcov__pct--ok{background:color-mix(in srgb,#10b981 15%,transparent);color:#10b981}
 .vcov__pct--warn{background:color-mix(in srgb,#f59e0b 15%,transparent);color:#f59e0b}
@@ -904,7 +904,7 @@ section.grid > .osk .font-mono.text-lg{font-size:15px !important;white-space:now
 .vcov__bar{grid-area:bar;display:block;height:5px;border-radius:99px;background:color-mix(in srgb,#94a3b8 18%,transparent);overflow:hidden}
 .vcov__bar i{display:block;height:100%;border-radius:99px}
 .vcov__fill--ok{background:#10b981}.vcov__fill--warn{background:#f59e0b}.vcov__fill--bad{background:#ef4444}
-.vcov__meta{grid-area:meta;display:flex;flex-wrap:wrap;gap:2px 10px;font-size:10.5px;font-weight:700;color:var(--tg-muted,#94a3b8)}
+.vcov__meta{grid-area:meta;display:flex;flex-wrap:wrap;gap:2px 10px;font-size: 11px;font-weight:700;color:var(--tg-muted,#94a3b8)}
 .vcov__meta .is-ok{color:#10b981}.vcov__meta .is-bad{color:#ef4444}
 .vcov__refresh{width:34px;height:34px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--tg-line,rgba(148,163,184,.25)) !important;cursor:pointer;color:var(--app-text)}
 .vcov__empty{padding:14px 6px 4px;font-size:12px;font-weight:700;color:var(--tg-muted,#94a3b8);line-height:1.7}
@@ -913,7 +913,7 @@ section.grid > .osk .font-mono.text-lg{font-size:15px !important;white-space:now
 .vcov__plan-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .vcov__plan-top b{font-size:13px;font-weight:900}
 .vcov__plan-areas{font-size:11px;font-weight:700;color:var(--tg-muted,#94a3b8)}
-.vcov__plan-miss{font-size:10.5px;font-weight:800;color:#ef4444}
+.vcov__plan-miss{font-size: 11px;font-weight:800;color:#ef4444}
 @media (max-width:767px){
 .vcov__kpis{grid-template-columns:1fr 1fr}
 .vcov__list .vcov__list{margin-inline-start:6px;padding-inline-start:6px}
@@ -970,17 +970,17 @@ html.tg-compact:not(#_){font-size:14.5px !important}
   .ds-topbar:not(#_){height:var(--ds-topbar-h) !important;padding-inline:10px !important;gap:6px !important}
   .ds-brand__logo:not(#_){width:30px !important;height:30px !important;border-radius:9px !important}
   .ds-brand__title:not(#_){font-size:13.5px !important;line-height:1.15 !important}
-  .ds-brand__sub:not(#_){font-size:9.5px !important}
+  .ds-brand__sub:not(#_){font-size: 11px !important}
   .ds-actions:not(#_){gap:5px !important}
-  .ds-status:not(#_){height:28px !important;padding:0 7px !important;font-size:10.5px !important}
+  .ds-status:not(#_){height:28px !important;padding:0 7px !important;font-size: 11px !important}
   .ds-iconbtn:not(#_){min-width:36px !important;min-height:36px !important;height:36px !important;padding:0 8px !important;border-radius:10px !important}
   .ds-iconbtn:not(#_) svg{width:16px !important;height:16px !important}
 
   .ds-bottom:not(#_){padding:3px 6px calc(3px + env(safe-area-inset-bottom)) !important}
-  .ds-bottom__item:not(#_){min-height:40px !important;font-size:10.5px !important;gap:1px !important;padding:2px 0 !important}
+  .ds-bottom__item:not(#_){min-height:40px !important;font-size: 11px !important;gap:1px !important;padding:2px 0 !important}
   .ds-bottom__icon:not(#_){width:38px !important;height:24px !important;border-radius:9px !important}
   .ds-bottom__icon:not(#_) svg{width:18px !important;height:18px !important}
-  .ds-bottom__badge:not(#_){min-width:15px !important;height:15px !important;font-size:9.5px !important;padding:0 3px !important}
+  .ds-bottom__badge:not(#_){min-width:15px !important;height:15px !important;font-size: 11px !important;padding:0 3px !important}
 
   .ds-drawer__item:not(#_){min-height:38px !important;height:38px !important;font-size:13px !important;padding:0 10px !important;gap:8px !important}
   .ds-drawer__item:not(#_) .ds-ico{width:26px !important;height:26px !important;border-radius:8px !important}

@@ -46,7 +46,7 @@ button.tgt-reset:hover { background: color-mix(in srgb, var(--kpi-sales, #2563eb
   .tp-card .tp-card__b > :first-child { display: none; }
   .tp-card .tp-card__v { font-size: 20px; line-height: 1.2; }
   .tp-card .tp-card__v--name { font-size: 14px; }
-  .tp-card .tp-card__s { font-size: 10.5px; white-space: normal; overflow-wrap: anywhere; }
+  .tp-card .tp-card__s { font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
 
   /* كروت المبيعات/التحصيل: جنب بعض بدل فوق بعض، والأرقام تحت العنوان */
   section.tgt-statgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

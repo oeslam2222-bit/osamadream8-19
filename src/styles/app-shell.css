@@ -137,7 +137,7 @@ html.dark .ds-sidebar {
 .ds-sidebar__user-meta { min-width: 0; flex: 1; }
 .ds-sidebar__user-name { font-size: 13px; font-weight: 800; color: var(--app-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ds-sidebar__user-role { font-size: 11px; font-weight: 700; color: var(--app-primary-text); }
-.ds-sidebar__user-branch { font-size: 10px; font-weight: 600; color: var(--app-text-muted); }
+.ds-sidebar__user-branch { font-size: 11px; font-weight: 600; color: var(--app-text-muted); }
 
 .ds-sidebar__section {
   padding: 10px 8px 6px;
@@ -548,7 +548,7 @@ html:not(.dark) .ds-bottom__item[aria-current="page"] { color: var(--app-primary
 [class*="tracking-"] { letter-spacing: normal !important; }
 
 /* أصغر نص مقروء */
-.text-\[9px\]  { font-size: 10.5px; }
+.text-\[9px\]  { font-size: 11px; }
 .text-\[10px\] { font-size: 11px; }
 
 /* الأرقام والأكواد بنفس خط الواجهة مع أرقام ثابتة العرض */
@@ -1100,7 +1100,7 @@ html.dark .tg-mini {
 }
 .tg-mini--wide { flex: 1; flex-direction: row; align-items: center; justify-content: space-between; }
 .tg-mini__label {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   color: #64748B;
 }
@@ -1332,7 +1332,7 @@ html.dark .tg-q__label { color: #94A3B8 !important; }
 }
 html.dark .tg-q__value { color: #F8FAFC !important; }
 .tg-q__sub {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 800;
   color: #94A3B8;
   margin-top: 2px;
@@ -1455,7 +1455,7 @@ html.dark .tg-chart__bar:not(.tg-chart__bar--sales):not(.tg-chart__bar--collecti
 html.dark .tg-chart__bar--sales { background: linear-gradient(180deg, #60A5FA, #3B82F6); }
 html.dark .tg-chart__bar--collection { background: linear-gradient(180deg, #34D399, #10B981); }
 .tg-chart__label {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 900;
   color: #64748B;
   white-space: nowrap;
@@ -1465,7 +1465,7 @@ html.dark .tg-chart__label {
 }
 html.dark .tg-chart__label { color: #94A3B8 !important; }
 .tg-chart__val {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 900;
   color: #0F2B38;
   white-space: nowrap;
@@ -1589,7 +1589,7 @@ html.dark .tg-stat__value { color: #F8FAFC !important; }
 }
 html.dark .tg-stat__label { color: #94A3B8 !important; }
 .tg-stat__sub {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   color: #94A3B8;
   margin-top: 2px;
@@ -1669,7 +1669,7 @@ html.dark .tg-act__title { color: #F8FAFC !important; }
 }
 html.dark .tg-act__detail { color: #64748B !important; }
 .tg-act__date {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   color: #CBD5E1;
   flex-shrink: 0;

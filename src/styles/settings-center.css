@@ -20,7 +20,7 @@
 }
 
 .sc-head__eyebrow {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: rgba(255, 255, 255, 0.72);
 }
@@ -154,7 +154,7 @@ html.dark .sc-tab[data-active='true'] {
 }
 
 .sc-card__hint {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--app-text-muted);
 }
@@ -214,7 +214,7 @@ html.dark .sc-tab[data-active='true'] {
 }
 
 .sc-chip {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   padding: 4px 9px;
   border-radius: 9px;
@@ -281,7 +281,7 @@ html.dark .sc-row__icon--violet { background: rgba(124, 58, 237, 0.2); color: #d
 }
 
 .sc-row__sub {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--app-text-muted);
   margin-top: 1px;

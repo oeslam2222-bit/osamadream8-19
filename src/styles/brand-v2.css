@@ -281,7 +281,7 @@ body,
   line-height: 1.25;
 }
 .tg-pill svg { width: 16px; height: 16px; flex-shrink: 0; }
-.tg-pill__label { display: block; font-size: 10px; font-weight: 600; opacity: 0.75; }
+.tg-pill__label { display: block; font-size: 11px; font-weight: 600; opacity: 0.75; }
 .tg-pill__value { display: block; font-size: 15px; font-weight: 900; font-variant-numeric: tabular-nums; }
 
 .tg-pill--blue { background: #eaf2ff; color: #1e3a8a; }
@@ -548,7 +548,7 @@ html.tg-compact .tg-pill__value {
 
 html.tg-compact .tg-badge {
   padding: 3px 8px;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 html.tg-compact .tg-chip {
@@ -574,7 +574,7 @@ html.tg-compact .ds-bottom {
     height: 28px;
   }
   .ds-bottom__item {
-    font-size: 10.5px;
+    font-size: 11px;
     gap: 2px;
   }
 
@@ -693,7 +693,7 @@ html.tg-compact .ds-bottom {
     font-size: 11.5px !important;
   }
   .cust-row .text-\[11px\] {
-    font-size: 10.5px !important;
+    font-size: 11px !important;
     line-height: 1.45 !important;
   }
   .cust-row .text-base,
@@ -704,7 +704,7 @@ html.tg-compact .ds-bottom {
     font-size: 13px !important;
   }
   .cust-row .text-xs.font-extrabold {
-    font-size: 10.5px !important;
+    font-size: 11px !important;
   }
   .cust-cta {
     margin-top: 11px !important;
@@ -750,17 +750,17 @@ html.tg-compact .ds-bottom {
     white-space: nowrap !important;
   }
   .rep-card .inline-flex.px-2 {
-    font-size: 9px !important;
+    font-size: 11px !important;
     padding: 2px 5px !important;
   }
   .rep-card .text-xs.font-black.px-2\.5 {
-    font-size: 10px !important;
+    font-size: 11px !important;
   }
   .rep-card .pt-3 {
     padding-top: 8px !important;
   }
   .rep-card .pt-3 .text-xs {
-    font-size: 10px !important;
+    font-size: 11px !important;
   }
 }
 
@@ -799,14 +799,14 @@ html.tg-compact .ds-bottom {
     font-size: 14px !important;
   }
   .ret-card .text-xs {
-    font-size: 10px !important;
+    font-size: 11px !important;
   }
   .ret-card .text-\[11px\] {
-    font-size: 9.5px !important;
+    font-size: 11px !important;
   }
   .ret-card .px-2\.5.py-0\.5 {
     padding: 2px 6px !important;
-    font-size: 9px !important;
+    font-size: 11px !important;
   }
   .ret-card .bg-slate-50\/80 {
     padding: 7px 8px !important;
@@ -840,7 +840,7 @@ html.tg-compact .ds-bottom {
     font-size: 13px !important;
   }
   .coll-card .text-xs {
-    font-size: 10px !important;
+    font-size: 11px !important;
   }
   .coll-card .text-base.sm\:text-lg {
     font-size: 13px !important;
@@ -849,7 +849,7 @@ html.tg-compact .ds-bottom {
     padding: 6px 8px !important;
   }
   .coll-card .text-xs.font-extrabold {
-    font-size: 9.5px !important;
+    font-size: 11px !important;
   }
 
   /* --- الزيارات: كارت الزيارة مكثف --- */
@@ -867,10 +867,10 @@ html.tg-compact .ds-bottom {
     font-size: 13px !important;
   }
   .visit-card .text-xs {
-    font-size: 10px !important;
+    font-size: 11px !important;
   }
   .visit-card .text-\[11px\] {
-    font-size: 9.5px !important;
+    font-size: 11px !important;
   }
   .visit-card .grid.grid-cols-2 {
     padding: 7px 8px !important;
@@ -878,7 +878,7 @@ html.tg-compact .ds-bottom {
     border-radius: 11px !important;
   }
   .visit-card .text-\[10px\] {
-    font-size: 8.5px !important;
+    font-size: 11px !important;
   }
   .visit-card .p-3.rounded-2xl {
     padding: 7px 8px !important;
@@ -1544,7 +1544,7 @@ html.dark .ds-tab:focus-visible { outline-color: #2a6a8a; }
   .tg-dash table thead th,
   .tg-cp table thead th,
   .tg-card table thead th {
-    font-size: 10.5px;
+    font-size: 11px;
     padding: 8px 7px;
     line-height: 1.35;
     white-space: nowrap;
@@ -1678,7 +1678,7 @@ button.tg-kpi:hover {
     font-size: 11.5px;
   }
   .tg-kpi__hint {
-    font-size: 10.5px;
+    font-size: 11px;
   }
 }
 
@@ -1870,7 +1870,7 @@ html.dark [class*="bg-[#eff6ff]"][class*="text-[#0f172a]"] {
 .ds-sidebar__group + .ds-sidebar__group { margin-top: 6px; }
 .ds-sidebar__group-label {
   padding: 7px 10px 2px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.4px;
   color: var(--app-text-muted);
@@ -1930,8 +1930,8 @@ html.dark .ds-drawer__label { color: #94A3B8; }
   .tg-target__icon { width: 28px; height: 28px; border-radius: 9px; }
   .tg-target__icon svg { width: 15px; height: 15px; }
   .tg-target__value { font-size: 15px; }
-  .tg-target__label { font-size: 10.5px; line-height: 1.3; }
-  .tg-target__sub { font-size: 9.5px; line-height: 1.3; }
+  .tg-target__label { font-size: 11px; line-height: 1.3; }
+  .tg-target__sub { font-size: 11px; line-height: 1.3; }
 }
 
 /* The mobile bottom nav was pinned to white for the day theme and leaked
@@ -1987,7 +1987,7 @@ html.dark .ds-drawer__label { color: #94A3B8; }
     line-height: 1.2;
   }
   .kpi-grid .tg-kpi__label { font-size: 11px; line-height: 1.25; }
-  .kpi-grid .tg-kpi__hint { font-size: 10px; line-height: 1.2; }
+  .kpi-grid .tg-kpi__hint { font-size: 11px; line-height: 1.2; }
 
   /* Every other tg-kpi row (offers, collection, targets) also carried the
      desktop min-height and a spacer, leaving a big empty gap in each card.
@@ -2011,7 +2011,7 @@ html.dark .ds-drawer__label { color: #94A3B8; }
   html.tg-compact .tg-kpi__label,
   .tg-kpi__label { font-size: 11.5px; }
   html.tg-compact .tg-kpi__hint,
-  .tg-kpi__hint { font-size: 10.5px; }
+  .tg-kpi__hint { font-size: 11px; }
 
   /* Invoice KPI row (.tg-grid-4): 150px tall cards in two columns ate the
      whole first screen. Icon moves next to the number, the decorative arrow
@@ -2046,11 +2046,11 @@ html.dark .ds-drawer__label { color: #94A3B8; }
     letter-spacing: -0.3px;
     text-align: start;
   }
-  .tg-kpi-big__label { grid-column: 2; font-size: 10.5px; line-height: 1.25; text-align: start; }
+  .tg-kpi-big__label { grid-column: 2; font-size: 11px; line-height: 1.25; text-align: start; }
   .tg-kpi-big__hint {
     grid-column: 1 / -1;
     margin-top: 3px;
-    font-size: 9.5px;
+    font-size: 11px;
     line-height: 1.25;
     text-align: start;
   }
@@ -2105,7 +2105,7 @@ html.dark .ds-drawer__label { color: #94A3B8; }
   html .catalog-page .tg-kpi__icon svg { width: 16px; height: 16px; }
   html .catalog-page .tg-kpi__label { font-size: 11px; line-height: 1.3; }
   html .catalog-page .tg-kpi__value { font-size: 17px; }
-  html .catalog-page .tg-kpi__hint { font-size: 10px; line-height: 1.3; }
+  html .catalog-page .tg-kpi__hint { font-size: 11px; line-height: 1.3; }
   html .catalog-page .tg-kpi > button {
     width: 26px;
     height: 26px;
@@ -2143,13 +2143,13 @@ html.dark .ds-drawer__label { color: #94A3B8; }
   }
   html .offers-kpis .tg-kpi__label {
     grid-column: 2;
-    font-size: 10.5px;
+    font-size: 11px;
     line-height: 1.2;
   }
   html .offers-kpis .tg-kpi__hint {
     grid-column: 1 / -1;
     margin-top: 3px;
-    font-size: 9.5px;
+    font-size: 11px;
     line-height: 1.25;
   }
 }
@@ -2287,7 +2287,7 @@ html.dark [class*="text-[#64748B]"] {
     font-size: 11.5px;
   }
   .tg-kpi__hint {
-    font-size: 10.5px;
+    font-size: 11px;
   }
 }
 
@@ -2314,7 +2314,7 @@ html.dark [class*="text-[#64748B]"] {
 /* 2) عناوين المجموعات: تباين أعلى وفاصل بصري خفيف */
 .ds-drawer__label {
   color: #9fbdd8 !important;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.3px;
   padding: 12px 8px 5px;
@@ -2349,7 +2349,7 @@ html.dark [class*="text-[#64748B]"] {
 .ds-drawer__promo {
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   background: rgba(245, 158, 11, 0.18);
   border: 1px solid rgba(245, 158, 11, 0.35);
@@ -2405,7 +2405,7 @@ html.dark [class*="text-[#64748B]"] {
   [class*="text-[8px]"],
   [class*="text-[8.5px]"],
   [class*="text-[9px]"] {
-    font-size: 10px !important;
+    font-size: 11px !important;
     line-height: 1.35;
   }
 }

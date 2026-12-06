@@ -12,7 +12,7 @@
 .vp-page .vis-seg button[class*='bg-white'] { background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--vp-info)); color: #fff; }
 .vp-page .vp-morebtn { background: var(--app-card-secondary, var(--app-card)); color: var(--app-text); border: 1px solid var(--app-border); }
 .vp-page .vp-morebtn:hover { border-color: var(--vp-info); }
-.vp-page .vp-morebtn__n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--vp-info); color: #fff; font-size: 10.5px; }
+.vp-page .vp-morebtn__n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--vp-info); color: #fff; font-size: 11px; }
 .vp-page .vp-filters[data-more='off'] .vp-extra { display: none; }
 .vp-page .vp-filters label { color: var(--app-text-muted); }
 .vp-page .vp-filters .tg-select, .vp-page .vp-filters-card .tg-input { background: var(--app-card-secondary, var(--app-card)); color: var(--app-text); border: 1px solid var(--app-border); }
@@ -42,7 +42,7 @@
 .vp-page .vp-prio__row[data-level='mid']  { border-inline-start-color: var(--vp-warn); }
 .vp-page .vp-prio__row[data-level='low']  { border-inline-start-color: var(--vp-info); }
 .vp-page .vp-prio__rank { display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 auto; border-radius: 10px; background: var(--app-card-secondary, var(--app-card)); font-size: 14px; }
-.vp-page .vp-prio__lvl { font-size: 10px; font-weight: 900; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.vp-page .vp-prio__lvl { font-size: 11px; font-weight: 900; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
 .vp-page .vp-prio__lvl--high { background: color-mix(in srgb, var(--vp-risk) 16%, transparent); color: var(--vp-risk); }
 .vp-page .vp-prio__lvl--mid  { background: color-mix(in srgb, var(--vp-warn) 18%, transparent); color: color-mix(in srgb, var(--vp-warn) 82%, var(--app-text)); }
 .vp-page .vp-prio__lvl--low  { background: color-mix(in srgb, var(--vp-info) 14%, transparent); color: var(--vp-info); }
