@@ -1462,7 +1462,7 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
         {/* Cancel Modal Confirmation for Manager/Supervisor */}
         {showCancelModal && (
           <div className="fixed inset-0 z-60 bg-slate-950/80 flex items-center justify-center p-4">
-            <div className="bg-[var(--app-card)] rounded-3xl max-w-md w-full p-5 shadow-2xl border border-[var(--app-risk-line)] space-y-4">
+            <div role="dialog" aria-modal="true" aria-label="تأكيد إلغاء الطلبية وفك الحجز" className="bg-[var(--app-card)] rounded-3xl max-w-md w-full p-5 shadow-2xl border border-[var(--app-risk-line)] space-y-4">
               <div className="flex items-center gap-3 text-[var(--app-risk-text)]">
                 <div className="p-2.5 tint-risk rounded-2xl">
                   <XCircle className="w-6 h-6" />

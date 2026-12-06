@@ -59,6 +59,34 @@ interface ReturnedItemDraft {
   condition: 'good_condition' | 'damaged' | 'expired';
 }
 
+/**
+ * طباعة إذن استلام المرتجع للمخزن لوحده.
+ * زر «طباعة الإذن الآن» كان بينادي window.print() والمودال جوه التطبيق،
+ * فكان بيطبع التطبيق كله (≈3400px: القايمة والكروت) وبعده الإذن.
+ * هنا بناخد نسخة من الورقة في root مستقل على body، وCSS الطباعة بيخفي
+ * أي حاجة تانية — فالإذن بس هو اللي بيتطبع.
+ */
+function printReturnVoucherOnly() {
+  const source = document.querySelector('.printable-voucher');
+  if (!source) {
+    window.print();
+    return;
+  }
+
+  const root = document.createElement('div');
+  root.id = 'return-voucher-print-root';
+  root.appendChild(source.cloneNode(true));
+  document.body.appendChild(root);
+
+  const cleanup = () => {
+    root.remove();
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  window.print();
+  window.setTimeout(cleanup, 1000);
+}
+
 export const UnifiedReturnsView: React.FC = () => {
   const RETURNS_PAGE_SIZE = 8;
   const {
@@ -1498,7 +1526,7 @@ export const UnifiedReturnsView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={printReturnVoucherOnly}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-black text-xs shadow transition cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
