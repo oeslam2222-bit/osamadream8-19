@@ -84,6 +84,32 @@ const CASE_STATUS_META: Record<LegalCase['status'], { cls: string; tone: string 
 const fmt = (n: number) => formatCurrency(n || 0);
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+/**
+ * طباعة الإنذار/التكليف بالوفاء لوحده.
+ * كان window.print() والمودال جوه التطبيق، فكان بيطبع الشاشة القانونية
+ * كلها وبعدها الإنذار. بناخد نسخة من الورقة في root مستقل على body.
+ */
+function printLegalNoticeOnly() {
+  const source = document.getElementById('legal-notice-paper');
+  if (!source) {
+    window.print();
+    return;
+  }
+
+  const root = document.createElement('div');
+  root.id = 'legal-notice-print-root';
+  root.appendChild(source.cloneNode(true));
+  document.body.appendChild(root);
+
+  const cleanup = () => {
+    root.remove();
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  window.print();
+  window.setTimeout(cleanup, 1000);
+}
+
 export const LegalAdvisorDashboard: React.FC = () => {
   const {
     customers,
@@ -839,10 +865,10 @@ export const LegalAdvisorDashboard: React.FC = () => {
       {/* View/Print Notice */}
       {viewingNotice && (
         <div className="fixed inset-0 z-[70] bg-slate-950/75 flex items-center justify-center p-3 overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget) setViewingNotice(null); }}>
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-5 my-8">
+          <div id="legal-notice-paper" className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-5 my-8">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div className="flex items-center gap-3"><img src="/tantawy-brand-logo.svg" alt="Tantawy" className="w-12 h-12 object-contain" onError={(e)=>{(e.currentTarget as HTMLImageElement).style.display='none';}}/><div><h2 className="font-black text-slate-900 text-lg">مجموعة الطنطاوي للتجارة والتوزيع</h2><p className="text-xs text-amber-700 font-black">الإدارة القانونية والشؤون القضائية</p></div></div>
-              <div className="flex items-center gap-2 print:hidden"><button onClick={() => window.print()} className="bg-[#102b4e] text-[#e8c98c] font-black px-3.5 py-1.5 rounded-lg text-xs inline-flex items-center gap-1"><Printer size={13}/> طباعة</button><button onClick={() => setViewingNotice(null)} className="text-slate-400 hover:text-slate-700 p-1"><X size={18}/></button></div>
+              <div className="flex items-center gap-2 print:hidden"><button onClick={printLegalNoticeOnly} className="bg-[#102b4e] text-[#e8c98c] font-black px-3.5 py-1.5 rounded-lg text-xs inline-flex items-center gap-1"><Printer size={13}/> طباعة</button><button onClick={() => setViewingNotice(null)} className="text-slate-400 hover:text-slate-700 p-1"><X size={18}/></button></div>
             </div>
             <div className="space-y-4 text-xs text-slate-800 leading-relaxed border-2 border-slate-200 p-5 rounded-2xl bg-[#fbfcfe]">
               <div className="text-center font-black text-base text-[var(--app-text)] pb-2 border-b border-slate-200">{viewingNotice.legalType}</div>

@@ -34,6 +34,33 @@ interface ConsolidatedInvoiceModalProps {
   currentBranch?: string;
 }
 
+/**
+ * طباعة تقرير الفواتير المدمجة لوحده.
+ * window.print() هنا كان بيطبع التطبيق كله وبعده المودال (والمودال غامق،
+ * فالورق كان بيطلع أبيض بنص أبيض تقريبًا). بناخد نسخة من التقرير في root
+ * مستقل على body، وقواعد الطباعة بتحوّله لألوان ورقية مقروءة.
+ */
+function printConsolidatedReport() {
+  const source = document.getElementById('consolidated-report-paper');
+  if (!source) {
+    window.print();
+    return;
+  }
+
+  const root = document.createElement('div');
+  root.id = 'consolidated-print-root';
+  root.appendChild(source.cloneNode(true));
+  document.body.appendChild(root);
+
+  const cleanup = () => {
+    root.remove();
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  window.print();
+  window.setTimeout(cleanup, 1000);
+}
+
 export const ConsolidatedInvoiceModal: React.FC<ConsolidatedInvoiceModalProps> = ({
   isOpen,
   onClose,
@@ -95,7 +122,7 @@ export const ConsolidatedInvoiceModal: React.FC<ConsolidatedInvoiceModalProps> =
   };
 
   const handlePrint = () => {
-    window.print();
+    printConsolidatedReport();
   };
 
   return (
@@ -103,7 +130,7 @@ export const ConsolidatedInvoiceModal: React.FC<ConsolidatedInvoiceModalProps> =
       className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto animate-in fade-in"
       dir="rtl"
     >
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-full sm:max-w-lg max-h-[96vh] flex flex-col shadow-2xl overflow-hidden text-white">
+      <div id="consolidated-report-paper" className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-full sm:max-w-lg max-h-[96vh] flex flex-col shadow-2xl overflow-hidden text-white">
         
         {/* ================= MODAL HEADER ================= */}
         <div className="p-3.5 sm:p-5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
@@ -258,7 +285,7 @@ export const ConsolidatedInvoiceModal: React.FC<ConsolidatedInvoiceModalProps> =
           )}
 
           {/* Search & Filter Bar */}
-          <div className="bg-slate-955 p-3 rounded-2xl border border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs">
+          <div className="print:hidden bg-slate-955 p-3 rounded-2xl border border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs">
             {/* Search Input */}
             <div className="relative w-full sm:w-80">
               <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5 pointer-events-none" />

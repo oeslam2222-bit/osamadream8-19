@@ -100,6 +100,56 @@
     page-break-after: auto;
   }
 
+  /* تقرير الفواتير المدمجة: المودال غامق، فالورق كان بيطلع نص فاتح على أبيض.
+     بنخفى التطبيق، ونحوّل التقرير لألوان ورقية، ونفك أي max-height/scroll. */
+  body:has(#consolidated-print-root) > *:not(#consolidated-print-root) {
+    display: none !important;
+  }
+
+  #consolidated-print-root {
+    display: block !important;
+  }
+
+  #consolidated-print-root,
+  #consolidated-print-root * {
+    background: #fff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  #consolidated-print-root > * {
+    max-width: none !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+  }
+
+  #consolidated-print-root [class*="overflow-y-auto"],
+  #consolidated-print-root [class*="max-h-"] {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  /* الإنذار الرسمي (الإدارة القانونية): الورقة لوحدها. */
+  body:has(#legal-notice-print-root) > *:not(#legal-notice-print-root) {
+    display: none !important;
+  }
+
+  #legal-notice-print-root {
+    display: block !important;
+  }
+
+  #legal-notice-print-root > * {
+    max-width: none !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
   /* إذن استلام المرتجع للمخزن: نفس المشكلة — الورقة لوحدها بس. */
   body:has(#return-voucher-print-root) > *:not(#return-voucher-print-root) {
     display: none !important;
