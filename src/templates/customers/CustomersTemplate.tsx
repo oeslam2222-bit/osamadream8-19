@@ -192,8 +192,8 @@ function MonthlySalesChart({ sales }: { sales: number[] }) {
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
           <CartesianGrid stroke={palette.grid} strokeDasharray="3 3" vertical={false} />
-          <XAxis dataKey="name" tick={{ fill: palette.textMuted, fontSize: 10 }} axisLine={{ stroke: palette.grid }} tickLine={false} interval={1} />
-          <YAxis tick={{ fill: palette.textMuted, fontSize: 10 }} axisLine={false} tickLine={false} width={34} tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}K` : String(v))} />
+          <XAxis dataKey="name" tick={{ fill: palette.textMuted, fontSize: 11 }} axisLine={{ stroke: palette.grid }} tickLine={false} interval={1} />
+          <YAxis tick={{ fill: palette.textMuted, fontSize: 11 }} axisLine={false} tickLine={false} width={34} tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}K` : String(v))} />
           <Tooltip
             content={({ active, payload, label }) => {
               if (!active || !payload?.length) return null;

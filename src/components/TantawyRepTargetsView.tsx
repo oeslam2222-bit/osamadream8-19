@@ -999,7 +999,7 @@ if (!targets.length) {
                   <XAxis
                     dataKey="month"
                     stroke="#64748b"
-                    fontSize={10}
+                    fontSize={11}
                     tickLine={false}
                     reversed
                   />

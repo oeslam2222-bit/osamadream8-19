@@ -171,8 +171,8 @@
   gap: 6px !important;
 }
 .cr-card:not(#_) .cr-btn {
-  height: 34px !important;
-  min-height: 0 !important;
+  height: 40px !important;
+  min-height: 40px !important;
   padding: 0 10px !important;
   font-size: 12px !important;
   border-radius: 10px !important;
@@ -268,8 +268,8 @@ html:not(.dark) .cr-card:not(#_):not(#__) .cr-row__hint { color: color-mix(in sr
   .ord-filters:not(#_) { padding: 8px !important; }
   .ord-filters:not(#_) .ord-tb,
   .ord-filters:not(#_) .tg-select,
-  .ord-filters:not(#_) input { height: 38px !important; min-height: 0 !important; }
-  .ord-filters:not(#_) .ord-tb--short { height: 32px !important; background: transparent !important; font-size: 11px !important; }
+  .ord-filters:not(#_) input { height: 40px !important; min-height: 40px !important; }
+  .ord-filters:not(#_) .ord-tb--short { height: 40px !important; background: transparent !important; font-size: 11px !important; }
   /* الخلفية شفافة هنا، فلون الكلام لازم يبقى غامق في النهاري (كان أبيض على أبيض) */
   .ord-filters:not(#_) .ord-tb--short { color: #b45309 !important; border: 1px solid #fcd34d !important; }
   html.dark .ord-filters:not(#_) .ord-tb--short { color: #fbbf24 !important; border-color: rgba(251,191,36,.45) !important; }
@@ -306,8 +306,8 @@ html:not(.dark) .cr-card:not(#_):not(#__) .cr-row__hint { color: color-mix(in sr
   width: auto !important;
 }
 .ord-card:not(#_) .ord-items-btn {
-  height: 34px !important;
-  min-height: 0 !important;
+  height: 40px !important;
+  min-height: 40px !important;
   padding: 0 12px !important;
   font-size: 12px !important;
 }
@@ -485,7 +485,7 @@ html:not(.dark) .fc-card:not(#_) .fc-num > b { color: color-mix(in srgb, var(--f
 .rt-card:not(#_) .rt-box { padding: 8px 10px !important; border-radius: 12px !important; font-size: 11px !important; }
 .rt-card:not(#_) .rt-box > * + * { margin-top: 3px !important; }
 .rt-card:not(#_) .rt-ft { padding-top: 8px !important; flex-wrap: nowrap !important; }
-.rt-card:not(#_) .rt-ft button { height: 34px !important; min-height: 0 !important; padding: 0 12px !important; font-size: 12px !important; }
+.rt-card:not(#_) .rt-ft button { height: 40px !important; min-height: 40px !important; padding: 0 12px !important; font-size: 12px !important; }
 
 /* ---------- 14) شريط التنقل السفلي ----------
    «المرتجعات» كانت بتتقص («المرتجع…») على الموبايلات العادية */

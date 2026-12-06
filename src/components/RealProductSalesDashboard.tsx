@@ -474,7 +474,7 @@ export const RealProductSalesDashboard: React.FC<{ isDark: boolean; onOpenCustom
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} vertical={false} />
                     <XAxis dataKey="name" tick={{ fontSize: 9, fill: palette.textMuted }} axisLine={false} tickLine={false} interval={0} angle={-15} textAnchor="end" height={60} />
-                    <YAxis tick={{ fontSize: 10, fill: palette.textMuted }} axisLine={false} tickLine={false} width={50} tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} />
+                    <YAxis tick={{ fontSize: 11, fill: palette.textMuted }} axisLine={false} tickLine={false} width={50} tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} />
                     <Tooltip contentStyle={tooltipStyle} formatter={(value: number | string) => formatCurrency(Number(value))} />
                     <Bar dataKey="sales" name="مبيعات" fill="url(#rpsBar)" radius={[6, 6, 0, 0]} maxBarSize={42} />
                   </BarChart>
@@ -617,7 +617,7 @@ export const RealProductSalesDashboard: React.FC<{ isDark: boolean; onOpenCustom
                   <BarChart data={repChartData} margin={{ top: 5, right: 5, left: 0, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} vertical={false} />
                     <XAxis dataKey="name" tick={{ fontSize: 9, fill: palette.textMuted }} axisLine={false} tickLine={false} interval={0} angle={-15} textAnchor="end" height={60} />
-                    <YAxis tick={{ fontSize: 10, fill: palette.textMuted }} axisLine={false} tickLine={false} width={50} tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} />
+                    <YAxis tick={{ fontSize: 11, fill: palette.textMuted }} axisLine={false} tickLine={false} width={50} tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} />
                     <Tooltip contentStyle={tooltipStyle} formatter={(value: number | string) => formatCurrency(Number(value))} />
                     <Bar dataKey="sales" name="مبيعات" fill={palette.secondary} radius={[6, 6, 0, 0]} maxBarSize={42} />
                   </BarChart>

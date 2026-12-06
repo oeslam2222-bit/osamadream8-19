@@ -242,7 +242,7 @@ export const RealInventoryDashboard: React.FC<{ isDark: boolean }> = ({ isDark }
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={branchData} layout="vertical" margin={{ top: 0, right: 10, left: 10, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} horizontal={false} />
-                  <XAxis type="number" tick={{ fontSize: 10, fill: palette.textMuted }} axisLine={false} tickLine={false} />
+                  <XAxis type="number" tick={{ fontSize: 11, fill: palette.textMuted }} axisLine={false} tickLine={false} />
                   <YAxis type="category" dataKey="name" width={70} tick={{ fontSize: 11, fill: palette.textSecondary }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={tooltipStyle} formatter={(value: number | string) => `${value} كرتونة`} />
                   <Bar dataKey="cartons" name="كراتين" fill={palette.primary} radius={[0, 6, 6, 0]} maxBarSize={18} />

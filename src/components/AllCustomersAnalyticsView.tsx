@@ -1905,7 +1905,7 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                     <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748B' }} />
                     <YAxis
-                      tick={{ fontSize: 10, fill: '#64748B' }}
+                      tick={{ fontSize: 11, fill: '#64748B' }}
                       tickFormatter={(v) => (isPrivacyMode ? '•••' : `${(v / 1000).toFixed(0)}k`)}
                     />
                     <Tooltip
@@ -1934,7 +1934,7 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                     <XAxis dataKey="branch" tick={{ fontSize: 11, fill: '#64748B' }} />
                     <YAxis
-                      tick={{ fontSize: 10, fill: '#64748B' }}
+                      tick={{ fontSize: 11, fill: '#64748B' }}
                       tickFormatter={(v) => (isPrivacyMode ? '•••' : `${(v / 1000).toFixed(0)}k`)}
                     />
                     <Tooltip
@@ -1963,7 +1963,7 @@ export const AllCustomersAnalyticsView: React.FC<AllCustomersAnalyticsViewProps>
                     <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#F1F5F9" />
                     <XAxis
                       type="number"
-                      tick={{ fontSize: 10, fill: '#64748B' }}
+                      tick={{ fontSize: 11, fill: '#64748B' }}
                       tickFormatter={(v) => (isPrivacyMode ? '•••' : `${(v / 1000).toFixed(0)}k`)}
                     />
                     <YAxis dataKey="rep" type="category" tick={{ fontSize: 11, fill: '#334155' }} width={90} />

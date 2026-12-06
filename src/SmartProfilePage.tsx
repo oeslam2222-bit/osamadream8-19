@@ -1316,7 +1316,7 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
                           {pts.map((p, i) => (
                             <g key={p.key}>
                               <circle cx={x(i)} cy={y(p.sales)} r="3.5" fill="#ffffff" stroke="#2563eb" strokeWidth="2" />
-                              <text x={x(i)} y="166" textAnchor="middle" fontSize="10" fontWeight="800" fill="#475569">{p.label}</text>
+                              <text x={x(i)} y="166" textAnchor="middle" fontSize="11" fontWeight="800" fill="#475569">{p.label}</text>
                             </g>
                           ))}
                         </>

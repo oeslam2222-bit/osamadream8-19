@@ -28,3 +28,24 @@
     min-height: 44px;
   }
 }
+
+/* 4) شرائح الفلاتر (px-3 py-1.5 text-xs) كانت بتطلع 26px على الموبايل — نرفعها لـ40px
+   عشان تبقى قابلة للضغط بالإصبع من غير ما نغيّر عرضها. */
+@media (max-width: 767px) {
+  /* أي زر بحشو رأس/ذيل صغير (py-1.5 / py-2) كان بيطلع 26–34px — نرفعه لـ40px.
+     بيغطي شرائح الفلاتر وأزرار إجراءات الكروت (طباعة/استلام/رفض) مع بعض. */
+  main button[class*="py-1.5"],
+  main button[class*="py-2"] {
+    min-height: 40px !important;
+  }
+}
+
+/* 5) أزرار شرائح القطاع وأزرار إجراءات الأوامر كانت 28–34px على الموبايل. */
+@media (max-width: 767px) {
+  /* `main button.x` أعلى في الأولوية من `button.x` المكتوب في ملفات الستايل القديمة. */
+  main button.tg-seg__btn,
+  main .ord-card .ord-items-btn,
+  main button.ord-tb {
+    min-height: 40px;
+  }
+}

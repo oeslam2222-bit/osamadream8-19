@@ -1457,7 +1457,7 @@ export const ManagementDashboard: React.FC<ManagementDashboardProps> = ({ onNavi
                 <ResponsiveContainer width="100%" height="100%" minHeight={200}>
                   <BarChart data={metrics.monthlyTrend} margin={{ top: 16, right: 8, left: 0, bottom: 4 }} barCategoryGap="28%">
                     <CartesianGrid strokeDasharray="3 6" vertical={false} stroke="#e2e8f0" />
-                    <XAxis dataKey="month" interval="preserveStartEnd" minTickGap={8} tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: '#64748b', fontWeight: 600 }} />
+                    <XAxis dataKey="month" interval="preserveStartEnd" minTickGap={8} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#64748b', fontWeight: 600 }} />
                     <YAxis width={48} tickLine={false} axisLine={false} tick={{ fontSize: 9, fill: '#64748b' }} tickFormatter={(val) => `${(val / 1000).toLocaleString('en-US')}k`} />
                     <Tooltip
                       formatter={(value, name) => [formatCurrency(Number(value)), String(name)]}
@@ -1515,13 +1515,13 @@ export const ManagementDashboard: React.FC<ManagementDashboardProps> = ({ onNavi
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                    <XAxis dataKey="month" tick={{ fontSize: 10, fill: '#64748b' }} />
-                    <YAxis tick={{ fontSize: 10, fill: '#64748b' }} domain={[0, 'auto']} tickFormatter={(value) => `${value}%`} />
+                    <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748b' }} />
+                    <YAxis tick={{ fontSize: 11, fill: '#64748b' }} domain={[0, 'auto']} tickFormatter={(value) => `${value}%`} />
                     <Tooltip
                       formatter={(value, name) => [`${Number(value)}%`, String(name)]}
                       contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: '12px', color: '#fff', fontSize: '11px' }}
                     />
-                    <ReferenceLine y={100} stroke="#f59e0b" strokeDasharray="5 5" label={{ value: 'الهدف 100%', fill: '#b45309', fontSize: 10, position: 'insideTopRight' }} />
+                    <ReferenceLine y={100} stroke="#f59e0b" strokeDasharray="5 5" label={{ value: 'الهدف 100%', fill: '#b45309', fontSize: 11, position: 'insideTopRight' }} />
                     <Area type="monotone" dataKey="نسبة إنجاز البيع" stroke="#059669" fillOpacity={1} fill="url(#colorSalesRate)" strokeWidth={3} activeDot={{ r: 5, strokeWidth: 2 }} />
                     <Area type="monotone" dataKey="نسبة إنجاز التحصيل" stroke="#0284c7" fillOpacity={1} fill="url(#colorColRate)" strokeWidth={3} activeDot={{ r: 5, strokeWidth: 2 }} />
                   </AreaChart>

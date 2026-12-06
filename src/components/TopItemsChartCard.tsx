@@ -111,7 +111,7 @@ export const TopItemsChartCard: React.FC<TopItemsChartCardProps> = ({
               <CartesianGrid stroke="#e8eef5" strokeDasharray="4 4" vertical={false} />
               <XAxis
                 dataKey="name"
-                tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'Cairo, sans-serif' }}
+                tick={{ fill: '#64748b', fontSize: 11, fontFamily: 'Cairo, sans-serif' }}
                 axisLine={{ stroke: '#e2e8f0' }}
                 tickLine={false}
                 interval={0}
@@ -119,7 +119,7 @@ export const TopItemsChartCard: React.FC<TopItemsChartCardProps> = ({
               />
               <YAxis
                 tickFormatter={(value: number) => formatCompactAmount(value)}
-                tick={{ fill: '#94a3b8', fontSize: 10 }}
+                tick={{ fill: '#94a3b8', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
                 width={62}

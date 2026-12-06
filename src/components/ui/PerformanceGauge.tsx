@@ -147,7 +147,7 @@ export const PerformanceGauge: React.FC<PerformanceGaugeProps> = ({
               marginTop: 6,
               borderRadius: 999,
               padding: '3px 9px',
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: 900,
               background: tone.soft,
               color: tone.solid,
@@ -164,7 +164,7 @@ export const PerformanceGauge: React.FC<PerformanceGaugeProps> = ({
           style={{
             margin: '6px 0 0',
             maxWidth: Math.max(170, size),
-            fontSize: 10,
+            fontSize: 11,
             fontWeight: 700,
             lineHeight: 1.6,
             color: 'var(--app-text-muted)',

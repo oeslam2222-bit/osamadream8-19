@@ -49,7 +49,7 @@ const Donut: React.FC<{ slices: { label: string; value: number; color: string }[
           return el;
         })}
         <text x="70" y="68" textAnchor="middle" fontSize="20" fontWeight="900" fill="currentColor">{center}</text>
-        <text x="70" y="86" textAnchor="middle" fontSize="10" fontWeight="700" fill="currentColor" opacity=".7">{sub}</text>
+        <text x="70" y="86" textAnchor="middle" fontSize="11" fontWeight="700" fill="currentColor" opacity=".7">{sub}</text>
       </svg>
       <div className="vaa-legend">
         {slices.map((x) => (

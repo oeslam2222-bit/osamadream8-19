@@ -200,9 +200,9 @@ export function ReportsTemplate() {
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={trend} margin={{ top: 5, right: 5, left: 0, bottom: 0 }} barGap={2}>
               <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 10, fill: palette.textMuted }} axisLine={false} tickLine={false} />
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: palette.textMuted }} axisLine={false} tickLine={false} />
               <YAxis
-                tick={{ fontSize: 10, fill: palette.textMuted }}
+                tick={{ fontSize: 11, fill: palette.textMuted }}
                 axisLine={false}
                 tickLine={false}
                 width={46}

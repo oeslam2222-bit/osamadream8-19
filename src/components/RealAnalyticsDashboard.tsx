@@ -767,7 +767,7 @@ export const RealAnalyticsDashboard: React.FC<{
                     interval={monthDaily.length > 18 ? 1 : 0}
                   />
                   <YAxis
-                    tick={{ fontSize: 10, fill: palette.textMuted }}
+                    tick={{ fontSize: 11, fill: palette.textMuted }}
                     axisLine={false}
                     tickLine={false}
                     width={44}
@@ -1048,8 +1048,8 @@ export const RealAnalyticsDashboard: React.FC<{
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 10, fill: palette.textMuted }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 10, fill: palette.textMuted }} axisLine={false} tickLine={false} width={50} tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} />
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: palette.textMuted }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 11, fill: palette.textMuted }} axisLine={false} tickLine={false} width={50} tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} />
               <Tooltip contentStyle={tooltipStyle} formatter={(value: number | string) => formatCurrency(Number(value))} />
               <Area type="monotone" dataKey="sales" name="مبيعات" stroke={palette.primary} strokeWidth={2} fill="url(#raSales)" />
               <Area type="monotone" dataKey="collections" name="تحصيلات" stroke={palette.secondary} strokeWidth={2} fill="url(#raCol)" />
@@ -1066,7 +1066,7 @@ export const RealAnalyticsDashboard: React.FC<{
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={displayBranches} layout="vertical" margin={{ top: 0, right: 10, left: 10, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 10, fill: palette.textMuted }} axisLine={false} tickLine={false} tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} />
+                <XAxis type="number" tick={{ fontSize: 11, fill: palette.textMuted }} axisLine={false} tickLine={false} tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} />
                 <YAxis type="category" dataKey="name" width={70} tick={{ fontSize: 11, fill: palette.textSecondary }} axisLine={false} tickLine={false} />
                 <Tooltip contentStyle={tooltipStyle} formatter={(value: number | string) => formatCurrency(Number(value))} />
                 <Bar dataKey="sales" name="مبيعات" fill={palette.primary} radius={[0, 6, 6, 0]} maxBarSize={18} />

@@ -539,7 +539,7 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
                       width={116}
                       tick={{
                         fill: chart.tick,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontFamily: 'Cairo, sans-serif',
                         fontWeight: 700
                       }}
