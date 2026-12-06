@@ -690,7 +690,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                 <KpiCard
                   tone="debt"
                   label={isSalesRep ? 'مديونيات عملائك' : <>مديونيات العملاء ({sec.title})</>}
-                  value={<span className="tg-num">{fmt(sec.totalDebt)}</span>}
+                  value={customersBootLoading ? <span className="inline-block w-20 h-5 rounded bg-slate-200 dark:bg-slate-700 animate-pulse" /> : <span className="tg-num">{fmt(sec.totalDebt)}</span>}
                   unit="ج.م"
                   meta={isSalesRep ? 'إجمالي الرصيد القائم على عملائك' : 'إجمالي الرصيد القائم على عملاء القطاع'}
                   icon={<CreditCard />}
@@ -700,7 +700,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                 <KpiCard
                   tone="due"
                   label={isSalesRep ? 'مستحقات عملائك' : <>مستحقات العملاء ({sec.title})</>}
-                  value={<span className="tg-num">{fmt(sec.totalDues)}</span>}
+                  value={customersBootLoading ? <span className="inline-block w-20 h-5 rounded bg-slate-200 dark:bg-slate-700 animate-pulse" /> : <span className="tg-num">{fmt(sec.totalDues)}</span>}
                   unit="ج.م"
                   meta={isSalesRep ? 'إجمالي المستحقات الفعلية لعملائك' : 'إجمالي المستحقات الفعلية لعملاء القطاع'}
                   icon={<Coins />}

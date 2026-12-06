@@ -406,7 +406,7 @@ export const CollectionRecoveryDashboard: React.FC = () => {
         lastVisit: '',
         rate: 0,
       };
-      current.collections += Number(visit.collectedAmount || 0);
+      if (visit.type === 'تحصيل') current.collections += Number(visit.collectedAmount || 0);
       current.visits += 1;
       current.lastVisit = visit.date || current.lastVisit;
       map.set(key, current);

@@ -671,7 +671,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                 <KpiCard
                   tone="debt"
                   label={<>مديونيات العملاء ({sec.title})</>}
-                  value={<span className="tg-num">{fmt(sec.totalDebt)}</span>}
+                  value={customersBootLoading ? <span className="inline-block w-20 h-5 rounded bg-slate-200 dark:bg-slate-700 animate-pulse" /> : <span className="tg-num">{fmt(sec.totalDebt)}</span>}
                   unit="ج.م"
                   meta="إجمالي الرصيد القائم على عملاء القطاع"
                   icon={<CreditCard />}
@@ -681,7 +681,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                 <KpiCard
                   tone="due"
                   label={<>مستحقات العملاء ({sec.title})</>}
-                  value={<span className="tg-num">{fmt(sec.totalDues)}</span>}
+                  value={customersBootLoading ? <span className="inline-block w-20 h-5 rounded bg-slate-200 dark:bg-slate-700 animate-pulse" /> : <span className="tg-num">{fmt(sec.totalDues)}</span>}
                   unit="ج.م"
                   meta="إجمالي المستحقات الفعلية لعملاء القطاع"
                   icon={<Coins />}

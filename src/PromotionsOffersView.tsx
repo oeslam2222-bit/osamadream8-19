@@ -622,7 +622,7 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
               <button
                 type="button"
                 onClick={requestClearAllOffers}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black px-3.5 py-2.5 text-xs shadow-sm transition cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-transparent hover:bg-rose-50 text-rose-600 font-black px-3.5 py-2.5 text-xs transition cursor-pointer whitespace-nowrap shrink-0"
                 title="مسح كافة العروض وإلغاء الخصومات عن كافة الأصناف"
               >
                 <Trash2 className="w-4 h-4" />
