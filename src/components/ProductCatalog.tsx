@@ -74,6 +74,12 @@ import '../styles/catalog-mobile-fix.css';
 import '../styles/catalog-cart.css';
 export { COMPANY_WAREHOUSES };
 
+/**
+ * الأدوار اللي مسموح لها تشوف أرصدة الفروع كلها (الإجمالي وتفصيل الـ 8 مخازن).
+ * المندوب/المشرف/مدير الفرع بيشوفوا رصيد فرعهم + مخزن أكتوبر بس.
+ */
+const ADMIN_LEVEL_ROLES = new Set<string>(['admin', 'developer', 'technical_support']);
+
 interface ProductCatalogProps {
   onOpenCart?: () => void;
   selectedCustomer?: Customer | null;
@@ -642,13 +648,14 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     return [...priorityMatches, ...secondaryMatches].slice(0, 8);
   }, [searchTerm, getVisibleProducts, searchIndex, onlyInStock, getProductBranchStock]);
 
-  const isAllBranchesView = useMemo(() => {
-    const isAdminLevel =
-      currentUser?.role === 'admin' ||
-      currentUser?.role === 'developer' ||
-      currentUser?.role === 'technical_support';
-    return isAdminLevel && selectedBranchFilter === 'الكل';
-  }, [currentUser?.role, selectedBranchFilter]);
+  // كشف أرصدة المخازن الـ 8 (وزرار التبديل) ميزة إدارة عليا فقط.
+  const canViewAllWarehouses = ADMIN_LEVEL_ROLES.has(currentUser?.role || '');
+  const isAllBranchesView = canViewAllWarehouses && selectedBranchFilter === 'الكل';
+
+  // لو الدور اتغيّر في نفس الجلسة (loginAs) نطفي العرض التفصيلي فورًا
+  useEffect(() => {
+    if (!canViewAllWarehouses) setShowAllWarehouses(false);
+  }, [canViewAllWarehouses]);
 
   // Focused Inventory Stock Metrics
   const stats = useMemo(() => {
@@ -1128,20 +1135,22 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
           </div>
           )}
 
-          {/* زر التبديل لعرض تفاصيل الـ 8 مخازن (7 فروع + مخزن أكتوبر المركزي) */}
-          <button
-            type="button"
-            onClick={() => setShowAllWarehouses((v) => !v)}
-            className={`cat-fbtn cat-fbtn--wh ${showAllWarehouses ? 'is-on' : ''} flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer whitespace-nowrap shrink-0 ${
-              showAllWarehouses
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
-            }`}
-            title="عرض كشف أرصدة المخازن الـ 8 لكل صنف"
-          >
-            <Building className="w-4 h-4" />
-            <span>{showAllWarehouses ? 'عرض مختصر (فرعك + أكتوبر)' : 'عرض أرصدة الـ 8 مخازن'}</span>
-          </button>
+          {/* زر التبديل لعرض تفاصيل الـ 8 مخازن (7 فروع + مخزن أكتوبر المركزي) — إدارة عليا فقط */}
+          {canViewAllWarehouses && (
+            <button
+              type="button"
+              onClick={() => setShowAllWarehouses((v) => !v)}
+              className={`cat-fbtn cat-fbtn--wh ${showAllWarehouses ? 'is-on' : ''} flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer whitespace-nowrap shrink-0 ${
+                showAllWarehouses
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+              title="عرض كشف أرصدة المخازن الـ 8 لكل صنف"
+            >
+              <Building className="w-4 h-4" />
+              <span>{showAllWarehouses ? 'عرض مختصر (فرعك + أكتوبر)' : 'عرض أرصدة الـ 8 مخازن'}</span>
+            </button>
+          )}
 
           {/* زر فلترة أصناف عروض دريم طنطاوي (خصم خاص) */}
           <button
@@ -1997,6 +2006,8 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
             <ProductVariantPicker
               product={selectedProductForModal}
               allProducts={products}
+              canViewAllBranches={canViewAllWarehouses}
+              ownBranch={currentActiveBranch}
               onSelect={(variant) => setSelectedProductForModal(variant)}
             />
 

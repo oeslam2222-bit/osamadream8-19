@@ -1,6 +1,6 @@
 import { Palette } from 'lucide-react';
 import React, { useMemo } from 'react';
-import { CANONICAL_BRANCHES } from '../../services/branchDirectory';
+import { CANONICAL_BRANCHES, normalizeBranchName } from '../../services/branchDirectory';
 import { formatCurrency } from '../../services/invoiceService';
 import type { Product } from '../../types';
 
@@ -10,6 +10,10 @@ interface ProductVariantPickerProps {
   product: Product;
   allProducts: Product[];
   onSelect: (variant: Product) => void;
+  /** الإدارة العليا بس هي اللي تشوف أرصدة كل الفروع، غيرها بيشوف فرعه + أكتوبر. */
+  canViewAllBranches?: boolean;
+  /** فرع المستخدم — بيحدد عمود الرصيد المعروض لما canViewAllBranches = false. */
+  ownBranch?: string;
 }
 
 const cleanCode = (value?: string | null) => String(value || '').trim().replace(/^#/, '').toLowerCase();
@@ -54,7 +58,9 @@ export function variantBranchStock(variant: Product, branch: string): number {
 export const ProductVariantPicker: React.FC<ProductVariantPickerProps> = ({
   product,
   allProducts,
-  onSelect
+  onSelect,
+  canViewAllBranches = false,
+  ownBranch,
 }) => {
   const variants = useMemo(() => {
     const baseCode = cleanCode(product.code);
@@ -79,10 +85,18 @@ export const ProductVariantPicker: React.FC<ProductVariantPickerProps> = ({
     return list;
   }, [product, allProducts]);
 
+  // أعمدة الرصيد: الإدارة العليا كل الفروع، وغيرها فرعه + أكتوبر بس
+  // (نفس قاعدة شاشة الكتالوج — من غير كشف أرصدة فروع تانية للمندوب).
+  const branchColumns = useMemo(() => {
+    if (canViewAllBranches) return [...CANONICAL_BRANCHES];
+    const canonical = normalizeBranchName(ownBranch);
+    return canonical ? [canonical] : [];
+  }, [canViewAllBranches, ownBranch]);
+
   if (variants.length <= 1) return null;
 
   const totalStockOf = (variant: Product) =>
-    CANONICAL_BRANCHES.reduce((sum, branch) => sum + variantBranchStock(variant, branch), 0) +
+    branchColumns.reduce((sum, branch) => sum + variantBranchStock(variant, branch), 0) +
     variantBranchStock(variant, OCTOBER_KEY);
 
   return (
@@ -142,8 +156,8 @@ export const ProductVariantPicker: React.FC<ProductVariantPickerProps> = ({
         </div>
       </div>
 
-      <div className="mt-1.5 grid grid-cols-4 gap-1">
-        {CANONICAL_BRANCHES.map((branch) => {
+      <div className={`mt-1.5 grid gap-1 ${branchColumns.length + 1 >= 4 ? 'grid-cols-4' : 'grid-cols-2'}`}>
+        {branchColumns.map((branch) => {
           const stock = variantBranchStock(product, branch);
           return (
             <div

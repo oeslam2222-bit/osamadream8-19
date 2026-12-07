@@ -34,7 +34,7 @@ import {
 } from '../services/promotionService';
 import { formatCurrency } from '../services/invoiceService';
 import { cleanProductCode } from '../services/excelService';
-import { CANONICAL_BRANCHES } from '../services/branchDirectory';
+import { CANONICAL_BRANCHES, normalizeBranchName } from '../services/branchDirectory';
 import { ProductImage } from './ProductImage';
 
 interface PromotionsOffersViewProps {
@@ -62,6 +62,17 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
 
   const isAdminOrDev = currentUser?.role === 'admin' || currentUser?.role === 'developer';
   const canManageOffers = ['admin', 'developer', 'branch_manager'].includes(currentUser?.role || '');
+
+  // أرصدة الفروع على كارت العرض: الإدارة العليا كل الفروع، وغيرها فرعه + أكتوبر.
+  const canSeeAllBranchStock = ['admin', 'developer', 'technical_support'].includes(currentUser?.role || '');
+  const offerStockColumns = useMemo(() => {
+    if (canSeeAllBranchStock) return [...OFFER_BRANCH_STOCK_COLUMNS];
+    const ownBranch = normalizeBranchName(currentUser?.branchName);
+    return OFFER_BRANCH_STOCK_COLUMNS.filter(
+      (col) => col === 'متاح اكتوبر' || (ownBranch ? normalizeBranchName(col) === ownBranch : false)
+    );
+  }, [canSeeAllBranchStock, currentUser?.branchName]);
+
   const activeSector: 'home' | 'electrical' | 'none' = canManageSectorGate
     ? activeSectorFilter
     : effectiveSectorFilter;
@@ -930,7 +941,7 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
                 {/* 8-Branch Stock Availability Grid */}
                 {promo.branchStocks && Object.keys(promo.branchStocks).length > 0 && (
                   <div className="grid grid-cols-4 gap-1 text-[9.5px] bg-slate-50/90 border border-slate-200 rounded-xl p-2 dark:bg-slate-900/60 dark:border-slate-700">
-                    {OFFER_BRANCH_STOCK_COLUMNS.map((bCol) => {
+                    {offerStockColumns.map((bCol) => {
                       const qty = promo.branchStocks?.[bCol] ?? 0;
                       const available = qty > 0;
                       return (
