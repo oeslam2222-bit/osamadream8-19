@@ -192,6 +192,27 @@ const priorityLabel: Record<AppNotification['priority'], string> = {
   low: 'تحديث',
 };
 
+/** شارة الأولوية — خلفية ناعمة واضحة، والشريط الجانبي الأيمن بياخد نفس اللون. */
+const priorityChip: Record<AppNotification['priority'], string> = {
+  high: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-200',
+  medium: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200',
+  low: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+};
+
+/** مفتاح اليوم المحلي — أساس فواصل «النهارده / امبارح». */
+const dayKeyOf = (ts?: number): string => {
+  const d = ts ? new Date(ts) : new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const dayLabelOf = (ts?: number): string => {
+  if (!ts) return 'بدون تاريخ';
+  const key = dayKeyOf(ts);
+  if (key === dayKeyOf(Date.now())) return 'النهارده';
+  if (key === dayKeyOf(Date.now() - 86400000)) return 'امبارح';
+  return new Date(ts).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' });
+};
+
 const BASE_READ_STORAGE_KEY = 'tantawy_notifications_read_v6';
 const BASE_DISMISSED_STORAGE_KEY = 'tantawy_notifications_dismissed_v6';
 const GLOBAL_ALL_READ_KEY = 'tantawy_notifications_all_read_ts_v5';
@@ -834,16 +855,29 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
                 </div>
               ) : (
                 <div className="space-y-1.5">
-                  {displayedNotifications.map((n) => {
+                  {displayedNotifications.map((n, idx) => {
                     const Icon = n.icon;
                     const isRead = isNotificationRead(n);
                     const skin = kindSkin[n.kind];
+                    /* فاصل يوم — أول إشعار أو أول إشعار في يوم جديد */
+                    const prevNotif = idx > 0 ? displayedNotifications[idx - 1] : undefined;
+                    const showDayDivider = idx === 0 || dayKeyOf(prevNotif?.ts) !== dayKeyOf(n.ts);
 
                     return (
+                      <React.Fragment key={n.id}>
+                      {showDayDivider && (
+                        <div className="flex items-center gap-2 px-1 pt-2 pb-1 text-[11px] font-black text-slate-500 dark:text-slate-400">
+                          <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+                          <span className="shrink-0 rounded-full bg-white/90 px-2 py-0.5 border border-slate-200 dark:bg-slate-900 dark:border-slate-700">
+                            {dayLabelOf(n.ts)}
+                          </span>
+                          <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+                        </div>
+                      )}
                       <div
                         key={n.id}
                         onClick={() => handleCardClick(n)}
-                        className={`group relative rounded-[16px] border border-r-[3px] ${priorityBorder[n.priority]} p-2.5 transition cursor-pointer select-none ${
+                        className={`group relative rounded-[16px] border border-r-[5px] ${priorityBorder[n.priority]} p-2.5 transition cursor-pointer select-none ${
                           isRead
                             ? `${skin.cardRead} opacity-[0.82] hover:opacity-100`
                             : `${skin.card} shadow-[0_6px_18px_-14px_rgba(15,23,42,0.28)] hover:shadow-[0_10px_26px_-16px_rgba(15,23,42,0.4)]`
@@ -864,7 +898,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
                                   </span>
                                 </div>
                                 <div className={`mt-0.5 flex items-center gap-1.5 text-[10px] font-bold ${skin.meta}`}>
-                                  <span>{priorityLabel[n.priority]}</span>
+                                  <span className={`rounded-full px-1.5 py-[1px] text-[10px] font-black ${priorityChip[n.priority]}`}>{priorityLabel[n.priority]}</span>
                                   {n.actionLabel && <><span className="opacity-40">•</span><span>{n.actionLabel}</span></>}
                                   {n.ts && <><span className="opacity-40">•</span><span>{timeAgo(n.ts)}</span></>}
                                 </div>
@@ -936,6 +970,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
                           </div>
                         </div>
                       </div>
+                      </React.Fragment>
                     );
                   })}
                 </div>

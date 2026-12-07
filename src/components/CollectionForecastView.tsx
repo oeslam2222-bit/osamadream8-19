@@ -189,6 +189,13 @@ function AchievedMark({ expected, collected }: { expected: number; collected: nu
   return null;
 }
 
+/** أسماء أيام الأسبوع — للعرض اليومي (الأحد = 0). */
+const DAILY_WEEKDAYS_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+
+/** تاريخ محلي بصيغة YYYY-MM-DD (من غير UTC عشان اليوم ما يتزحلقش). */
+const localIsoDate = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 export default function CollectionForecastView() {
   const {
     currentUser,
@@ -231,7 +238,7 @@ export default function CollectionForecastView() {
   const [isApprovingScope, setIsApprovingScope] = useState(false);
   const [weekFilter, setWeekFilter] = useState<string>('ALL');
   /* شاشة بسيطة: شهري هو الأساس، والأسبوعي اختياري بتابات. */
-  const [viewMode, setViewMode] = useState<'monthly' | 'weekly'>('monthly');
+  const [viewMode, setViewMode] = useState<'monthly' | 'weekly' | 'daily'>('monthly');
   const [statusFilter, setStatusFilter] = useState<'ALL' | StatusFamily>('ALL');
   const [showPasteMonthly, setShowPasteMonthly] = useState(false);
   const [pasteMonthlyText, setPasteMonthlyText] = useState('');
@@ -1788,6 +1795,7 @@ export default function CollectionForecastView() {
           <div className="fb-seg" role="tablist" aria-label="طريقة العرض">
             <button type="button" className={viewMode === 'monthly' ? 'is-on' : ''} onClick={() => setViewMode('monthly')}>شهري</button>
             <button type="button" className={viewMode === 'weekly' ? 'is-on' : ''} onClick={switchToWeekly}>أسبوعي</button>
+            <button type="button" className={viewMode === 'daily' ? 'is-on' : ''} onClick={() => setViewMode('daily')}>يومي</button>
           </div>
           {viewMode === 'weekly' && weeksCount > 0 && (
             <div className="fb-weeks">
@@ -1994,8 +2002,111 @@ export default function CollectionForecastView() {
       </section>
 
       {/* ========================================================================= */}
+      {/* 3ب. عرض يومي: توزيع التوقع الشهري على أيام الشهر                          */}
+      {/* ========================================================================= */}
+      {viewMode === 'daily' && (() => {
+        const parsed = /^(\d{4})-(\d{2})$/.exec(monthKey);
+        const year = parsed ? Number(parsed[1]) : new Date().getFullYear();
+        const monthNo = parsed ? Number(parsed[2]) : new Date().getMonth() + 1;
+        const daysInMonth = new Date(year, monthNo, 0).getDate();
+        const total = kpiTotals.plannedTotal || 0;
+        const perDay = daysInMonth > 0 ? total / daysInMonth : 0;
+        const todayIso = localIsoDate(new Date());
+        const isCurrentMonth = todayIso.slice(0, 7) === monthKey;
+        const rows = Array.from({ length: daysInMonth }, (_, i) => {
+          const d = new Date(year, monthNo - 1, i + 1);
+          const iso = localIsoDate(d);
+          return {
+            day: i + 1,
+            iso,
+            weekday: DAILY_WEEKDAYS_AR[d.getDay()],
+            isToday: iso === todayIso,
+            isPast: isCurrentMonth && iso < todayIso,
+          };
+        });
+        return (
+          <section className="fb-table bg-white rounded-[22px] border border-[var(--tg-line)] shadow-[var(--tg-shadow)] overflow-hidden">
+            <div className="px-4 py-3 bg-[var(--tg-card-2)] border-b border-[var(--tg-line)] flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2">
+                <CalendarCheck className="w-4 h-4 text-emerald-700" />
+                <span className="text-xs font-black text-[var(--app-text)]">التوزيع اليومي للتوقع الشهري</span>
+                <span className="text-[11px] font-bold text-[var(--tg-muted)]">{formatMonthLabel(monthKey)}</span>
+              </div>
+              <span className="text-[11px] font-bold text-[var(--tg-muted)]">
+                التوقع الشهري ÷ {daysInMonth.toLocaleString('ar-EG-u-nu-latn')} يوم — توزيع متساوي على أيام الشهر
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3">
+              <div className="rounded-xl border border-[var(--tg-line)] bg-[var(--tg-card-2)] px-3 py-2">
+                <span className="block text-[11px] font-bold text-[var(--tg-muted)]">إجمالي التوقع الشهري</span>
+                <b className="block text-sm font-mono font-black text-[var(--app-text)]">{formatCurrency(total)}</b>
+              </div>
+              <div className="rounded-xl border border-[var(--tg-line)] bg-[var(--tg-card-2)] px-3 py-2">
+                <span className="block text-[11px] font-bold text-[var(--tg-muted)]">عدد أيام الشهر</span>
+                <b className="block text-sm font-mono font-black text-[var(--app-text)]">{daysInMonth.toLocaleString('ar-EG-u-nu-latn')}</b>
+              </div>
+              <div className="rounded-xl border border-[var(--tg-line)] bg-[var(--tg-card-2)] px-3 py-2">
+                <span className="block text-[11px] font-bold text-[var(--tg-muted)]">المتوقع في اليوم</span>
+                <b className="block text-sm font-mono font-black text-[var(--app-ok-text)]">{formatCurrency(perDay)}</b>
+              </div>
+              <div className="rounded-xl border border-[var(--tg-line)] bg-[var(--tg-card-2)] px-3 py-2">
+                <span className="block text-[11px] font-bold text-[var(--tg-muted)]">المحقق حتى الآن</span>
+                <b className="block text-sm font-mono font-black text-[var(--app-text)]">{formatCurrency(kpiTotals.actualCollection)}</b>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
+              <table className="tg-table w-full text-right text-xs border-collapse">
+                <thead className="bg-[var(--tg-card-2)] text-[var(--app-text)] font-black sticky top-0 z-10">
+                  <tr>
+                    <th className="p-2.5">اليوم</th>
+                    <th className="p-2.5">التاريخ</th>
+                    <th className="p-2.5">المتوقع في اليوم</th>
+                    <th className="p-2.5">التراكمي حتى نهاية اليوم</th>
+                    <th className="p-2.5">الحالة</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr
+                      key={r.iso}
+                      className={r.isToday ? 'bg-emerald-50 font-black' : r.isPast ? 'text-slate-400' : ''}
+                    >
+                      <td className="p-2.5 font-bold">{r.weekday}</td>
+                      <td className="p-2.5 font-mono">{r.iso}</td>
+                      <td className="p-2.5 font-mono font-black">{formatCurrency(perDay)}</td>
+                      <td className="p-2.5 font-mono">{formatCurrency(perDay * r.day)}</td>
+                      <td className="p-2.5">
+                        {r.isToday ? (
+                          <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-black text-white">النهارده</span>
+                        ) : isCurrentMonth ? (
+                          <span className="text-[11px] font-bold">{r.isPast ? 'فائت' : 'قادم'}</span>
+                        ) : (
+                          <span className="text-[11px] font-bold">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-[var(--tg-card-2)] font-black sticky bottom-0">
+                  <tr>
+                    <td className="p-2.5" colSpan={2}>الإجمالي</td>
+                    <td className="p-2.5 font-mono">{formatCurrency(perDay * daysInMonth)}</td>
+                    <td className="p-2.5 font-mono">{formatCurrency(perDay * daysInMonth)}</td>
+                    <td className="p-2.5">{daysInMonth.toLocaleString('ar-EG-u-nu-latn')} يوم</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* ========================================================================= */}
       {/* 4. Streamlined Customer Forecast Table (جدول العملاء والتوقع السريع)      */}
       {/* ========================================================================= */}
+      {viewMode !== 'daily' && (
       <section className="fb-table bg-white rounded-[22px] border border-[var(--tg-line)] shadow-[var(--tg-shadow)] overflow-hidden">
         <div className="px-4 py-3 bg-[var(--tg-card-2)] border-b border-[var(--tg-line)] flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
@@ -2529,6 +2640,7 @@ const visitStats = visitStatsByCustomer.get(c.id);
           </div>
         )}
       </section>
+      )}
 
       {/* ========================================================================= */}
       {/* 2b. شريط الاعتماد حسب الدور: المندوب بيبعت، والمشرف بيPIOتمد أو يرجّع      */}
