@@ -42,6 +42,7 @@ import {
   mergeTwoCustomers
 } from '../services/customerDeduplicationService';
 import { normalizeArabicText } from '../services/arabicMatchingService';
+import { isAdminLevelRole } from '../services/roleAccess';
 import {
   fetchDataSourcesFromSupabase,
   saveDataSourcesToSupabase,
@@ -1142,7 +1143,7 @@ function onEdit(e) {
     setTimeout(() => setCopiedScript(false), 3000);
   };
 
-  const isAdminOrDev = currentUser?.role === 'admin' || currentUser?.role === 'developer' || currentUser?.role === 'technical_support';
+  const isAdminOrDev = isAdminLevelRole(currentUser?.role);
   const isDevOrSupport = currentUser?.role === 'developer' || currentUser?.role === 'technical_support';
 
   if (!isAdminOrDev) {

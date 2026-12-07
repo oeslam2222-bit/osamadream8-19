@@ -35,6 +35,7 @@ import {
 import { formatCurrency } from '../services/invoiceService';
 import { cleanProductCode } from '../services/excelService';
 import { CANONICAL_BRANCHES, normalizeBranchName } from '../services/branchDirectory';
+import { isAdminLevelRole } from '../services/roleAccess';
 import { ProductImage } from './ProductImage';
 
 interface PromotionsOffersViewProps {
@@ -64,7 +65,7 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
   const canManageOffers = ['admin', 'developer', 'branch_manager'].includes(currentUser?.role || '');
 
   // أرصدة الفروع على كارت العرض: الإدارة العليا كل الفروع، وغيرها فرعه + أكتوبر.
-  const canSeeAllBranchStock = ['admin', 'developer', 'technical_support'].includes(currentUser?.role || '');
+  const canSeeAllBranchStock = isAdminLevelRole(currentUser?.role);
   const offerStockColumns = useMemo(() => {
     if (canSeeAllBranchStock) return [...OFFER_BRANCH_STOCK_COLUMNS];
     const ownBranch = normalizeBranchName(currentUser?.branchName);

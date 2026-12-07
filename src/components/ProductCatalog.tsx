@@ -65,6 +65,7 @@ import { parseExcelProducts, fetchAndParseGoogleSheet } from '../services/excelS
 import { CatalogPdfModal } from './CatalogPdfModal';
 import { Customer, Product } from '../types';
 import { getBranchStockForProduct } from '../services/arabicMatchingService';
+import { isAdminLevelRole } from '../services/roleAccess';
 import { COMPANY_WAREHOUSES } from './catalog/warehouses';
 import '../styles/catalog-search.css';
 import '../styles/catalog-mobile.css';
@@ -73,12 +74,6 @@ import '../styles/catalog-pro.css';
 import '../styles/catalog-mobile-fix.css';
 import '../styles/catalog-cart.css';
 export { COMPANY_WAREHOUSES };
-
-/**
- * الأدوار اللي مسموح لها تشوف أرصدة الفروع كلها (الإجمالي وتفصيل الـ 8 مخازن).
- * المندوب/المشرف/مدير الفرع بيشوفوا رصيد فرعهم + مخزن أكتوبر بس.
- */
-const ADMIN_LEVEL_ROLES = new Set<string>(['admin', 'developer', 'technical_support']);
 
 interface ProductCatalogProps {
   onOpenCart?: () => void;
@@ -649,7 +644,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
   }, [searchTerm, getVisibleProducts, searchIndex, onlyInStock, getProductBranchStock]);
 
   // كشف أرصدة المخازن الـ 8 (وزرار التبديل) ميزة إدارة عليا فقط.
-  const canViewAllWarehouses = ADMIN_LEVEL_ROLES.has(currentUser?.role || '');
+  const canViewAllWarehouses = isAdminLevelRole(currentUser?.role);
   const isAllBranchesView = canViewAllWarehouses && selectedBranchFilter === 'الكل';
 
   // لو الدور اتغيّر في نفس الجلسة (loginAs) نطفي العرض التفصيلي فورًا

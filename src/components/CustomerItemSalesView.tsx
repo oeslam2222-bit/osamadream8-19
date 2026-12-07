@@ -86,6 +86,7 @@ import { MonthlyAggregateCard } from './itemSales/MonthlyAggregateCard';
 import { ItemSalesExecutiveCards } from './itemSales/ItemSalesExecutiveCards';
 import { ItemSalesFinalSummaryDashboard } from './itemSales/ItemSalesFinalSummaryDashboard';
 import { CANONICAL_BRANCHES, normalizeBranchName, UNKNOWN_BRANCH } from '../services/branchDirectory';
+import { isAdminLevelRole } from '../services/roleAccess';
 import TotalsAnalysisView from './itemSales/TotalsAnalysisView';
 import { createItemSalesSectorResolver } from '../services/sectorResolver';
 import { DebouncedSearchInput } from './DebouncedSearchInput';
@@ -168,7 +169,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
       // الملخص عام لكل الأجهزة: لازم يتبني من البيانات الكاملة بس. مندوب أو مشرف
       // بيجيب بيانات نطاقه هو، فلو نشر كان هيكتب ملخص ناقص فوق ملخص الشركة.
       const role = currentUser?.role;
-      if (role !== 'admin' && role !== 'developer' && role !== 'technical_support') return;
+      if (!isAdminLevelRole(role)) return;
       // maxCustomers: 0 — مفيش قائمة عملاء في الملخص؛ بيانات العميل مكانها بروفايل العميل.
       void publishItemSalesSummaries(rows, { resolveSector: resolveItemSaleSector, maxCustomers: 0 }).catch(() => {});
     },
@@ -317,8 +318,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   const excelFileInputRef = useRef<HTMLInputElement>(null);
 
   const compactCacheKey = `${currentUser?.id || 'anon'}::${currentUser?.role || 'guest'}::${itemSalesSector}`;
-  const isSummaryRole =
-    isAdminOrDev || currentUser?.role === 'technical_support';
+  const isSummaryRole = isAdminLevelRole(currentUser?.role);
 
   const loadSalesData = async (options?: {
     /** إعادة التحميل بعد ما التحميل الحالي يخلص — لزرار «التحليل التفصيلي» بس */

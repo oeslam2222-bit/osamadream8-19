@@ -3,6 +3,7 @@ import { CartContext } from './cartContext';
 import { COMPANY_INFO, INITIAL_AUDIT_LOGS, INITIAL_BRANCHES, INITIAL_USERS } from '../data/mockData';
 import { inferCustomerSector, BRANCHES } from '../data/branchDefinitions';
 import { DEFAULT_CLOUDINARY_CONFIG, normalizeCloudinaryConfig } from '../services/cloudinaryService';
+import { ADMIN_LEVEL_ROLES } from '../services/roleAccess';
 import { clearCachedImages } from '../services/imageCacheService';
 import { idbClear, idbDelete, idbGet, idbSet, debouncedIdbSet, cancelPendingIdbWrite, safeLocalStorageSet, isStorageQuotaExceeded } from '../services/storageService';
 import { appendAuditLog, clearAuditLogsStorage, createAuditLog, getAuditLogs } from '../services/auditLogService';
@@ -597,11 +598,7 @@ function areContentStampsEqual(
  * الأدوار التانية (legal_advisor, warehouse_keeper, branch_manager, supervisor, sales_rep)
  * مقيدة بقطاع حساباتهم فقط — مفيش وصول لقطاع تاني إلا بصلاحية صريحة.
  */
-const CROSS_SECTOR_ADMIN_ROLES: ReadonlySet<string> = new Set([
-  'admin',
-  'developer',
-  'technical_support',
-]);
+const CROSS_SECTOR_ADMIN_ROLES: ReadonlySet<string> = ADMIN_LEVEL_ROLES;
 
 /**
  * الحد الصارم للقطاع — القاعدة: ممنوع قطاع يشوف القطاع الآخر أو دمج القطاعين في شاشة واحدة.
