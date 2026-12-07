@@ -641,10 +641,10 @@ html.dark .tgt-sec--table:not(#_) .tgt-table th:first-child,html.dark .tgt-sec--
 .ds-drawer:not(#_) .ds-drawer__name{font-size:15px !important;line-height:1.4 !important}
 .ds-drawer:not(#_) .ds-drawer__role{font-size:11px !important;padding:2px 8px !important;border-radius:99px;background:rgba(59,130,246,.15);justify-self:start;margin:0 !important;line-height:1.5 !important}
 .ds-drawer:not(#_) .ds-drawer__branch{grid-column:1/-1;font-size: 11px !important;opacity:.75;margin:0 !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ds-drawer:not(#_) .ds-drawer__user + div{padding:6px 14px 8px !important;display:flex;align-items:center;gap:8px}
-.ds-drawer:not(#_) .ds-drawer__user + div > div:first-child{margin:0 !important;white-space:nowrap;font-size: 11px !important}
-.ds-drawer:not(#_) .ds-drawer__user + div > .grid{flex:1;padding:3px !important}
-.ds-drawer:not(#_) .ds-drawer__user + div > .grid > button{padding:0 !important;height:32px !important;font-size:12.5px !important}
+.ds-drawer:not(#_) .ds-drawer__sector{padding:6px 14px 8px !important;display:flex;align-items:center;gap:8px}
+.ds-drawer:not(#_) .ds-drawer__sector > div:first-child{margin:0 !important;white-space:nowrap;font-size: 11px !important}
+.ds-drawer:not(#_) .ds-drawer__sector > .grid{flex:1;padding:3px !important}
+.ds-drawer:not(#_) .ds-drawer__sector > .grid > button{padding:0 !important;height:32px !important;font-size:12.5px !important}
 .ds-drawer:not(#_) .ds-drawer__label{padding-top:8px !important;padding-bottom:2px !important;font-size: 11px !important;min-height:0 !important}
 .ds-drawer:not(#_) .ds-drawer__item{min-height:40px !important;height:40px !important;padding-block:0 !important;font-size:14px !important;border-radius:10px !important}
 .ds-drawer:not(#_) .ds-drawer__item .ds-ico{width:30px !important;height:30px !important;border-radius:9px !important}

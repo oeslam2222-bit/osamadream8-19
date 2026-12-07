@@ -590,6 +590,7 @@ const MainLayout: React.FC = () => {
                 <DreamDeliveryDashboard
                   onNavigate={handleDashboardNavigate}
                   onNewOrder={() => setIsOrderModalOpen(true)}
+                  canViewProductSales={allowedTabs.includes('product_sales')}
                 />
               )}
             </TabPane>
