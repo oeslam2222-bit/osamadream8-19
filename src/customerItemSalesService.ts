@@ -18,7 +18,7 @@ import {
 } from './itemSalesAnalytics';
 import { decodeBufferSmart, parseExcelOrCsvBuffer } from './encodingService';
 import { idbGet, idbSet, idbDelete } from './storageService';
-import { supabase } from './supabaseService';
+import { supabase, hasAuthSession } from './supabaseService';
 import { parseNumericValue } from './numericParsing';
 
 export const ITEM_SALES_STORAGE_KEY = 'tantawy_customer_item_sales_v1';
@@ -1720,6 +1720,9 @@ export async function pushCustomerItemSalesToSupabase(
   options?: { mirrorSheet?: boolean }
 ): Promise<{ success: boolean; syncedCount: number; prunedCount?: number; skippedNoMonth?: number; error?: string }> {
   if (!sales || sales.length === 0) return { success: true, syncedCount: 0 };
+  if (!(await hasAuthSession())) {
+    return { success: true, syncedCount: 0, skippedNoMonth: 0 };
+  }
   const pushStartedAt = new Date().toISOString();
 
   /**
@@ -1872,8 +1875,9 @@ export async function pushCustomerItemSalesToSupabase(
         new Set(sales.map((r) => String(r.itemCode || '').trim()).filter(Boolean))
       );
       if (months.length > 0 && itemCodes.length > 0) {
-        // 250 كود في الطلب الواحد = عنوان URL في حدود الآمن (~4KB) والرد minimal
-        const CODE_CHUNK = 250;
+        // 30 كود في الطلب الواحد = عنوان URL قصير وآمن لـ Supabase/PostgREST
+        // (250 كود بالعربية بيطül الرابط ويسبب 500 Internal Server Error).
+        const CODE_CHUNK = 30;
         for (let c = 0; c < itemCodes.length; c += CODE_CHUNK) {
           const codeChunk = itemCodes.slice(c, c + CODE_CHUNK);
           const { count, error: countErr } = await supabase
