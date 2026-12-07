@@ -3287,6 +3287,10 @@ async function fetchInvoicesFromSupabaseImpl(
   options?: { updatedSince?: string; stampColumn?: 'updated_at' | 'created_at'; includeItems?: boolean }
 ): Promise<{ success: boolean; invoices?: Invoice[]; error?: string }> {
   try {
+    if (!(await hasAuthSession())) {
+      // الجداول مقفلة بـ RLS على المستخدم المسجل دخولاً؛ قبل الجلسة لا نُرسل أي طلب
+      return { success: true, invoices: [] };
+    }
     const scope: InvoiceFetchScope =
       typeof limitOrScope === 'number' ? { limit: limitOrScope } : limitOrScope || {};
     const limit = Math.max(1, Math.min(1000, scope.limit ?? 150));
@@ -3555,6 +3559,7 @@ let sessionInvoicesCheckedEmpty = false;
 export async function fetchInvoiceContentStamp(
   scope?: InvoiceFetchScope
 ): Promise<InvoiceContentStamp | null> {
+  if (!(await hasAuthSession())) return null;
   const repIds = (scope?.repIds || []).map((r) => String(r).trim()).filter(Boolean);
   if (Array.isArray(scope?.repIds) && repIds.length === 0) {
     return { count: null, maxCreatedAt: null, table: 'orders', stampColumn: 'created_at', empty: true };
