@@ -320,14 +320,113 @@ export interface CreateUserPayload {
   supervisorId?: string;
 }
 
+/**
+ * supabase-js بيحوّل أي رد غير 2xx لرسالة مبهمة ("Edge Function returned a non-2xx status code")
+ * والسبب الحقيقي (زي 409 user already exists) بيفضل جوّه `error.context` كـ Response.
+ * الدالة دي بتقرأ الرد ده عشان نوصل للسبب ونعرضه بالعربي بدل رسالة الخطأ العامة.
+ */
+async function readFunctionError(
+  error: unknown
+): Promise<{ status: number; message: string; payload: Record<string, any> | null }> {
+  const anyErr = error as any;
+  const ctx = anyErr?.context;
+  let status = 0;
+  let message = String(anyErr?.message || '');
+  let payload: Record<string, any> | null = null;
+  try {
+    if (ctx && typeof ctx.clone === 'function') {
+      status = Number(ctx.status) || 0;
+      const raw = await ctx.clone().text();
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            payload = parsed as Record<string, any>;
+            message = String(payload.error || payload.message || message);
+          }
+        } catch {
+          message = raw;
+        }
+      }
+    }
+  } catch {
+    /* تجاهل: نرجع بالرسالة الأصلية */
+  }
+  return { status, message, payload };
+}
+
+/**
+ * قائمة المستخدمين في التطبيق بتدمج الحسابات المكررة بنفس الاسم/الفرع
+ * (`sanitizeAndDeduplicateUsers`) فبعض الصفوف بتختفي من القائمة وهي موجودة فعلًا
+ * في الجدول — ووقتها فحص التكرار في الواجهة يعدّي والسيرفر يرد 409.
+ * الفحص هنا بيضرب الجدول مباشرة بنفس شرطين السيرفر (بريد أو اسم مستخدم).
+ */
+async function findExistingAccountConflict(cleanEmail: string, cleanUsername: string) {
+  const checks = [
+    { field: 'email' as const, column: 'email', value: cleanEmail },
+    { field: 'username' as const, column: 'username', value: cleanUsername },
+  ];
+  const results = await Promise.all(
+    checks.map(async (check) => {
+      try {
+        const { data, error } = await supabase
+          .from('users')
+          .select('id, name, username, email, is_active')
+          .eq(check.column, check.value)
+          .limit(1)
+          .maybeSingle();
+        if (error || !data) return null;
+        return {
+          field: check.field,
+          value: check.value,
+          accountName: String((data as any).name || 'دون اسم'),
+          isActive: (data as any).is_active !== false,
+        };
+      } catch {
+        return null;
+      }
+    })
+  );
+  return results.find(Boolean) || null;
+}
+
+function describeAccountConflict(
+  conflict: { field: 'email' | 'username'; value: string; accountName: string; isActive: boolean }
+): string {
+  const what = conflict.field === 'email' ? 'البريد الإلكتروني' : 'اسم المستخدم';
+  const state = conflict.isActive ? '' : ' (حساب موقوف/غير نشط) ';
+  return `${what} «${conflict.value}» مسجّل بالفعل${state}لحساب «${conflict.accountName}». لو ده حساب قديم أو مكرر، اختار ${conflict.field === 'email' ? 'بريدًا' : 'اسم مستخدم'} مختلف، أو حدّث بيانات الحساب الموجود بدل إنشاء حساب جديد.`;
+}
+
 export async function createFullUser(
   payload: CreateUserPayload
 ): Promise<{ success: boolean; message: string; user?: any }> {
   try {
+    const cleanEmail = String(payload.email || '').trim().toLowerCase();
+    const cleanUsername = String(payload.username || '').trim().toLowerCase();
+
+    const conflict = await findExistingAccountConflict(cleanEmail, cleanUsername);
+    if (conflict) return { success: false, message: describeAccountConflict(conflict) };
+
     const { data, error } = await supabase.functions.invoke('create-user', {
       body: payload,
     });
-    if (error) return { success: false, message: error.message || 'فشل إنشاء المستخدم' };
+    if (error) {
+      const { status, message: serverMessage } = await readFunctionError(error);
+      if (status === 409 || /already exists/i.test(serverMessage)) {
+        return {
+          success: false,
+          message: `اسم المستخدم أو البريد «${cleanEmail}» مسجّل بالفعل في حساب موجود على السيرفر (ممكن يكون حسابًا موقوفًا أو مكررًا غير ظاهر في القائمة). اختار بريدًا/اسم مستخدم مختلف، أو حدّث الحساب الموجود بدل إنشاء حساب جديد.`,
+        };
+      }
+      if (status === 401) {
+        return { success: false, message: 'انتهت صلاحية جلستك. سجّل الدخول من جديد وحاول مرة أخرى.' };
+      }
+      if (status === 403) {
+        return { success: false, message: 'إنشاء المستخدمين متاح للإدارة والمطور فقط.' };
+      }
+      return { success: false, message: serverMessage || 'فشل إنشاء المستخدم' };
+    }
     if (data?.error) return { success: false, message: data.error };
     return { success: true, message: 'تم إنشاء المستخدم بنجاح', user: data };
   } catch (e) {
