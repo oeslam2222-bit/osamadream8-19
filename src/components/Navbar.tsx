@@ -720,7 +720,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {canManageSectorGate && (
-              <div className="px-4 py-2.5" style={{ borderBottom: '1px solid rgba(255,255,255,0.10)' }}>
+              <div className="ds-drawer__sector px-4 py-2.5" style={{ borderBottom: '1px solid rgba(255,255,255,0.10)' }}>
                 <div className="text-[10px] font-black mb-1.5" style={{ color: '#9fbdd8', letterSpacing: '0.2px' }}>
                   القطاع المعروض
                 </div>

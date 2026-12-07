@@ -107,10 +107,71 @@ const priorityOrder: Record<AppNotification['priority'], number> = {
   low: 2,
 };
 
-const priorityStyles: Record<AppNotification['priority'], string> = {
-  high: 'border-rose-100 bg-rose-50/20 hover:bg-rose-50/40 dark:bg-slate-900 dark:border-rose-900/30 dark:hover:bg-slate-800/80',
-  medium: 'border-amber-100 bg-amber-50/20 hover:bg-amber-50/40 dark:bg-slate-900 dark:border-amber-900/30 dark:hover:bg-slate-800/80',
-  low: 'border-slate-200/80 bg-white hover:bg-slate-50/80 dark:bg-slate-900 dark:border-slate-700/80 dark:hover:bg-slate-800/80',
+/**
+ * «كوت» كل إشعار — خلفية ملوّنة ناعمة + نصوص متناغمة حسب النوع:
+ * الطلبات/النظام = أزرق (هوية التطبيق) • المديونية = وردي • الزيارات = أخضر
+ * التارجت = بنفسجي • المنتجات = كهرماني. الحدّ الأيمن بيفضل حسب الأولوية.
+ */
+const kindSkin: Record<AppNotification['kind'], {
+  card: string;
+  cardRead: string;
+  title: string;
+  meta: string;
+  detail: string;
+  link: string;
+  itemBox: string;
+  itemLabel: string;
+}> = {
+  system: {
+    card: 'bg-gradient-to-l from-blue-50 via-white to-white border-blue-100 dark:from-blue-950/50 dark:via-slate-900 dark:to-slate-900 dark:border-blue-900/40',
+    cardRead: 'bg-blue-50/50 border-blue-100/70 dark:bg-slate-900/40 dark:border-slate-800',
+    title: 'text-blue-900 dark:text-blue-100',
+    meta: 'text-blue-500 dark:text-blue-300/80',
+    detail: 'text-slate-600 dark:text-slate-300',
+    link: 'text-blue-700 dark:text-blue-300',
+    itemBox: 'bg-white/85 border-blue-100/80 dark:bg-slate-950/50 dark:border-blue-900/30',
+    itemLabel: 'text-blue-950 dark:text-blue-100',
+  },
+  customer: {
+    card: 'bg-gradient-to-l from-rose-50 via-white to-white border-rose-100 dark:from-rose-950/40 dark:via-slate-900 dark:to-slate-900 dark:border-rose-900/40',
+    cardRead: 'bg-rose-50/40 border-rose-100/70 dark:bg-slate-900/40 dark:border-slate-800',
+    title: 'text-rose-900 dark:text-rose-100',
+    meta: 'text-rose-500 dark:text-rose-300/80',
+    detail: 'text-slate-600 dark:text-slate-300',
+    link: 'text-rose-700 dark:text-rose-300',
+    itemBox: 'bg-white/85 border-rose-100/80 dark:bg-slate-950/50 dark:border-rose-900/30',
+    itemLabel: 'text-rose-950 dark:text-rose-100',
+  },
+  visit: {
+    card: 'bg-gradient-to-l from-emerald-50 via-white to-white border-emerald-100 dark:from-emerald-950/40 dark:via-slate-900 dark:to-slate-900 dark:border-emerald-900/40',
+    cardRead: 'bg-emerald-50/40 border-emerald-100/70 dark:bg-slate-900/40 dark:border-slate-800',
+    title: 'text-emerald-900 dark:text-emerald-100',
+    meta: 'text-emerald-600 dark:text-emerald-300/80',
+    detail: 'text-slate-600 dark:text-slate-300',
+    link: 'text-emerald-700 dark:text-emerald-300',
+    itemBox: 'bg-white/85 border-emerald-100/80 dark:bg-slate-950/50 dark:border-emerald-900/30',
+    itemLabel: 'text-emerald-950 dark:text-emerald-100',
+  },
+  target: {
+    card: 'bg-gradient-to-l from-violet-50 via-white to-white border-violet-100 dark:from-violet-950/40 dark:via-slate-900 dark:to-slate-900 dark:border-violet-900/40',
+    cardRead: 'bg-violet-50/40 border-violet-100/70 dark:bg-slate-900/40 dark:border-slate-800',
+    title: 'text-violet-900 dark:text-violet-100',
+    meta: 'text-violet-500 dark:text-violet-300/80',
+    detail: 'text-slate-600 dark:text-slate-300',
+    link: 'text-violet-700 dark:text-violet-300',
+    itemBox: 'bg-white/85 border-violet-100/80 dark:bg-slate-950/50 dark:border-violet-900/30',
+    itemLabel: 'text-violet-950 dark:text-violet-100',
+  },
+  product: {
+    card: 'bg-gradient-to-l from-amber-50 via-white to-white border-amber-100 dark:from-amber-950/40 dark:via-slate-900 dark:to-slate-900 dark:border-amber-900/40',
+    cardRead: 'bg-amber-50/40 border-amber-100/70 dark:bg-slate-900/40 dark:border-slate-800',
+    title: 'text-amber-900 dark:text-amber-100',
+    meta: 'text-amber-600 dark:text-amber-300/80',
+    detail: 'text-slate-600 dark:text-slate-300',
+    link: 'text-amber-700 dark:text-amber-300',
+    itemBox: 'bg-white/85 border-amber-100/80 dark:bg-slate-950/50 dark:border-amber-900/30',
+    itemLabel: 'text-amber-950 dark:text-amber-100',
+  },
 };
 
 const priorityDot: Record<AppNotification['priority'], string> = {
@@ -303,14 +364,14 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
     // 2) حاجات مستنية قرار منك — الـ id مبني على العناصر نفسها،
     //    فلو قريته مش هيرجع تاني إلا لو دخل عنصر جديد.
     const pushAction = (
-      key: string, ids: string[], n: Omit<AppNotification, 'id' | 'kind' | 'accent' | 'iconBg'> & { tone?: 'risk' | 'warn' },
+      key: string, ids: string[], n: Omit<AppNotification, 'id' | 'kind' | 'accent' | 'iconBg'> & { tone?: 'risk' | 'warn'; kind?: AppNotification['kind'] },
     ) => {
       if (!ids.length) return;
       const tone = n.tone || 'warn';
       list.push({
         ...n,
         id: `act-${key}-${hashIds(ids)}`,
-        kind: 'system',
+        kind: n.kind || 'system',
         accent: `text-[var(--app-${tone}-text)]`,
         iconBg: `bg-[var(--app-${tone}-tint)] text-[var(--app-${tone}-text)]`,
       });
@@ -321,6 +382,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
       pushAction('visits-overdue', overdueVisits.map((v) => String(v.id)), {
         priority: 'high',
         tone: 'risk',
+        kind: 'visit',
         title: `${overdueVisits.length} زيارة مجدولة فات معادها`,
         detail: 'سجّل نتيجة الزيارة أو أعد جدولتها',
         icon: CalendarClock,
@@ -334,6 +396,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
       const pendingReturns = visibleVisits.filter((v) => v.isReturn && v.returnStatus === 'بانتظار المشرف');
       pushAction('returns-approval', pendingReturns.map((v) => String(v.id)), {
         priority: 'high',
+        kind: 'visit',
         title: `${pendingReturns.length} مرتجع مستني موافقتك`,
         detail: `إجمالي ${formatCurrency(pendingReturns.reduce((s, v) => s + (Number(v.returnValue) || 0), 0))}`,
         icon: RotateCcw,
@@ -379,6 +442,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
         pushAction('debt-limit-exceeded', debtMonitor.creditExceeded.map((x) => String(x.customer.id)), {
           priority: 'high',
           tone: 'risk',
+          kind: 'customer',
           title: `${debtMonitor.totalExceededCount} عميل متجاوز حد المديونية`,
           detail: `إجمالي التجاوز ${formatCurrency(debtMonitor.totalOverage)} — يلزم متابعة التحصيل`,
           icon: ShieldAlert,
@@ -399,6 +463,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
         pushAction('overdue-dues-top', topOverdue.map((x) => `${x.customer.id}:${Math.round(x.dues)}`), {
           priority: 'medium',
           tone: 'warn',
+          kind: 'customer',
           title: `مستحقات متأخرة على ${debtMonitor.totalOverdueCount} عميل`,
           detail: `إجمالي المستحق ${formatCurrency(debtMonitor.totalDuesAmount)} • مرتب حسب الأقدم في التحصيل`,
           icon: Wallet,
@@ -425,6 +490,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
           pushAction('target-approaching', milestones.approaching.map((m) => `${m.id}:${Math.round(m.percent)}`), {
             priority: 'medium',
             tone: 'warn',
+            kind: 'target',
             title: role === 'sales_rep'
               ? `اقتربت من الهدف (${milestones.approaching[0].percent}%)`
               : `${milestones.approaching.length} هدف قريب من الإغلاق (85%+)`,
@@ -445,6 +511,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
           pushAction('target-achieved', milestones.achieved.map((m) => m.id), {
             priority: 'low',
             tone: 'warn',
+            kind: 'target',
             title: role === 'sales_rep'
               ? `أنجزت ${milestones.achieved.length} بند من التارجت (100%+)`
               : `${milestones.achieved.length} بند تارجت مكتمل (100%+)`,
@@ -741,7 +808,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto overscroll-contain p-2 max-h-[calc(100dvh-170px)] sm:max-h-[60vh] bg-slate-50/40 dark:bg-slate-950">
+            <div className="flex-1 overflow-y-auto overscroll-contain p-2 max-h-[calc(100dvh-170px)] sm:max-h-[60vh] bg-gradient-to-b from-slate-100/80 via-slate-50/60 to-blue-50/50 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900/70">
               {displayedNotifications.length === 0 ? (
                 <div className="text-center py-12 px-4">
                   <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 dark:bg-slate-900 dark:border-slate-800 text-slate-400 flex items-center justify-center mx-auto shadow-sm">
@@ -770,6 +837,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
                   {displayedNotifications.map((n) => {
                     const Icon = n.icon;
                     const isRead = isNotificationRead(n);
+                    const skin = kindSkin[n.kind];
 
                     return (
                       <div
@@ -777,8 +845,8 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
                         onClick={() => handleCardClick(n)}
                         className={`group relative rounded-[16px] border border-r-[3px] ${priorityBorder[n.priority]} p-2.5 transition cursor-pointer select-none ${
                           isRead
-                            ? 'bg-white/70 border-slate-200/80 dark:bg-slate-900/40 dark:border-slate-800 dark:border-r-slate-700 opacity-[0.82] hover:opacity-100'
-                            : `${priorityStyles[n.priority]} shadow-[0_6px_18px_-14px_rgba(15,23,42,0.28)]`
+                            ? `${skin.cardRead} opacity-[0.82] hover:opacity-100`
+                            : `${skin.card} shadow-[0_6px_18px_-14px_rgba(15,23,42,0.28)] hover:shadow-[0_10px_26px_-16px_rgba(15,23,42,0.4)]`
                         }`}
                       >
                         <div className="flex items-start gap-2.5">
@@ -791,14 +859,14 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   {!isRead && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${priorityDot[n.priority]}`} title="غير مقروء" />}
-                                  <span className={`text-[13px] leading-5 truncate ${isRead ? 'font-bold text-slate-700 dark:text-slate-300' : 'font-black text-slate-900 dark:text-slate-100'}`}>
+                                  <span className={`text-[13px] leading-5 truncate ${isRead ? `font-bold ${skin.title} opacity-80` : `font-black ${skin.title}`}`}>
                                     {n.title}
                                   </span>
                                 </div>
-                                <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-bold text-slate-400 dark:text-slate-500">
+                                <div className={`mt-0.5 flex items-center gap-1.5 text-[10px] font-bold ${skin.meta}`}>
                                   <span>{priorityLabel[n.priority]}</span>
-                                  {n.actionLabel && <><span className="text-slate-300 dark:text-slate-700">•</span><span>{n.actionLabel}</span></>}
-                                  {n.ts && <><span className="text-slate-300 dark:text-slate-700">•</span><span>{timeAgo(n.ts)}</span></>}
+                                  {n.actionLabel && <><span className="opacity-40">•</span><span>{n.actionLabel}</span></>}
+                                  {n.ts && <><span className="opacity-40">•</span><span>{timeAgo(n.ts)}</span></>}
                                 </div>
                               </div>
 
@@ -824,12 +892,12 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
                               </div>
                             </div>
 
-                            <p className={`text-[12px] mt-1 leading-5 ${isRead ? 'text-slate-500 dark:text-slate-400' : 'text-slate-600 dark:text-slate-300'}`}>
+                            <p className={`text-[12px] mt-1 leading-5 ${skin.detail} ${isRead ? 'opacity-70' : ''}`}>
                               {n.detail}
                             </p>
 
                             {n.items && n.items.length > 0 && (
-                              <div className="mt-2 rounded-lg border border-slate-200/80 dark:border-slate-800 overflow-hidden bg-slate-50/70 dark:bg-slate-900/40">
+                              <div className={`mt-2 rounded-lg border overflow-hidden ${skin.itemBox}`}>
                                 {(expandedItems[n.id] ? n.items : n.items.slice(0, 3)).map((it, idx) => (
                                   <button
                                     key={it.id}
@@ -838,18 +906,18 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
                                     className={`w-full flex items-center gap-2 px-2.5 py-2 text-right hover:bg-white dark:hover:bg-slate-800 transition cursor-pointer ${idx > 0 ? 'border-t border-slate-200/70 dark:border-slate-800' : ''}`}
                                   >
                                     <span className="flex-1 min-w-0">
-                                      <span className="block text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">{it.label}</span>
+                                      <span className={`block text-[11px] font-bold truncate ${skin.itemLabel}`}>{it.label}</span>
                                       {it.sub && <span className="block text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{it.sub}</span>}
                                     </span>
                                     {it.value && <span className="text-[11px] font-black tabular-nums text-slate-700 dark:text-slate-200 shrink-0">{it.value}</span>}
-                                    <span className="text-[10px] font-bold text-blue-600 dark:text-blue-300 shrink-0">{it.customerId ? 'فتح' : 'عرض'}</span>
+                                    <span className={`text-[10px] font-bold shrink-0 ${skin.link}`}>{it.customerId ? 'فتح' : 'عرض'}</span>
                                   </button>
                                 ))}
                                 {n.items.length > 3 && (
                                   <button
                                     type="button"
                                     onClick={(e) => { e.stopPropagation(); setExpandedItems((m) => ({ ...m, [n.id]: !m[n.id] })); }}
-                                    className="w-full px-2.5 py-1.5 text-center text-[11px] font-black text-blue-700 dark:text-blue-300 border-t border-slate-200/70 dark:border-slate-800 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                                    className={`w-full px-2.5 py-1.5 text-center text-[11px] font-black border-t border-slate-200/70 dark:border-slate-800 hover:bg-white dark:hover:bg-slate-800 cursor-pointer ${skin.link}`}
                                   >
                                     {expandedItems[n.id] ? 'عرض أقل' : `عرض الكل (${n.items.length})`}
                                   </button>
@@ -859,7 +927,7 @@ export const InternalNotificationCenter: React.FC<InternalNotificationCenterProp
 
                             {(n.actionTab && n.actionLabel) && (
                               <div className="mt-1.5 flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 dark:text-blue-300">
+                                <span className={`inline-flex items-center gap-1 text-[11px] font-bold ${skin.link}`}>
                                   {n.actionLabel}
                                   <ChevronDown className="w-3.5 h-3.5 -rotate-90" />
                                 </span>

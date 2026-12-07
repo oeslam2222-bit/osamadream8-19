@@ -3,12 +3,16 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
+  BarChart3,
   Boxes,
   Building,
+  CalendarCheck,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardList,
   Clock,
+  Cloud,
   Coins,
   FileCheck2,
   FileSpreadsheet,
@@ -17,6 +21,7 @@ import {
   History,
   Info,
   Layers,
+  MapPin,
   Package,
   QrCode,
   Receipt,
@@ -27,6 +32,8 @@ import {
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Tag,
+  Target,
   Truck,
   UserCheck,
   Users,
@@ -151,12 +158,14 @@ export const SystemWorkflowGuide: React.FC<SystemWorkflowGuideProps> = ({ onNavi
       abilities: [
         'تصفح كتالوج الأصناف بالصور والأسعار والرصيد المتاح.',
         'إنشاء فواتير وحجز طلبيات العملاء نقداً أو بالآجل.',
+        'تسجيل الزيارات الميدانية بتثبيت GPS ومتابعة «خطتي اليوم» من خطة المناطق.',
         'متابعة فواتيره الخاصة وحالات اعتمادها (قيد المراجعة / معتمدة / ملغاة).',
         'مشاركة الفواتير الإلكترونية مع العملاء عبر الواتساب والـ PDF.',
         'العمل بدون إنترنت (Offline Mode) مع المزامنة التلقائية.'
       ],
       cannot: [
         'لا يستطيع اعتماد أو صرف المخزون بنفسه دون موافقة المشرف.',
+        'لا يستطيع رفع الطلبية إلى Dynamics 365 — زر الرفع للإدارة والمطورين فقط.',
         'لا يستطيع تعديل أرصدة المخازن أو توريدات المصنع.',
         'لا يستطيع رؤية فواتير أو أرقام مناديب الفروع الأخرى.'
       ]
@@ -169,10 +178,12 @@ export const SystemWorkflowGuide: React.FC<SystemWorkflowGuideProps> = ({ onNavi
         'مراجعة فواتير المناديب التابعين له واعتماد صرف البضاعة.',
         'رفض أو إلغاء الطلبيات مع توثيق السبب وإرجاع المخزون آلياً.',
         'تسجيل مرتجعات المبيعات وإعادة الكميات للرصيد الصالح للبيع.',
+        'متابعة زيارات مناديبه وخريطة التغطية وتحليلات المناطق.',
         'متابعة مستهدفات المبيعات اليومية والشهرية لقطاعه.',
         'الاطلاع على حركة المخزون وسجل تدقيق العمليات (Audit Log).'
       ],
       cannot: [
+        'لا يستطيع رفع الطلبية إلى Dynamics 365 (زر الرفع للإدارة والمطورين فقط).',
         'لا يستطيع حذف مستخدمين أو تغيير إعدادات الربط السحابي العام.'
       ]
     },
@@ -196,6 +207,7 @@ export const SystemWorkflowGuide: React.FC<SystemWorkflowGuideProps> = ({ onNavi
       badge: 'bg-[var(--app-warn-tint)] text-[var(--app-warn-text)]',
       abilities: [
         'صلاحيات غير مقيدة (Super Admin) على كافة الفروع والقطاعات.',
+        'رفع أوامر البيع المعتمدة إلى Dynamics 365 بزر واحد ومتابعة تتبّعها وفاتوراتها.',
         'إدارة قاعدة البيانات والمزامنة مع Supabase وبرامج الحسابات (ERP).',
         'تفعيل حسابات المستخدمين الجدد وتحديد أدوارهم ومشرفيهم.',
         'مسح أو تصدير سجلات التدقيق والتقارير المالية الشاملة.'
@@ -224,7 +236,89 @@ export const SystemWorkflowGuide: React.FC<SystemWorkflowGuideProps> = ({ onNavi
     {
       q: 'كيف يتم الربط مع الإكسل وجوجل شيتات وبرامج المحاسبة (ERP)؟',
       a: 'يوفر النظام تصدير فواتير إلكترونية معتمدة بصيغة Excel / CSV، مع إمكانية استيراد شيتات المنتجات والمخزون بضغطة زر واحدة من قسم "شيتات الإكسل" وربط Supabase والمحاسبة من وحدة المطور.'
+    },
+    {
+      q: 'متى تُرفع الطلبية إلى Dynamics 365 ومن يضغط زر الرفع؟',
+      a: 'بعد اكتمال الاعتمادين فقط (المشرف أو مدير الفرع ثم الإدارة)، ويُضغط زر "رفع إلى Dynamics 365" من الإدارة (admin) والمطورين (developer) — وليس للمندوب ولا المشرف ولا مدير الفرع. الرفع يُنشئ أمر بيع فعلي برقم Sales Order، ولذلك فهو محاط ببوابات تحقق صارمة.'
+    },
+    {
+      q: 'هل السعر الظاهر للعميل هو السعر النهائي المعتمد؟',
+      a: 'لا — الأسعار المعروضة للمندوب والعميل مرجعية/تقديرية من التطبيق، والسعر والإجمالي النهائيان يقررهما Dynamics 365 بعد إنشاء أمر البيع (priceSource = dynamics)، ويظهر أي فرق بين السعرين بوضوح في مراجعة الفاتورة.'
+    },
+    {
+      q: 'إزاي أسجل زيارة ميدانية ومن يشاهد تقريرها؟',
+      a: 'من تاب "الزيارات" أو من بروفايل العميل بضغطة "تسجيل زيارة" مع تثبيت GPS للإثبات. المشرف يشاهد لوحة الزيارات وخريطة التغطية (الفرع ← المندوب ← المحافظة ← المنطقة) وتحليلات المناطق، بينما يرى المندوب "خطتي اليوم" من خطة المناطق اليومية.'
+    },
+    {
+      q: 'هل الزيارات وأوامر البيع بيشتغلوا بدون إنترنت؟',
+      a: 'نعم — التطبيق يعمل كـ PWA بذاكرة محلية مشفرة؛ الزيارة أو الطلبية تُحفظ فورًا في الموبايل وتُزامن تلقائيًا مع عودة الشبكة، وعلامة "متصل" في الشريط العلوي هي التأكيد على اكتمال المزامنة دون فقدان أي بيانات.'
     }
+  ];
+
+  /* ═══════════════════════════════════════════════════════════
+     مميزات المنظومة — خريطة سريعة لكل شاشة مع شارات «جديد»
+     ═══════════════════════════════════════════════════════════ */
+  const features: { tab: string; title: string; desc: string; icon: React.ElementType; color: string; isNew?: boolean }[] = [
+    { tab: 'invoices', title: 'أوامر البيع والاعتمادات', desc: 'اعتماد مزدوج (مشرف ← إدارة) ورفع إلى Dynamics 365', icon: Receipt, color: '#2563eb', isNew: true },
+    { tab: 'visits', title: 'الزيارات الميدانية', desc: 'خطة مناطق يومية + تثبيت GPS + تحليلات التغطية', icon: MapPin, color: '#059669', isNew: true },
+    { tab: 'catalog', title: 'كتالوج الأصناف', desc: 'صور وأسعار ورصيد متاح لحظيًا لكل صنف', icon: Boxes, color: '#7c3aed' },
+    { tab: 'all_customers', title: 'قاعدة العملاء', desc: 'بروفايل كامل + حد ائتمان + تحليل مديونية', icon: Users, color: '#0d9488' },
+    { tab: 'collection', title: 'التحصيل والمتأخرات', desc: 'متابعة المتأخرات + توقعات سداد شهرية', icon: Coins, color: '#d97706' },
+    { tab: 'returns', title: 'المرتجعات الموحدة', desc: 'مرتجعات بإدارة المشرف وإرجاع آلي للمخزون', icon: RotateCcw, color: '#dc2626' },
+    { tab: 'targets', title: 'التارجت والمحققات', desc: 'مستهدفات لكل مندوب ومتابعة نسبة الإنجاز', icon: Target, color: '#ea580c' },
+    { tab: 'offers', title: 'العروض والخصومات', desc: 'خصومات تُطبق تلقائيًا على الفاتورة', icon: Tag, color: '#db2777' },
+    { tab: 'excel', title: 'شيتات الإكسل', desc: 'ربط Google Sheets مباشر + استيراد وتصدير', icon: FileSpreadsheet, color: '#16a34a' },
+    { tab: 'legal_advisor', title: 'الشؤون القانونية', desc: 'ملفات تحصيل قضائي وإنذارات وضمانات', icon: Scale, color: '#0f766e' },
+    { tab: 'pending_sync', title: 'المزامنة والأوفلاين', desc: 'PWA + مزامنة تلقائية فور عودة الشبكة', icon: Wifi, color: '#475569' },
+  ];
+
+  /* ═══════════════════════════════════════════════════════════
+     مسار الزيارات الميدانية (4 مراحل)
+     ═══════════════════════════════════════════════════════════ */
+  const visitsFlow = [
+    {
+      n: 1,
+      title: 'خطة المناطق اليومية',
+      icon: ClipboardList,
+      desc: 'المشرف أو الإدارة يحدد لكل مندوب أيام المحافظات والمناطق الثابتة، والمندوب يفتح تاب الزيارات فيشوف «خطتي اليوم» جاهزة بالترتيب.'
+    },
+    {
+      n: 2,
+      title: 'التسجيل بالميدان',
+      icon: MapPin,
+      desc: 'زر «تسجيل زيارة جديدة» من تاب الزيارات أو من بروفايل العميل، مع تثبيت GPS للإثبات — ويشتغل بدون إنترنت والمزامنة تلقائيًا.'
+    },
+    {
+      n: 3,
+      title: 'نتائج الزيارة والتنفيذ',
+      icon: CalendarCheck,
+      desc: 'تحصيل، أو طلبية جديدة، أو مرتجع، أو ملاحظات وصور — كله موثّق باسم المندوب ووقته وموقعه في سجل واحد.'
+    },
+    {
+      n: 4,
+      title: 'التغطية والتحليلات',
+      icon: BarChart3,
+      desc: 'خريطة التغطية (الفرع ← المندوب ← المحافظة ← المنطقة) + تحليلات المناطق + نسبة التنفيذ اليومية للمشرفين.'
+    }
+  ];
+
+  /* ═══════════════════════════════════════════════════════════
+     رفع سيلز أورد على Microsoft Dynamics 365 (6 مراحل)
+     ═══════════════════════════════════════════════════════════ */
+  const d365Stages = [
+    { n: 1, title: 'حجز الطلبية (المندوب)', icon: Receipt, desc: 'نسخة مبدئية بأسعار مرجعية — ليست فاتورة رسمية بعد.' },
+    { n: 2, title: 'مراجعة المشرف / مدير الفرع', icon: UserCheck, desc: 'المرحلة 1/2: التأكد من العميل والأصناف والوحدة والكمية والسعر.' },
+    { n: 3, title: 'اعتماد الإدارة', icon: ShieldCheck, desc: 'المرحلة 2/2: شرط أساسي — ممنوع أي رفع قبل الاعتماد النهائي.' },
+    { n: 4, title: 'زر الرفع (إدارة فقط)', icon: Cloud, desc: 'زر واحد «رفع إلى Dynamics 365» — للإدارة والمطورين فقط.' },
+    { n: 5, title: 'إنشاء أمر البيع', icon: FileCheck2, desc: 'Dynamics ينشئ Sales Order فعليًا ويرجع رقم الأمر — ومعرّف requestId يمنع أي تكرار.' },
+    { n: 6, title: 'التتبّع والفاتورة', icon: History, desc: 'تتبّع الحالة open ← delivered ← invoiced، ثم الفاتورة الرسمية من Dynamics برقمها وتواريخها.' }
+  ];
+
+  const d365Facts = [
+    { k: 'السعر النهائي', v: 'من Dynamics 365 — التطبيق يعرض أسعارًا مرجعية فقط، وأي فرق يظهر بوضوح في المراجعة.' },
+    { k: 'الفاتورة الرسمية', v: 'لا تُعتمد كفاتورة رسمية إلا بعد صدورها من Dynamics؛ قبلها نسخة مبدئية للعميل فقط.' },
+    { k: 'المرتجعات', v: 'التطبيق لا يرفع المرتجعات إلى Dynamics — تُسجّل يدويًا هناك لأن فلو المرتجعات غير مفعّل.' },
+    { k: 'عند الفشل', v: 'حالة SyncFailed مع سبب الخطأ وإعادة محاولة — ومعرّف الطلب الفريد يمنع إنشاء أمر مكرر.' }
   ];
 
   return (
@@ -245,9 +339,13 @@ export const SystemWorkflowGuide: React.FC<SystemWorkflowGuideProps> = ({ onNavi
                 <span className="hidden sm:inline-block text-[11px] px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40 font-bold">
                   Workflow Guide
                 </span>
+                <span className="hidden lg:inline-block text-[11px] px-2.5 py-0.5 rounded-full bg-teal-500/20 text-teal-300 border border-teal-400/40 font-bold">
+                  تحديث 12/2026
+                </span>
               </div>
               <p className="text-xs sm:text-sm text-slate-300 mt-1">
-                شرح تفصيلي لدورة حياة الفاتورة من إنشاء المندوب إلى مرحلتي الاعتماد (مشرف أو مدير فرع ← إدارة) ثم الصرف والتسليم أو الإلغاء واسترجاع المخزون.
+                شرح تفصيلي لدورة حياة أمر البيع من حجز المندوب إلى الاعتماد المزدوج ثم رفعه إلى Microsoft Dynamics 365،
+                إضافة إلى مسار الزيارات الميدانية وخريطة التغطية، وكل مميزات المنظومة في دليل واحد.
               </p>
             </div>
           </div>
@@ -481,6 +579,154 @@ export const SystemWorkflowGuide: React.FC<SystemWorkflowGuideProps> = ({ onNavi
         </div>
       </div>
 
+      {/* ═══════════════ رفع سيلز أورد على Microsoft Dynamics 365 ═══════════════ */}
+      <div className="wg-card wg-tone--d365 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2.5">
+            <Cloud className="w-5 h-5 text-[var(--app-warn-text)]" />
+            <div>
+              <h2 className="text-base sm:text-lg font-black text-slate-900">
+                حجز السيلز أورد على Microsoft Dynamics 365
+              </h2>
+              <p className="text-xs text-slate-500">من حجز المندوب إلى أمر بيع فعلي برقم Sales Order — ببوابات تحقق صارمة</p>
+            </div>
+          </div>
+          {onNavigateToTab && (
+            <button onClick={() => onNavigateToTab('invoices')} className="wg-cta self-start">
+              <Receipt className="w-4 h-4" />
+              <span>فتح أوامر البيع</span>
+            </button>
+          )}
+        </div>
+
+        {/* Warning — الرفع يُنشئ أمرًا فعليًا */}
+        <div className="wg-d365-warn">
+          <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+          <div className="text-xs sm:text-[13px] leading-relaxed">
+            <span className="font-black">تنبيه مصيري: </span>
+            الرفع إلى Dynamics 365 يُنشئ أمر بيع فعلي هناك — لا ترفع أي طلبية قبل التأكد النهائي من العميل والأصناف
+            والوحدة والكمية والسعر. الاعتماد النهائي (مشرف/مدير فرع ← إدارة) شرط مسبق لا يُتجاوز.
+          </div>
+        </div>
+
+        {/* مراحل الرفع الست */}
+        <div className="space-y-3">
+          <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+            <Zap className="w-4 h-4 text-[var(--app-warn-text)]" />
+            <span>مسار الرفع إلى Dynamics 365 — 6 مراحل</span>
+          </h3>
+          <div className="wg-pipe">
+            {d365Stages.map((s) => {
+              const Icon = s.icon;
+              return (
+                <div key={s.n} className="wg-stage">
+                  <div className="wg-stage__hd">
+                    <span className="wg-stage__n">{s.n}</span>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="wg-stage__t">{s.title}</div>
+                  <p className="wg-stage__d">{s.desc}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* حقائق التكامل */}
+        <div className="wg-facts">
+          {d365Facts.map((f) => (
+            <div key={f.k} className="wg-fact">
+              <div className="wg-fact__k">{f.k}</div>
+              <div className="wg-fact__v">{f.v}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ═══════════════ مسار الزيارات الميدانية ═══════════════ */}
+      <div className="wg-card wg-tone--visits space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2.5">
+            <MapPin className="w-5 h-5 text-[var(--app-warn-text)]" />
+            <div>
+              <h2 className="text-base sm:text-lg font-black text-slate-900">
+                مسار الزيارات الميدانية الجديد
+              </h2>
+              <p className="text-xs text-slate-500">من خطة المناطق اليومية إلى خريطة التغطية وتحليلات التنفيذ</p>
+            </div>
+          </div>
+          {onNavigateToTab && (
+            <button onClick={() => onNavigateToTab('visits')} className="wg-cta self-start">
+              <MapPin className="w-4 h-4" />
+              <span>فتح تاب الزيارات</span>
+            </button>
+          )}
+        </div>
+
+        <div className="wg-flow">
+          {visitsFlow.map((s) => {
+            const Icon = s.icon;
+            return (
+              <div key={s.n} className="wg-vstep">
+                <div className="wg-vstep__hd">
+                  <span className="wg-vstep__n">{s.n}</span>
+                  <Icon className="w-4 h-4" />
+                  {s.n < visitsFlow.length && <ArrowLeft className="w-3.5 h-3.5 wg-vstep__arrow" />}
+                </div>
+                <div className="wg-vstep__t">{s.title}</div>
+                <p className="wg-vstep__d">{s.desc}</p>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="wg-sum text-xs sm:text-sm leading-relaxed">
+          <div className="font-black text-[var(--app-warn-text)] mb-1 flex items-center gap-1.5">
+            <Info className="w-4 h-4 text-[var(--app-warn-text)]" />
+            <span>لماذا الزيارات مهمة؟</span>
+          </div>
+          الزيارة الموثّقة بـGPS هي مصدر ثقة التحصيل والتارجت: تُظهر لمندوبه «خطتي اليوم» بالترتيب، وللمشرف نسبة
+          التنفيذ اليومية ومناطق التغطية الناقصة — وكل زيارة ناجحة مدخل طبيعي لطلبية أو تحصيل جديد.
+        </div>
+      </div>
+
+      {/* ═══════════════ مميزات المنظومة ═══════════════ */}
+      <div className="wg-card wg-tone--feat space-y-4">
+        <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
+          <Layers className="w-5 h-5 text-[var(--app-warn-text)]" />
+          <div>
+            <h2 className="text-base sm:text-lg font-black text-slate-900">
+              مميزات المنظومة في نظرة واحدة
+            </h2>
+            <p className="text-xs text-slate-500">اضغط أي بطاقة للانتقال مباشرة إلى الشاشة</p>
+          </div>
+        </div>
+
+        <div className="wg-feats pt-2">
+          {features.map((f) => {
+            const Icon = f.icon;
+            return (
+              <button
+                key={f.tab}
+                type="button"
+                onClick={() => onNavigateToTab?.(f.tab)}
+                className="wg-feat"
+                style={{ '--fc': f.color } as React.CSSProperties}
+              >
+                <span className="wg-feat__top">
+                  <span className="wg-feat__ico">
+                    <Icon className="w-4 h-4" />
+                  </span>
+                  {f.isNew && <span className="wg-feat__new">جديد</span>}
+                </span>
+                <span className="wg-feat__t">{f.title}</span>
+                <span className="wg-feat__d">{f.desc}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Role & Permissions Matrix */}
       <div className="wg-card wg-tone--role space-y-4">
         <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
@@ -535,9 +781,9 @@ export const SystemWorkflowGuide: React.FC<SystemWorkflowGuideProps> = ({ onNavi
           <HelpCircle className="w-5 h-5 text-[var(--app-warn-text)]" />
           <div>
             <h2 className="text-base sm:text-lg font-black text-slate-900">
-              الأسئلة الشائعة حول إدارة الفواتير والمخزون
+              الأسئلة الشائعة حول الفواتير وDynamics 365 والزيارات
             </h2>
-            <p className="text-xs text-slate-500">إجابات مباشرة على استفسارات فريق المبيعات والمشرفين</p>
+            <p className="text-xs text-slate-500">إجابات مباشرة على استفسارات فريق المبيعات والمشرفين والإدارة</p>
           </div>
         </div>
 

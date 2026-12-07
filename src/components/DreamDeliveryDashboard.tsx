@@ -21,6 +21,8 @@ import '../styles/home-hero-sectors.css';
 interface DreamDeliveryDashboardProps {
   onNavigate?: (tab: string) => void;
   onNewOrder?: () => void;
+  /** هل الدور الحالي مسموح له بفتح تاب «مبيعات الأصناف»؟ (بيجي من ROLE_ALLOWED_TABS) */
+  canViewProductSales?: boolean;
 }
 
 const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'إبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
@@ -68,7 +70,7 @@ interface SectorDashboardStats {
   maxSeries: number;
 }
 
-export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ onNavigate }) => {
+export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ onNavigate, canViewProductSales = false }) => {
   const {
     currentUser,
     users,
@@ -539,10 +541,12 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                 <Users size={14} />
                 قاعدة العملاء
               </button>
-              <button type="button" onClick={() => onNavigate?.('product_sales')} className="tg-btn tg-btn--ghost">
-                <PackageSearch size={14} />
-                مبيعات الأصناف
-              </button>
+              {canViewProductSales && (
+                <button type="button" onClick={() => onNavigate?.('product_sales')} className="tg-btn tg-btn--ghost">
+                  <PackageSearch size={14} />
+                  مبيعات الأصناف
+                </button>
+              )}
             </div>
           </div>
 

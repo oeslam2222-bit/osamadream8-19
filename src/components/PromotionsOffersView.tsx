@@ -607,7 +607,7 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap shrink-0">
-            {filteredPromotions.length > 0 && (
+            {filteredPromotions.length > 0 && currentUser?.role !== 'sales_rep' && (
               <button
                 type="button"
                 onClick={() => exportPromotionsToExcel(filteredPromotions)}
@@ -792,7 +792,9 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
           </div>
           <h3 className="text-base font-black text-[var(--app-text)]">لا توجد عروض مطابقة</h3>
           <p className="mt-1 text-[11px] font-bold text-[var(--tg-muted)] max-w-md">
-            يمكنك رفع شيت عروض جديد من Excel أو Google Sheets من زر "رفع شيت العروض" بالأعلى.
+            {canManageOffers
+              ? 'يمكنك رفع شيت عروض جديد من Excel أو Google Sheets من زر "رفع شيت العروض" بالأعلى.'
+              : 'مفيش عروض مطابقة للفلترة الحالية — العروض المتاحة لنطاقك بتظهر هنا تلقائيًا.'}
           </p>
         </div>
       ) : (
