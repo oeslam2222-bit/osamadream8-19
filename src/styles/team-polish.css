@@ -107,3 +107,38 @@ html.dark .tm-pickdesc__t { color: color-mix(in srgb, var(--c) 45%, #fff); }
 /* عناصر مساعدة */
 .user-manager-page .tm-dir .font-mono { font-family: var(--app-font, inherit); font-variant-numeric: tabular-nums; }
 .user-manager-page .tm-dir { border-radius: 18px; overflow: hidden; }
+
+/* ==========================================================================
+   الموبايل: تصغير كروت صفحة الفريق
+   - كروت الأدوار: كانت عمود واحد طويل لكل دور (5 كروت بعرض الشاشة) → اتنين في الصف
+     مع شيل وصف الدور (كان بيمدّ الكارت لـ ~150px) وتصغير الأيقونة والأرقام.
+   - كروت الموظفين: حشو أقل، أفاتار 32px، ومسافات أضيق بين الصفوف والأزرار.
+   ========================================================================== */
+@media (max-width: 767px) {
+  /* كروت الأدوار (المصفوفة) */
+  .grid:has(> .tm-role) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  .tm-role { padding: 10px 11px !important; border-radius: 14px !important; }
+  .tm-role::after { width: 64px; height: 64px; inset-inline-end: -26px; top: -28px; }
+  .tm-role > div:first-child { margin-bottom: 4px !important; }
+  .tm-role__ico { width: 30px; height: 30px; border-radius: 10px; }
+  .tm-role__ico svg { width: 15px; height: 15px; }
+  .tm-role__n { font-size: 16px; line-height: 1.2; }
+  .tm-role__n small { font-size: 10px; }
+  .tm-role__t { margin-top: 4px; font-size: 12.5px; }
+  .tm-role__d { display: none; }
+  .tm-role__ft { margin-top: 7px; padding-top: 6px; font-size: 10px; }
+  .tm-role__tick { width: 16px; height: 16px; font-size: 10px; border-width: 1.5px; }
+
+  /* كروت الموظفين في عرض الموبايل */
+  .tm-ulist { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+  .tm-ucard { padding: 10px !important; border-radius: 14px !important; }
+  .tm-ucard > * + * { margin-top: 7px !important; }
+  .tm-dir .tm-av { width: 32px; height: 32px; border-radius: 10px; font-size: 13px; }
+  .tm-ucard .tm-ugrid { font-size: 11px !important; }
+  .tm-ucard .tm-ugrid > * + * { margin-top: 3px !important; }
+  .tm-ucard .tm-sel { height: 30px !important; font-size: 11px !important; max-width: 150px; }
+  .tm-ucard .tm-act { min-height: 32px !important; padding: 0 9px !important; font-size: 11px !important; gap: 4px; }
+}
