@@ -962,6 +962,8 @@ export interface UserDeduplicationResult {
   idRedirectMap: Record<string, string>; // maps removedId -> keptId
   mergedPairs: {
     keptUser: User;
+    /** الصف الكامل اللي اتشال من القائمة (موجود في قاعدة البيانات) — للعرض في شاشة الإدارة. */
+    removedUser: User;
     removedId: string;
     removedUsername: string;
     reason: string;
@@ -981,7 +983,13 @@ export function sanitizeAndDeduplicateUsers(userList: User[]): UserDeduplication
   const result: User[] = [];
   const removedUserIds: string[] = [];
   const idRedirectMap: Record<string, string> = {};
-  const mergedPairs: { keptUser: User; removedId: string; removedUsername: string; reason: string }[] = [];
+  const mergedPairs: {
+    keptUser: User;
+    removedUser: User;
+    removedId: string;
+    removedUsername: string;
+    reason: string;
+  }[] = [];
 
   for (const rawUser of userList) {
     if (!rawUser) continue;
@@ -1067,6 +1075,7 @@ export function sanitizeAndDeduplicateUsers(userList: User[]): UserDeduplication
       idRedirectMap[removed.id] = kept.id;
       mergedPairs.push({
         keptUser: kept,
+        removedUser: removed,
         removedId: removed.id,
         removedUsername: removed.username,
         reason: `تطابق الاسم [${kept.name}] والفرع [${kept.branchName || 'العام'}]`,

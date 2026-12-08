@@ -49,12 +49,21 @@ import {
   sanitizeAndDeduplicateUsers,
 } from '../services/arabicMatchingService';
 import { formatCurrency } from '../services/invoiceService';
+import { fetchUsersFromSupabase } from '../services/supabaseService';
 import {
   ADMIN_PASSWORD_RESET_SQL_SNIPPET,
   adminResetUserPassword,
   createFullUser,
 } from '../services/authService';
 import { User, UserApprovalStatus, UserRole } from '../types';
+
+/** حساب موجود فعلًا في جدول users لكن مخفي من القائمة لأن التطبيق بيدمج المكرر. */
+type HiddenAccountEntry = {
+  user: User;
+  keptName: string;
+  keptBranch: string;
+  reason: string;
+};
 
 export const UserManager: React.FC = () => {
   const {
@@ -100,6 +109,9 @@ export const UserManager: React.FC = () => {
   const [syncModalData, setSyncModalData] = useState<{ open: boolean; result?: any } | null>(null);
   const [isMergingDuplicates, setIsMergingDuplicates] = useState<boolean>(false);
   const [mergeModalData, setMergeModalData] = useState<{ open: boolean; message: string; details: string[] } | null>(null);
+  // حسابات قاعدة البيانات المخفية بعد الدمج التلقائي — عشان المستخدم يعرفها قبل ما يحاول يضيف نفس البيانات وياخد 409.
+  const [hiddenAccounts, setHiddenAccounts] = useState<HiddenAccountEntry[]>([]);
+  const [hiddenAccountsStatus, setHiddenAccountsStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [viewingRepUser, setViewingRepUser] = useState<User | null>(null);
   const [repCustomerSearchTerm, setRepCustomerSearchTerm] = useState<string>('');
   const [autoCreateFeedback, setAutoCreateFeedback] = useState<string | null>(null);
@@ -453,6 +465,46 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
   const duplicateCheck = useMemo(() => {
     return sanitizeAndDeduplicateUsers(users);
   }, [users]);
+
+  // بيقرأ جدول users من السيرفر قبل الدمج، وبيعرض الصفوف اللي بتختفي من القائمة.
+  // من غير ده، الحساب القديم بيبان بس لما السيرفر يرد 409 عند الإضافة.
+  const loadHiddenAccounts = async () => {
+    if (!isSuperAdminOrDev) return;
+    setHiddenAccountsStatus('loading');
+    try {
+      const res = await fetchUsersFromSupabase(true, { includeCredentials: true });
+      if (!res.success || !res.users || res.users.length === 0) {
+        setHiddenAccountsStatus('error');
+        return;
+      }
+      const dedup = sanitizeAndDeduplicateUsers(res.users);
+      const shownIds = new Set(users.map((u) => u.id));
+      const shownKeys = new Set(
+        users.map((u) => `${(u.email || '').trim().toLowerCase()}|${(u.username || '').trim().toLowerCase()}`)
+      );
+      const hidden = dedup.mergedPairs
+        .filter((p) => {
+          if (shownIds.has(p.removedId)) return false;
+          const key = `${(p.removedUser.email || '').trim().toLowerCase()}|${(p.removedUser.username || '').trim().toLowerCase()}`;
+          return !shownKeys.has(key);
+        })
+        .map((p) => ({
+          user: p.removedUser,
+          keptName: p.keptUser.name,
+          keptBranch: p.keptUser.branchName || 'العام',
+          reason: p.reason,
+        }));
+      setHiddenAccounts(hidden);
+      setHiddenAccountsStatus('ready');
+    } catch {
+      setHiddenAccountsStatus('error');
+    }
+  };
+
+  useEffect(() => {
+    void loadHiddenAccounts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSuperAdminOrDev]);
 
   const handleMergeDuplicates = async () => {
     try {
@@ -842,6 +894,84 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
           )}
         </div>
       </section>
+
+      {/* ========================================================================= */}
+      {/* حسابات موجودة في قاعدة البيانات ومخفية من القائمة بسبب الدمج التلقائي   */}
+      {/* ========================================================================= */}
+      {isSuperAdminOrDev && (hiddenAccountsStatus !== 'idle') && (
+        <section className="bg-white rounded-3xl border border-amber-200 p-4 sm:p-5 space-y-3 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center shrink-0 text-amber-700">
+                <EyeOff className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-sm font-black text-slate-900 flex items-center gap-2 flex-wrap">
+                  <span>حسابات موجودة في قاعدة البيانات ومخفية من القائمة</span>
+                  <span className="tint-warn text-[11px] font-black px-2 py-0.5 rounded-full border border-[rgba(155,112,39,.25)] app-num">
+                    {hiddenAccounts.length}
+                  </span>
+                </p>
+                <p className="text-xs text-slate-600 mt-0.5 font-medium">
+                  دي حسابات حقيقية في جدول <span className="font-mono">users</span> مش ظاهرة في الجدول تحت لأن التطبيق بيدمج المكرر بنفس الاسم/الفرع.
+                  لو حاولت تضيف حسابًا جديدًا بنفس البريد أو اسم المستخدم هيترفض (409) — استخدم بيانات مختلفة أو عدّل الحساب القديم.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadHiddenAccounts()}
+              disabled={hiddenAccountsStatus === 'loading'}
+              className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-3 py-2 rounded-xl transition flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50 shrink-0 text-xs"
+              title="إعادة قراءة جدول المستخدمين من السيرفر"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${hiddenAccountsStatus === 'loading' ? 'animate-spin' : ''}`} />
+              <span>{hiddenAccountsStatus === 'loading' ? 'جاري الفحص...' : 'إعادة الفحص'}</span>
+            </button>
+          </div>
+
+          {hiddenAccountsStatus === 'error' && (
+            <p className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+              تعذّر قراءة قائمة المستخدمين من السيرفر — الحسابات المخفية مش معروفة دلوقتي.
+            </p>
+          )}
+
+          {hiddenAccounts.length > 0 && (
+            <div className="space-y-2">
+              {hiddenAccounts.map((entry) => (
+                <div
+                  key={entry.user.id}
+                  className="border border-amber-200 bg-amber-50/60 rounded-2xl px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-black text-sm text-slate-900 truncate">{entry.user.name || 'دون اسم'}</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900 border border-amber-300">
+                        مخفي
+                      </span>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full app-badge ${entry.user.isActive === false ? 'tint-risk' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'}`}>
+                        {entry.user.isActive === false ? 'موقوف' : 'نشط'}
+                      </span>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full app-badge ${roleConfigs[entry.user.role]?.bg || 'bg-slate-light'} ${roleConfigs[entry.user.role]?.border || 'border-[var(--app-line)]'} ${roleConfigs[entry.user.role]?.text || 'text-slate'}`}>
+                        {roleConfigs[entry.user.role]?.shortLabel || entry.user.role}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-600 font-mono mt-1 break-all">
+                      {entry.user.username ? `@${entry.user.username}` : 'بدون اسم مستخدم'}
+                      {entry.user.email ? ` • ${entry.user.email}` : ' • بدون بريد'}
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      الفرع: <span className="font-bold text-slate-800">{entry.user.branchName || 'العام'}</span>
+                      {' · '}مدموج داخل: <span className="font-bold text-slate-800">{entry.keptName}</span> ({entry.keptBranch})
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold text-amber-800/80 shrink-0">{entry.reason}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* PENDING APPROVALS SECTION (Requests from register page) */}
       {pendingUsers.length > 0 && (
@@ -1396,6 +1526,11 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
               {userFormError && (
                 <div className="tint-risk rounded-xl px-3 py-2.5 font-bold text-xs">
                   {userFormError}
+                </div>
+              )}
+              {!editingUser && hiddenAccounts.length > 0 && (
+                <div className="tint-warn rounded-xl px-3 py-2.5 font-bold text-xs">
+                  تنبيه: فيه <span className="app-num">{hiddenAccounts.length}</span> حساب مخفي/مكرر في قاعدة البيانات (شوف قسم «حسابات موجودة في قاعدة البيانات ومخفية من القائمة»). لو هتستخدم بريدًا أو اسم مستخدم منهم، الطلب هيترفض بـ 409.
                 </div>
               )}
               {createdCredentials && (
