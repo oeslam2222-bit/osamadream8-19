@@ -2697,6 +2697,72 @@ export async function saveUsersToSupabase(users: User[]): Promise<{ success: boo
   }
 }
 
+/**
+ * حفظ ربط المناديب بالمشرفين في كتابة واحدة مستهدفة على الصفوف اللي اتغيّر ربطها بس.
+ *
+ * ليه مش saveUsersToSupabase؟ لأنها بتكتب جدول users كله، ووقتها حفظ المستخدم
+ * نفسه (تعديل مشرف / اعتماد حساب) بيكتب نفس الجدول في نفس اللحظة، فآخر كتابة
+ * بتدوس على التانية. هنا بنبعت الصفوف المتغيّرة في upsert واحد على المفتاح الأساسي.
+ */
+export async function saveSupervisorAssignmentsToSupabase(
+  changedReps: User[],
+  currentUsersList?: User[]
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const reps = changedReps.filter((rep) => rep && rep.id);
+    if (reps.length === 0) return { success: true };
+    invalidateUsersCache();
+
+    const knownIds = collectKnownUserIds(currentUsersList);
+    // المشرف اللي بنربط بيه اتختار من الواجهة (موجود أو لسه متعمل) فمعرّفه معروف،
+    // حتى لو قائمة users في الذاكرة لسه ما اتحدّثتش بعد إنشاء حسابه.
+    reps.forEach((rep) => {
+      if (rep.supervisorId) knownIds.add(String(rep.supervisorId));
+    });
+    const payloads = reps.map((u) =>
+      sanitizeSupervisorId(
+        {
+          id: u.id,
+          name: u.name,
+          username: u.username,
+          email: u.email,
+          role: u.role,
+          branch_name: u.branchName || 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)',
+          supervisor_id: u.supervisorId || null,
+          phone: u.phone || '',
+          commission_rate: u.commissionRate || 2.5,
+          is_active: u.isActive ?? true,
+          approval_status: u.approvalStatus || 'active',
+          created_at: u.registrationDate || new Date().toISOString(),
+        },
+        knownIds
+      )
+    );
+
+    const rows = payloads.map((payload) => pickUserColumns('users', payload));
+    const { data, error } = await supabase.from('users').upsert(rows, { onConflict: 'id' }).select('id');
+
+    if (error) return { success: false, error: error.message };
+    if (!data || data.length === 0) {
+      console.warn('[Supabase][users] كتابة ربط المشرف رجعت 0 صفوف بدون خطأ — الجدول ممكن يكون مقفول بسياسة RLS');
+    }
+
+    // المرايا القديمة — نفس الصفوف بس (تحديث الموجود فقط، بدون إدخال).
+    await Promise.allSettled([
+      syncMirrorRows('app_users', payloads),
+      syncMirrorRows(
+        'profiles',
+        payloads.map((payload) => ({ ...payload, full_name: payload.name }))
+      ),
+    ]);
+
+    return { success: true };
+  } catch (e: any) {
+    const { message } = handleSupabaseError(e, 'saveSupervisorAssignmentsToSupabase');
+    return { success: false, error: message };
+  }
+}
+
 type UserMirrorTable = import('./userRowPayload').UserTableName;
 
 /** معرفات المستخدمين المعروفة — أساس التحقق من صلاحية المشرف قبل الكتابة. */

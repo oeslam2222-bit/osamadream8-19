@@ -373,6 +373,8 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
   const [approvalSupervisorId, setApprovalSupervisorId] = useState<string>('');
   const [approvalBranchName, setApprovalBranchName] = useState<string>('');
   const [approvalRole, setApprovalRole] = useState<UserRole>('sales_rep');
+  // المناديب المختارين ليكونوا تابعين للمشرف وقت اعتماد حسابه
+  const [approvalLinkedRepIds, setApprovalLinkedRepIds] = useState<string[]>([]);
 
   // Pending users waiting for approval (Memoized)
   const pendingUsers = useMemo(() => users.filter((u) => {
@@ -576,6 +578,34 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
     );
   };
 
+  // مناديب فرع الحساب المعلّق لما يتعيّن «مشرف» من مودال الاعتماد
+  const approvalRepCandidates = useMemo(() => {
+    if (!approvingUser || approvalRole !== 'supervisor') return [];
+    const branch = approvalBranchName || '';
+    return users
+      .filter((u) => u.role === 'sales_rep' && u.approvalStatus !== 'pending_approval' && u.id !== approvingUser.id)
+      .filter((u) => !branch || u.branchName === branch)
+      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  }, [users, approvingUser, approvalRole, approvalBranchName]);
+
+  const toggleApprovalLinkedRep = (repId: string) => {
+    setApprovalLinkedRepIds((prev) => (prev.includes(repId) ? prev.filter((id) => id !== repId) : [...prev, repId]));
+  };
+
+  const handleSelectApprovalRole = (nextRole: UserRole) => {
+    setApprovalRole(nextRole);
+    if (nextRole !== 'supervisor') {
+      setApprovalLinkedRepIds([]);
+      return;
+    }
+    if (approvingUser?.role === 'supervisor') return; // المحدّدين اتحمّلوا من تعييناته الحالية
+    setApprovalLinkedRepIds(
+      users
+        .filter((u) => u.role === 'sales_rep' && !u.supervisorId && u.branchName === approvalBranchName)
+        .map((u) => u.id)
+    );
+  };
+
   // Fast memoized count of reps under each supervisor
   const supervisorRepCountMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -644,12 +674,30 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
     setApprovalBranchName(user.branchName || branches[0]?.name || 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)');
     setApprovalRole(user.role || 'sales_rep');
     setApprovalSupervisorId(user.supervisorId || '');
+    // لو الحساب معلّق كمشرف: نعرض مناديبه الحاليين محدّدين.
+    setApprovalLinkedRepIds(
+      user.role === 'supervisor'
+        ? users.filter((u) => u.role === 'sales_rep' && u.supervisorId === user.id).map((u) => u.id)
+        : []
+    );
   };
 
   const handleConfirmApproval = () => {
     if (!approvingUser || !isSuperAdminOrDev) return;
-    approveUser(approvingUser.id, approvalSupervisorId || undefined, approvalBranchName, approvalRole);
+    const approvedUserId = approvingUser.id;
+    // تعديل مشرف معلّق: مناديبه السابقين اللي اتشالوا من الاختيار بيتفكّ ربطهم.
+    const previousSupervisorId = approvingUser.role === 'supervisor' ? approvedUserId : undefined;
+    approveUser(
+      approvedUserId,
+      approvalRole === 'sales_rep' ? approvalSupervisorId || undefined : undefined,
+      approvalBranchName,
+      approvalRole
+    );
+    if (approvalRole === 'supervisor') {
+      assignSupervisorToReps(approvalLinkedRepIds, approvedUserId, approvingUser.name, previousSupervisorId);
+    }
     setApprovingUser(null);
+    setApprovalLinkedRepIds([]);
   };
 
   const handleOpenAddModal = () => {
@@ -2045,7 +2093,10 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                 <label className="block font-bold text-slate-700 mb-1">الفرع المخصص</label>
                 <select
                   value={approvalBranchName}
-                  onChange={(e) => setApprovalBranchName(e.target.value)}
+                  onChange={(e) => {
+                    setApprovalBranchName(e.target.value);
+                    setApprovalLinkedRepIds([]);
+                  }}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold"
                 >
                   {branches.filter((b) => !b.isMainWarehouse).map((b) => (
@@ -2059,7 +2110,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                 <label className="block font-bold text-slate-700 mb-1">الدور والصلاحية</label>
                 <select
                   value={approvalRole}
-                  onChange={(e) => setApprovalRole(e.target.value as UserRole)}
+                  onChange={(e) => handleSelectApprovalRole(e.target.value as UserRole)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold"
                 >
                   <option value="sales_rep">المندوب (مندوب مبيعات وتوزيع)</option>
@@ -2089,6 +2140,83 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                       </option>
                     ))}
                   </select>
+                </div>
+              )}
+
+              {/* مناديب المشرف وقت اعتماد حسابه */}
+              {approvalRole === 'supervisor' && (
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label className="block font-bold text-slate-700 mb-1">
+                      مناديب هذا المشرف في فرع ({approvalBranchName || '—'})
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-slate-100 text-slate-700 app-num">
+                        {approvalLinkedRepIds.length} محدد من {approvalRepCandidates.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setApprovalLinkedRepIds(approvalRepCandidates.map((r) => r.id))}
+                        className="app-pill px-2.5 py-1 text-[10px] font-bold"
+                      >
+                        تحديد الكل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setApprovalLinkedRepIds([])}
+                        className="app-pill px-2.5 py-1 text-[10px] font-bold"
+                      >
+                        إلغاء الكل
+                      </button>
+                    </div>
+                  </div>
+
+                  {approvalRepCandidates.length === 0 ? (
+                    <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                      مفيش مناديب مسجّلين في الفرع ده. غيّر الفرع من فوق أو اعتمد المناديب الأول.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto p-1">
+                      {approvalRepCandidates.map((rep) => {
+                        const checked = approvalLinkedRepIds.includes(rep.id);
+                        const currentSupervisor =
+                          rep.supervisorId && rep.supervisorId !== approvingUser.id
+                            ? users.find((u) => u.id === rep.supervisorId)?.name || rep.supervisorName
+                            : '';
+                        return (
+                          <label
+                            key={rep.id}
+                            className={`flex items-start gap-2 p-2 rounded-xl border text-xs cursor-pointer transition ${
+                              checked ? 'panel-ok border' : 'bg-slate-50 border-slate-200'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleApprovalLinkedRep(rep.id)}
+                              className="mt-0.5 w-3.5 h-3.5 accent-[var(--app-ok)] shrink-0"
+                            />
+                            <span className="min-w-0">
+                              <span className="block font-bold text-slate-800 truncate">{rep.name}</span>
+                              <span className="block text-[10px] text-slate-500 font-mono truncate">@{rep.username}</span>
+                              {currentSupervisor && (
+                                <span className="block text-[10px] text-amber-700 font-bold truncate">
+                                  مشرف حالي: {currentSupervisor} — هيتم نقله
+                                </span>
+                              )}
+                              {!currentSupervisor && !checked && (
+                                <span className="block text-[10px] text-slate-400">بدون مشرف مباشر</span>
+                              )}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <p className="text-[10px] text-slate-500 leading-relaxed">
+                    الربط بيتحفظ مع الاعتماد في كتابة واحدة للمناديب اللي اتغيّر ربطهم بس، وأي مندوب تشيل علامته بيتفكّ ربطه بالمشرف ده. مدير الفرع بيشوف الفرع كله تلقائيًا ومش محتاج ربط.
+                  </p>
                 </div>
               )}
             </div>

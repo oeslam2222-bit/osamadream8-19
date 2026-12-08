@@ -90,6 +90,7 @@ import {
   mergeCustomerItemSalesIncremental,
   saveUsersToSupabase,
   saveUserToSupabase,
+  saveSupervisorAssignmentsToSupabase,
   saveUserAvatarToSupabase,
   supabase,
   SupabaseSyncStatus,
@@ -6400,8 +6401,11 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
   /**
    * ربط قائمة مناديب بمشرف واحد، وفك ربط أي مندوب كان تابع للمشرف ده وبقى مش مختار.
-   * بتتنفّذ كتحديث واحد لـusers: نداء assignSupervisor لكل مندوب بيقرأ نسخة users القديمة
-   * من الـclosure فآخر نداء بيدهس اللي قبله. previousSupervisorId بيتبعت وقت تعديل مشرف موجود.
+   * previousSupervisorId بيتبعت وقت تعديل مشرف موجود.
+   *
+   * الربط بيتكتب كصفوف مستهدفة بس (المناديب اللي اتغيّر ربطهم) في كتابة واحدة،
+   * ومش بنكتب جدول users كله ولا بنستبدل قائمة المستخدمين — عشان حفظ المستخدم
+   * نفسه (تعديل مشرف/اعتماد حساب) لو حصل في نفس اللحظة ما يتعارضش ويتداس.
    */
   const assignSupervisorToReps = (
     repIds: string[],
@@ -6410,23 +6414,29 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     previousSupervisorId?: string
   ) => {
     const target = new Set(repIds);
-    let changed = false;
-    const nextUsers = users.map((u) => {
-      if (u.role !== 'sales_rep') return u;
+    const changedReps: User[] = [];
+
+    users.forEach((u) => {
+      if (u.role !== 'sales_rep') return;
       const shouldLink = target.has(u.id);
       const wasLinked = Boolean(previousSupervisorId) && u.supervisorId === previousSupervisorId;
-      if (!shouldLink && !wasLinked) return u;
+      if (!shouldLink && !wasLinked) return;
       const nextSupervisorId = shouldLink ? supervisorId : undefined;
       const nextSupervisorName = shouldLink ? supervisorName : undefined;
-      if (u.supervisorId === nextSupervisorId && u.supervisorName === nextSupervisorName) return u;
-      changed = true;
-      return { ...u, supervisorId: nextSupervisorId, supervisorName: nextSupervisorName };
+      if (u.supervisorId === nextSupervisorId && u.supervisorName === nextSupervisorName) return;
+      changedReps.push({ ...u, supervisorId: nextSupervisorId, supervisorName: nextSupervisorName });
     });
-    if (!changed) return;
-    setUsers(nextUsers);
-    safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(nextUsers));
-    idbSet(STORAGE_KEYS.USERS, nextUsers).catch(() => {});
-    saveUsersToSupabase(nextUsers).catch((e) => console.warn('Supabase supervisor assignment failed:', e));
+
+    if (changedReps.length === 0) return;
+
+    const changedById = new Map(changedReps.map((rep) => [rep.id, rep]));
+    // دمج على آخر حالة للمستخدمين بدل استبدال القائمة كلها — تعديل/اعتماد
+    // مستخدم حصل في نفس اللحظة بيفضل موجود.
+    setUsers((prev) => prev.map((u) => changedById.get(u.id) ?? u));
+    // التخزين المحلي بيتحدّث تلقائيًا من effect متابعة users.
+    saveSupervisorAssignmentsToSupabase(changedReps, users).catch((e) =>
+      console.warn('Supabase supervisor assignment failed:', e)
+    );
   };
 
   /**
