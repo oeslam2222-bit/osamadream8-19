@@ -211,6 +211,8 @@ export interface AppContextType {
   approveUser: (userId: string, supervisorId?: string, branchName?: string, role?: UserRole) => void;
   rejectUser: (userId: string) => void;
   assignSupervisor: (repId: string, supervisorId: string) => void;
+  /** ربط/فك ربط مجموعة مناديب بمشرف واحد في تحديث واحد (بدل نداء assignSupervisor لكل مندوب). */
+  assignSupervisorToReps: (repIds: string[], supervisorId: string, supervisorName?: string, previousSupervisorId?: string) => void;
   authTerminationNotice: string | null;
   clearAuthTerminationNotice: () => void;
 

@@ -6399,6 +6399,37 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
   };
 
   /**
+   * ربط قائمة مناديب بمشرف واحد، وفك ربط أي مندوب كان تابع للمشرف ده وبقى مش مختار.
+   * بتتنفّذ كتحديث واحد لـusers: نداء assignSupervisor لكل مندوب بيقرأ نسخة users القديمة
+   * من الـclosure فآخر نداء بيدهس اللي قبله. previousSupervisorId بيتبعت وقت تعديل مشرف موجود.
+   */
+  const assignSupervisorToReps = (
+    repIds: string[],
+    supervisorId: string,
+    supervisorName?: string,
+    previousSupervisorId?: string
+  ) => {
+    const target = new Set(repIds);
+    let changed = false;
+    const nextUsers = users.map((u) => {
+      if (u.role !== 'sales_rep') return u;
+      const shouldLink = target.has(u.id);
+      const wasLinked = Boolean(previousSupervisorId) && u.supervisorId === previousSupervisorId;
+      if (!shouldLink && !wasLinked) return u;
+      const nextSupervisorId = shouldLink ? supervisorId : undefined;
+      const nextSupervisorName = shouldLink ? supervisorName : undefined;
+      if (u.supervisorId === nextSupervisorId && u.supervisorName === nextSupervisorName) return u;
+      changed = true;
+      return { ...u, supervisorId: nextSupervisorId, supervisorName: nextSupervisorName };
+    });
+    if (!changed) return;
+    setUsers(nextUsers);
+    safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(nextUsers));
+    idbSet(STORAGE_KEYS.USERS, nextUsers).catch(() => {});
+    saveUsersToSupabase(nextUsers).catch((e) => console.warn('Supabase supervisor assignment failed:', e));
+  };
+
+  /**
    * مطابقة صنف الفاتورة/المرتجع **بالهوية مش بالـid**: بعد رفع شيت جديد id الصنف
    * ممكن يتغيّر (صيغة اللون/المقاس) والفاتورة بتمسك الـid القديم → كان بيظهر
    * "الصنف غير موجود" أو الحجز/الإرجاع كان بيتخطى بصمت والصنف موجود أصلًا.
@@ -10635,6 +10666,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       approveUser,
       rejectUser,
       assignSupervisor,
+      assignSupervisorToReps,
       authTerminationNotice,
       clearAuthTerminationNotice,
       authMode: getAuthMode(),
