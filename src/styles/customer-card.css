@@ -786,3 +786,16 @@ html.dark .rep-cell__value--collect {
     transition: none;
   }
 }
+
+/* رصيد الصنف (كرتونة + قطعة): السماح بالتفاف النص في الموبايل */
+.stock-value {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.2;
+}
+@media (max-width: 640px) {
+  .stock-value {
+    font-size: 11px;
+  }
+}

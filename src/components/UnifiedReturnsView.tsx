@@ -1340,7 +1340,7 @@ export const UnifiedReturnsView: React.FC = () => {
                                       {prod.branchName ? ` • ${prod.branchName}` : ''}
                                     </div>
                                   </div>
-                                  <span className="shrink-0 text-[10px] font-black text-[var(--app-ok-text)]">
+                                  <span className="shrink-0 text-[10px] font-black text-[var(--app-ok-text)] stock-value">
                                     {(prod.branchStockActual || 0) > 0 ? describeStockUnits(prod.branchStockActual || 0, prod.cartonQuantity ?? prod.factor ?? 1) : 'غير متوفر'}
                                   </span>
                                 </button>

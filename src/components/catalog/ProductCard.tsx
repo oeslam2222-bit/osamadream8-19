@@ -327,7 +327,7 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
                   }`}
                 >
                   <div className="truncate text-[9px]">{wh.shortLabel}</div>
-                  <div className="font-mono text-xs font-black">{describeStockUnits(stock, cartonFactor)}</div>
+                  <div className="font-mono text-xs font-black stock-value">{describeStockUnits(stock, cartonFactor)}</div>
                 </div>
               );
             })}
@@ -342,7 +342,7 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
               </span>
               <span>مخزون أكتوبر</span>
             </div>
-            <div className={`sc-cell__value ${octoberStock > 0 ? 'sc-cell__value--money' : 'sc-cell__value--muted'}`}>
+            <div className={`sc-cell__value stock-value ${octoberStock > 0 ? 'sc-cell__value--money' : 'sc-cell__value--muted'}`}>
               {describeStockUnits(octoberStock, cartonFactor)}
             </div>
           </div>
@@ -353,7 +353,7 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
               </span>
               <span>مخزون الفرع</span>
             </div>
-            <div className={`sc-cell__value ${branchStock > 0 ? 'sc-cell__value--money' : 'sc-cell__value--muted'}`}>
+            <div className={`sc-cell__value stock-value ${branchStock > 0 ? 'sc-cell__value--money' : 'sc-cell__value--muted'}`}>
               {describeStockUnits(branchStock, cartonFactor)}
             </div>
           </div>
