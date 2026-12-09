@@ -131,6 +131,7 @@ import {
   shouldFlagZeroStockShortage,
 } from '../services/stockPolicy';
 import { isProductOrderable } from '../services/barcodeGuard';
+import { cartLineKey, type VariantSelection } from '../services/variantSelection';
 import { normalizeSaleUnit, packPriceFor, resolveSellingUnit, sellingFactor } from '../services/productPricing';
 import { sendInvoiceToPowerAutomate } from '../services/powerAutomateService';
 import {
@@ -6511,10 +6512,23 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     product: Product,
     orderType: 'carton' | 'piece' | 'mixed' = 'carton',
     count: number = 1,
-    piecesCount: number = 0
+    piecesCount: number = 0,
+    selection?: VariantSelection
   ): { success: boolean; message?: string } => {
     // مطابقة بالهوية: id القديم ممكن ما يبقاش موجود بعد رفع شيت جديد.
-    const latestProd = products.find((p) => p.id === product.id) || findProductByIdentity(products, product) || product;
+    const baseProd = products.find((p) => p.id === product.id) || findProductByIdentity(products, product) || product;
+    // الاختيار من كارت الصنف (وحدة/لون/مقاس) هو اللي بيتخزن مع السطر — مش
+    // أول صف في الجدول. اختلاف الوحدة/اللون/المقاس = سطر مستقل بمفتاحه.
+    const hasSelection = Boolean(selection && (selection.saleUnit || selection.color || selection.size));
+    const latestProd: Product = hasSelection
+      ? {
+          ...baseProd,
+          ...(selection?.saleUnit ? { saleUnit: selection.saleUnit } : {}),
+          ...(selection?.color ? { color: selection.color } : {}),
+          ...(selection?.size ? { size: selection.size } : {}),
+        }
+      : baseProd;
+    const lineId = cartLineKey(baseProd, hasSelection ? selection : undefined);
 
     // بوابة الباركود المعتمد (للمندوب): صنف بلا باركود معتمد ما يدخل السلة
     // أصلاً — ممنوع يتبني طلب يقع بعدين في بوابة الإرسال قبل Dynamics.
@@ -6653,6 +6667,9 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         const colorA = String(item.product.color || '').trim();
         const colorB = String(latestProd.color || '').trim();
         if (colorA && colorB && colorA !== colorB) return false;
+        const sizeA = String(item.product.size || '').trim();
+        const sizeB = String(latestProd.size || '').trim();
+        if (sizeA && sizeB && sizeA !== sizeB) return false;
         if (item.product.variantId && latestProd.variantId && item.product.variantId !== latestProd.variantId) return false;
         if (item.product.id === latestProd.id) return true;
         const a = normalizeProductCodeKey(item.product.code);
@@ -6673,10 +6690,10 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         const totalUnits = (newCartonCount * salesFactor) + newPieceCount;
 
         return prev.map((item) =>
-          item.product.id === latestProd.id
+          item.product.id === existingInCart.product.id
             ? {
                 ...item,
-                product: enrichedProd,
+                product: { ...enrichedProd, id: existingInCart.product.id },
                 cartonCount: newCartonCount,
                 pieceCount: newPieceCount,
                 totalPieces: totalUnits,
@@ -6700,7 +6717,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         return [
           ...prev,
           {
-            product: enrichedProd,
+            product: { ...enrichedProd, id: lineId },
             orderType: 'carton',
             cartonCount: cartonsToAdd,
             pieceCount: piecesToAdd,
@@ -7209,9 +7226,11 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           findProductByIdentity(products, item.product) ||
           item.product;
         const cartonQty = currentProd.cartonQuantity || item.product.cartonQuantity || 1;
+        // الوحدة/اللون/المقاس زي ما اتختاروا على كارت الصنف (مش افتراض من الأصناف).
+        const effectiveSaleUnit = item.product.saleUnit || currentProd.saleUnit;
         // سعر ومعامل الوحدة اللي بتتباع — نفس قاعدة السلة والكتالوج.
         const selling = resolveSellingUnit({
-          saleUnit: currentProd.saleUnit,
+          saleUnit: effectiveSaleUnit,
           piecePrice: currentProd.piecePrice,
           cartonPrice: currentProd.cartonPrice,
           factor: cartonQty,
@@ -7238,17 +7257,17 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           : 'متوفر بالفرع';
 
         // الوحدة اللي بيتباع بيها الصنف: طقم / قطعة / كرتونة (الافتراضي كرتونة).
-        const smartDesc = describeCartQty(cCount, pCount, currentProd.saleUnit);
+        const smartDesc = describeCartQty(cCount, pCount, effectiveSaleUnit);
 
         return {
           productId: currentProd.id,
           productCode: currentProd.code,
           unifiedCode: item.unifiedCode || currentProd.unifiedCode,
-          color: currentProd.color,
-          size: currentProd.size,
+          color: item.product.color || currentProd.color,
+          size: item.product.size || currentProd.size,
           productName: currentProd.name,
-          // وحدة بيع الصنف (طقم / قطعة / كرتونة) — بتتبعت لـDynamics.
-          saleUnit: currentProd.saleUnit || 'كرتونة',
+          // الوحدة المختارة للسطر (طقم / قطعة / كرتونة) — بتتبعت لـDynamics.
+          saleUnit: effectiveSaleUnit || 'كرتونة',
           cartonCount: cCount,
           pieceCount: pCount,
           cartonQuantity: cartonQty,

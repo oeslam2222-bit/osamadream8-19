@@ -12,8 +12,16 @@ import {
 import '../../styles/catalog-compact.css';
 import '../../styles/catalog-polish.css';
 import '../../styles/catalog-pro.css';
-import React, { useMemo, useCallback } from 'react';
+import React, { useEffect, useMemo, useCallback, useState } from 'react';
 import { ProductImage } from '../ProductImage';
+import { BarcodeVariantSelector } from '../BarcodeVariantSelector';
+import { useBarcodeVariants } from '../../hooks/useBarcodeVariants';
+import {
+  isSelectionComplete,
+  reconcileVariantSelection,
+  variantsForCode,
+  type VariantSelection,
+} from '../../services/variantSelection';
 import {
   getProductImageUrl,
 } from '../../services/cloudinaryService';
@@ -33,7 +41,11 @@ interface ProductCardProps {
   currentQty: number;
   onQtyChange: (productId: string, delta: number) => void;
   onQtySet?: (productId: string, value: number) => void;
-  onAddToCart: (product: Product) => void;
+  /**
+   * الإضافة للسلة مع اختيار الوحدة/اللون/المقاس من كارت الصنف.
+   * الاختيار اللي بيتبعت هو اللي بيحدد الباركود الصح على السيرفر (بدون عرضه).
+   */
+  onAddToCart: (product: Product, selection?: VariantSelection) => void;
   onSelectProduct: (product: Product) => void;
   currentActiveBranch: string;
   showAllWarehouses: boolean;
@@ -123,6 +135,16 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
   }), [p.piecePrice, p.salesPrice, p.cartonPrice, p.cartonQuantity, p.factor, p.saleUnit]);
   const promoInfo = useMemo(() => resolveProductPromotion(p, promotions), [p, promotions]);
   const displayName = useMemo(() => stripPlaceholderText(p.name), [p.name]);
+
+  // وحدات/ألوان/مقاسات الباركود المسجّلة للصنف (بدون الباركود نفسه).
+  const barcodeVariants = useBarcodeVariants();
+  const cardVariants = useMemo(() => variantsForCode(barcodeVariants, p.code), [barcodeVariants, p.code]);
+  const [selection, setSelection] = useState<VariantSelection>({});
+  useEffect(() => {
+    if (cardVariants.length === 0) return;
+    setSelection((prev) => reconcileVariantSelection(cardVariants, prev));
+  }, [cardVariants]);
+  const selectionReady = isSelectionComplete(cardVariants, selection);
 
   let statusBadge = (
     <span className="px-2.5 py-1 rounded-full whitespace-nowrap shrink-0 text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 shadow-xs">
@@ -321,6 +343,14 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
       )}
 
       <div className="cat-act space-y-2 pt-2">
+        {cardVariants.length > 0 && !addBlockedReason && (
+          <BarcodeVariantSelector
+            variants={barcodeVariants}
+            code={p.code}
+            value={selection}
+            onChange={setSelection}
+          />
+        )}
         <div className="cat-actions flex items-stretch gap-2">
           {addBlockedReason ? (
             <span
@@ -332,11 +362,13 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
           ) : (
             <button
               type="button"
-              onClick={() => onAddToCart(p)}
-              className="sc-btn sc-btn--primary cat-add min-h-[46px] min-w-0 flex-1 px-3 py-2.5 text-xs font-black active:scale-[0.98]"
+              onClick={() => onAddToCart(p, selection)}
+              disabled={!selectionReady}
+              title={selectionReady ? 'إضافة للفاتورة' : 'اختر اللون/المقاس أولاً'}
+              className="sc-btn sc-btn--primary cat-add min-h-[46px] min-w-0 flex-1 px-3 py-2.5 text-xs font-black active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <ShoppingCart className="h-4 w-4" />
-              <span className="cat-add__t">إضافة للفاتورة</span>
+              <span className="cat-add__t">{selectionReady ? 'إضافة للفاتورة' : 'اختر اللون/المقاس'}</span>
             </button>
           )}
 

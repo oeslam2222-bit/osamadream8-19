@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { CartItem, Product } from '../types';
+import type { VariantSelection } from '../services/variantSelection';
 
 /**
  * كارت الطلب في context منفصل عن AppContext.
@@ -29,7 +30,9 @@ export interface CartContextType {
     product: Product,
     orderType?: 'carton' | 'piece' | 'mixed',
     count?: number,
-    piecesCount?: number
+    piecesCount?: number,
+    /** الوحدة/اللون/المقاس المختارين على كارت الصنف (الباركود لا يظهر). */
+    selection?: VariantSelection
   ) => { success: boolean; message?: string };
   updateCartItem: (productId: string, updates: Partial<CartItem>) => void;
   removeFromCart: (productId: string) => void;

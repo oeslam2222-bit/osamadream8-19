@@ -55,6 +55,14 @@ import {
 import { formatCurrency } from '../services/invoiceService';
 import { resolveDisplayPrice, stripPlaceholderText } from '../services/productPricing';
 import { isProductOrderable } from '../services/barcodeGuard';
+import { BarcodeVariantSelector } from './BarcodeVariantSelector';
+import { useBarcodeVariants } from '../hooks/useBarcodeVariants';
+import {
+  isSelectionComplete,
+  reconcileVariantSelection,
+  variantsForCode,
+  type VariantSelection,
+} from '../services/variantSelection';
 import { SalesOrderSystemNotice } from './SalesOrderSystemNotice';
 import { describeCartQty } from '../context/appContextHelpers';
 import { filterPromotionsForUser, resolveProductPromotion, buildPromotionMatcher } from '../services/promotionService';
@@ -726,6 +734,18 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
   const modalPromoInfo = selectedProductForModal
     ? resolveProductPromotion(selectedProductForModal, promotions)
     : null;
+  // اختيار الوحدة/اللون/المقاس داخل مودال الصنف (الباركود لا يظهر).
+  const barcodeVariants = useBarcodeVariants();
+  const modalVariantList = useMemo(
+    () => variantsForCode(barcodeVariants, selectedProductForModal?.code || ''),
+    [barcodeVariants, selectedProductForModal?.code],
+  );
+  const [modalSelection, setModalSelection] = useState<VariantSelection>({});
+  useEffect(() => {
+    setModalSelection(modalVariantList.length ? reconcileVariantSelection(modalVariantList, {}) : {});
+  }, [modalVariantList]);
+  const modalSelectionReady = isSelectionComplete(modalVariantList, modalSelection);
+
   const modalVariants = useMemo(() => {
     if (!selectedProductForModal) return [];
     const clean = (v?: string | null) => String(v || '').trim().replace(/^#/, '').toLowerCase();
@@ -752,10 +772,14 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     currentUser?.role === 'sales_rep' && !!p && !isProductOrderable(p).orderable;
 
   // Add item to cart with quantity (ذكي: لو الشدة = 1 يضاف كقطع، ولو أكبر يضاف ككرتونة)
-  const handleAddToCart = useCallback((product: Product) => {
+  const handleAddToCart = useCallback((product: Product, selection?: VariantSelection) => {
     const factor = product.cartonQuantity ?? product.factor ?? 1;
     const isSingle = factor <= 1;
-    const type = isSingle ? 'piece' : (cardOrderTypes[product.id] || 'carton');
+    // الوحدة المختارة على الكارت هي اللي تحدد نوع الطلب؛ لو مفيش اختيار نخلي السلوك القديم.
+    const selectedUnit = selection?.saleUnit;
+    const type = selectedUnit
+      ? (selectedUnit === 'كرتونة' ? 'carton' : 'piece')
+      : (isSingle ? 'piece' : (cardOrderTypes[product.id] || 'carton'));
     const qty = cardQuantities[product.id] || 1;
 
     if (shouldBlockByStock()) {
@@ -770,7 +794,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       }
     }
 
-    const res = addToCart(product, type, qty, 0);
+    const res = addToCart(product, type, qty, 0, selection);
     if (!res.success) {
       setStockErrorToast(res.message || 'تعذر إضافة الصنف للمخزون.');
       setTimeout(() => setStockErrorToast(null), 3500);
@@ -783,8 +807,8 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       // "1 قطعة" توست مُضلّل لصنف اتضافتله كرتونة كاملة.
       count:
         type === 'carton'
-          ? describeCartQty(qty, 0, product.saleUnit)
-          : `${qty} قطعة`,
+          ? describeCartQty(qty, 0, selectedUnit || product.saleUnit)
+          : `${qty} ${selectedUnit || 'قطعة'}`,
     });
     setTimeout(() => setAddedItemToast(null), 3000);
   }, [addToCart, cardQuantities, cardOrderTypes, getProductBranchStock, stripPlaceholderText, setStockErrorToast, setAddedItemToast]);
@@ -2077,6 +2101,15 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
               </div>
             </div>
 
+            {modalVariantList.length > 0 && !repBarcodeBlocked(selectedProductForModal) && (
+              <BarcodeVariantSelector
+                variants={barcodeVariants}
+                code={selectedProductForModal.code}
+                value={modalSelection}
+                onChange={setModalSelection}
+              />
+            )}
+
             {repBarcodeBlocked(selectedProductForModal) ? (
               <div className="w-full bg-amber-50 border border-amber-300 text-amber-800 font-black py-2.5 rounded-xl text-center text-xs leading-relaxed dark:bg-amber-500/10 dark:border-amber-400/40 dark:text-amber-200">
                 ⚠️ {isProductOrderable(selectedProductForModal).reason}
@@ -2085,14 +2118,15 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
             ) : (
               <button
                 type="button"
+                disabled={!modalSelectionReady}
                 onClick={() => {
-                  handleAddToCart(selectedProductForModal);
+                  handleAddToCart(selectedProductForModal, modalSelection);
                   setSelectedProductForModal(null);
                 }}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-2.5 rounded-xl flex items-center justify-center gap-2 text-xs shadow-md transition cursor-pointer"
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-2.5 rounded-xl flex items-center justify-center gap-2 text-xs shadow-md transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <ShoppingCart className="w-4 h-4" />
-                <span>إضافة الصنف إلى الفاتورة</span>
+                <span>{modalSelectionReady ? 'إضافة الصنف إلى الفاتورة' : 'اختر اللون/المقاس أولاً'}</span>
               </button>
             )}
           </div>

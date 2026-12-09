@@ -52,6 +52,15 @@ import { findCustomerMatch, getBranchStockForProduct } from '../services/arabicM
 import { getDepartmentMeta } from '../data/departmentMeta';
 import { resolveCustomerDuesValue } from '../services/customerDues';
 import { filterPromotionsForUser, resolveProductPromotion } from '../services/promotionService';
+import { BarcodeVariantSelector } from './BarcodeVariantSelector';
+import { useBarcodeVariants } from '../hooks/useBarcodeVariants';
+import {
+  availableUnits,
+  isSelectionComplete,
+  reconcileVariantSelection,
+  variantsForCode,
+  type VariantSelection,
+} from '../services/variantSelection';
 
 interface OrderBuilderModalProps {
   isOpen: boolean;
@@ -131,11 +140,76 @@ const CatalogSearchInput: React.FC<{ onSearch: (v: string) => void }> = ({ onSea
  * تاني مع كل ضغطة «+ كرتونة». الفلاتر والبحث حالتهم هنا من جوه،
  * والكومبوننت بيرندر تاني بس لما المنتجات أو البروموهات أو الفرع يتغيروا فعلًا.
  */
+/**
+ * أزرار الإضافة السريعة مع اختيار الوحدة/اللون/المقاس المسجّلين للصنف.
+ * وحدة واحدة → تظهر وحدها؛ أكتر من لون/مقاس → لازم اختيار صريح قبل الإضافة.
+ * الباركود نفسه لا يظهر هنا — الاختيار هو اللي بيحدده على السيرفر.
+ */
+const QuickAddControls: React.FC<{
+  product: Product;
+  onQuickAdd: (product: Product, count: number, orderType: 'carton' | 'piece', selection?: VariantSelection) => void;
+}> = ({ product, onQuickAdd }) => {
+  const barcodeVariants = useBarcodeVariants();
+  const cardVariants = useMemo(() => variantsForCode(barcodeVariants, product.code), [barcodeVariants, product.code]);
+  const [selection, setSelection] = useState<VariantSelection>({});
+  useEffect(() => {
+    if (cardVariants.length === 0) return;
+    setSelection((prev) => reconcileVariantSelection(cardVariants, prev));
+  }, [cardVariants]);
+
+  if (cardVariants.length === 0) {
+    return (
+      <div className="flex items-center justify-end gap-1.5 shrink-0 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-700/60">
+        <button
+          type="button"
+          onClick={() => onQuickAdd(product, 1, 'carton')}
+          className="osama-btn osama-btn--green flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-[#0f2b38] hover:bg-[#0D9488] text-white text-[11px] font-black transition cursor-pointer shadow-xs whitespace-nowrap text-center"
+          title="إضافة 1 كرتونة"
+        >
+          + كرتونة
+        </button>
+        <button
+          type="button"
+          onClick={() => onQuickAdd(product, 1, 'piece')}
+          className="osama-btn osama-btn--ghost flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-white text-[11px] font-bold transition cursor-pointer whitespace-nowrap text-center"
+          title="إضافة 1 قطعة"
+        >
+          + قطعة
+        </button>
+      </div>
+    );
+  }
+
+  const units = availableUnits(cardVariants, selection.color, selection.size);
+  const ready = isSelectionComplete(cardVariants, selection) && units.length > 0;
+  const orderType: 'carton' | 'piece' = selection.saleUnit === 'كرتونة' ? 'carton' : 'piece';
+
+  return (
+    <div className="flex flex-col justify-center gap-1.5 shrink-0 w-full sm:w-44 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-700/60">
+      <BarcodeVariantSelector
+        variants={barcodeVariants}
+        code={product.code}
+        value={selection}
+        onChange={setSelection}
+      />
+      <button
+        type="button"
+        disabled={!ready}
+        onClick={() => onQuickAdd(product, 1, orderType, selection)}
+        className="osama-btn osama-btn--green px-3 py-1.5 rounded-lg bg-[#0f2b38] hover:bg-[#0D9488] text-white text-[11px] font-black transition cursor-pointer shadow-xs whitespace-nowrap text-center disabled:opacity-60 disabled:cursor-not-allowed"
+        title={ready ? `إضافة 1 ${selection.saleUnit || ''}` : 'اختر اللون/المقاس أولاً'}
+      >
+        {ready ? `+ ${selection.saleUnit}` : 'اختر اللون/المقاس'}
+      </button>
+    </div>
+  );
+};
+
 const CatalogQuickPicker: React.FC<{
   products: Product[];
   promotions: Parameters<typeof resolveProductPromotion>[1];
   activeBranch: string;
-  onQuickAdd: (product: Product, count: number, orderType: 'carton' | 'piece') => void;
+  onQuickAdd: (product: Product, count: number, orderType: 'carton' | 'piece', selection?: VariantSelection) => void;
 }> = React.memo(({ products, promotions, activeBranch, onQuickAdd }) => {
   const [catalogGroup, setCatalogGroup] = useState('all');
   const [catalogFamily, setCatalogFamily] = useState('all');
@@ -313,24 +387,7 @@ const CatalogQuickPicker: React.FC<{
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-1.5 shrink-0 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-700/60">
-                <button
-                  type="button"
-                  onClick={() => onQuickAdd(p, 1, 'carton')}
-                  className="osama-btn osama-btn--green flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-[#0f2b38] hover:bg-[#0D9488] text-white text-[11px] font-black transition cursor-pointer shadow-xs whitespace-nowrap text-center"
-                  title="إضافة 1 كرتونة"
-                >
-                  + كرتونة
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onQuickAdd(p, 1, 'piece')}
-                  className="osama-btn osama-btn--ghost flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-white text-[11px] font-bold transition cursor-pointer whitespace-nowrap text-center"
-                  title="إضافة 1 قطعة"
-                >
-                  + قطعة
-                </button>
-              </div>
+              <QuickAddControls product={p} onQuickAdd={onQuickAdd} />
             </div>
           );
         })}
@@ -561,13 +618,22 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
   };
 
   // Quick Add Item from Cashier Catalog
-  const handleQuickAddProduct = (product: Product, count: number, orderType: 'carton' | 'piece' = 'carton') => {
-    const res = addToCart(product, orderType, count, 0);
+  const handleQuickAddProduct = (
+    product: Product,
+    count: number,
+    orderType: 'carton' | 'piece' = 'carton',
+    selection?: VariantSelection
+  ) => {
+    const res = addToCart(product, orderType, count, 0, selection);
     if (!res.success) {
       setFeedbackError(res.message || 'تعذر إضافة الصنف.');
       setTimeout(() => setFeedbackError(null), 4000);
     } else {
-      setFeedbackSuccess(`تمت إضافة ${count} ${orderType === 'carton' ? saleUnitLabel(normalizeSaleUnit(product.saleUnit) ?? 'carton') : 'قطعة'} من (${product.name})`);
+      const unitLabel =
+        selection?.saleUnit ||
+        (orderType === 'carton' ? saleUnitLabel(normalizeSaleUnit(product.saleUnit) ?? 'carton') : 'قطعة');
+      const colorLabel = selection?.color ? ` • لون ${selection.color}` : '';
+      setFeedbackSuccess(`تمت إضافة ${count} ${unitLabel}${colorLabel} من (${product.name})`);
       setTimeout(() => setFeedbackSuccess(null), 2000);
     }
   };
@@ -577,7 +643,8 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
   const quickAddRef = useRef(handleQuickAddProduct);
   quickAddRef.current = handleQuickAddProduct;
   const quickAddFromCatalog = useCallback(
-    (product: Product, count: number, orderType: 'carton' | 'piece') => quickAddRef.current(product, count, orderType),
+    (product: Product, count: number, orderType: 'carton' | 'piece', selection?: VariantSelection) =>
+      quickAddRef.current(product, count, orderType, selection),
     []
   );
 
