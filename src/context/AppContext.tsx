@@ -7245,6 +7245,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           productCode: currentProd.code,
           unifiedCode: item.unifiedCode || currentProd.unifiedCode,
           color: currentProd.color,
+          size: currentProd.size,
           productName: currentProd.name,
           // وحدة بيع الصنف (طقم / قطعة / كرتونة) — بتتبعت لـDynamics.
           saleUnit: currentProd.saleUnit || 'كرتونة',

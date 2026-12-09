@@ -151,6 +151,80 @@ describe('validateOrderBarcodes — رفض قبل الإرسال', () => {
   });
 });
 
+/**
+ * كود الصنف واحد لكل الألوان/المقاسات، والباركود هو اللي يختلف.
+ * الاختيار لازم يكون على (صنف + وحدة + لون + مقاس) بالضبط.
+ */
+describe('validateOrderBarcodes — باركود حسب اللون والمقاس', () => {
+  const VARIANT_REGISTRY: RegisteredBarcode[] = [
+    { productCode: '1000500', barcode: '6901111111111', unit: 'كرتونة', color: 'أحمر', size: '5 لتر', productName: 'حلة' },
+    { productCode: '1000500', barcode: '6902222222222', unit: 'كرتونة', color: 'أسود', size: '5 لتر', productName: 'حلة' },
+    { productCode: '1000500', barcode: '6903333333333', unit: 'قطعة', color: 'أحمر', size: '5 لتر', productName: 'حلة' },
+  ];
+
+  it('✅ نفس الصنف بلونين مختلفين = باركودين مختلفين وسطرين مسموحين', () => {
+    const res = validateOrderBarcodes(
+      [
+        { ...line('1000500', 'كرتونة'), color: 'أحمر', size: '5 لتر' },
+        { ...line('1000500', 'كرتونة'), color: 'أسود', size: '5 لتر' },
+      ],
+      VARIANT_REGISTRY,
+    );
+    expect(res.ok).toBe(true);
+    expect(res.lineBarcodes.map((l) => l.barcode)).toEqual(['6901111111111', '6902222222222']);
+  });
+
+  it('✅ نفس اللون بوحدة مختلفة = باركود مختلف', () => {
+    const res = validateOrderBarcodes(
+      [
+        { ...line('1000500', 'كرتونة'), color: 'أحمر', size: '5 لتر' },
+        { ...line('1000500', 'قطعة', 4), color: 'أحمر', size: '5 لتر' },
+      ],
+      VARIANT_REGISTRY,
+    );
+    expect(res.ok).toBe(true);
+    expect(res.lineBarcodes.map((l) => l.barcode)).toEqual(['6901111111111', '6903333333333']);
+  });
+
+  it('⛔ لون غير محدد = رفض واضح (ممنوع اختيار صف عشوائي)', () => {
+    const res = validateOrderBarcodes([line('1000500', 'كرتونة')], VARIANT_REGISTRY);
+    expect(res.ok).toBe(false);
+    expect(res.errors[0].code).toBe('BARCODE_VARIANT_REQUIRED');
+    expect(res.errors[0].message).toContain('أحمر');
+    expect(res.errors.every((e) => !e.message.includes('6901111111111'))).toBe(true);
+  });
+
+  it('⛔ لون/مقاس غير مسجّل للصنف = رفض', () => {
+    const res = validateOrderBarcodes(
+      [{ ...line('1000500', 'كرتونة'), color: 'أزرق', size: '5 لتر' }],
+      VARIANT_REGISTRY,
+    );
+    expect(res.ok).toBe(false);
+    expect(res.errors[0].code).toBe('BARCODE_VARIANT_REQUIRED');
+  });
+
+  it('✅ المقارنة ما تفرقش في المسافات وحالة الأحرف', () => {
+    const res = validateOrderBarcodes(
+      [{ ...line('1000500', 'كرتونة'), color: '  أحمر ', size: '5  لتر' }],
+      VARIANT_REGISTRY,
+    );
+    expect(res.ok).toBe(true);
+    expect(res.lineBarcodes[0].barcode).toBe('6901111111111');
+  });
+
+  it('رفض صفّين بنفس اللون والمقاس والوحدة (تكرار حقيقي)', () => {
+    const res = validateOrderBarcodes(
+      [
+        { ...line('1000500', 'كرتونة'), color: 'أحمر', size: '5 لتر' },
+        { ...line('1000500', 'كرتونة'), color: 'أحمر', size: '5 لتر' },
+      ],
+      VARIANT_REGISTRY,
+    );
+    expect(res.ok).toBe(false);
+    expect(res.errors[0].code).toBe('LINE_SPLIT_REQUIRED');
+  });
+});
+
 describe('auditBarcodeRegistry — تقرير الاستيراد', () => {
   it('يرصد الناقص والقصير والمكرر (بدون باركود في الصفوف)', () => {
     const issues = auditBarcodeRegistry(REGISTRY);
@@ -161,6 +235,20 @@ describe('auditBarcodeRegistry — تقرير الاستيراد', () => {
     // "0" المسموح لا يُرصد كقيمة مؤقتة
     expect(codes).not.toContain('BARCODE_PLACEHOLDER');
     expect(Object.keys(issues[0])).not.toContain('barcode');
+  });
+
+  it('صفوف بنفس الصنف والوحدة بألوان مختلفة ليست تكراراً', () => {
+    const issues = auditBarcodeRegistry([
+      { productCode: '1000600', barcode: '6904444444444', unit: 'كرتونة', color: 'أحمر' },
+      { productCode: '1000600', barcode: '6905555555555', unit: 'كرتونة', color: 'أسود' },
+    ]);
+    expect(issues.map((i) => i.issue)).not.toContain('DUPLICATE_PRODUCT_UNIT');
+
+    const dup = auditBarcodeRegistry([
+      { productCode: '1000600', barcode: '6904444444444', unit: 'كرتونة', color: 'أحمر' },
+      { productCode: '1000600', barcode: '6905555555555', unit: 'كرتونة', color: 'أحمر' },
+    ]);
+    expect(dup.map((i) => i.issue)).toContain('DUPLICATE_PRODUCT_UNIT');
   });
 
   it('"0" مقبول للصف المعلَّم ومرفوض لغيره', () => {

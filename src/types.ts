@@ -700,6 +700,7 @@ export interface InvoiceItem {
   productCode: string;
   unifiedCode?: string;              // الكود الموحد (#)
   color?: string;                    // لون الصنف من كتالوج المخزون
+  size?: string;                     // المقاس/الحجم (لو متاح)
   productName: string;
   product?: Product;                 // Reference to full product if available
   itemGroup?: string;

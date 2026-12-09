@@ -411,6 +411,10 @@ Deno.serve(async (req) => {
     itemNumber: String(item?.productCode || item?.unifiedCode || '').trim(),
     quantity: orderedQuantityFor(item),
     unit: String(item?.saleUnit ?? item?.product?.saleUnit ?? 'كرتونة').trim() || 'كرتونة',
+    // كود الصنف واحد لكل الألوان/المقاسات — الباركود يختلف، فاللون والمقاس
+    // لازم يمشوا مع السطر عشان نختار الباركود الصح مش أول صف.
+    color: String(item?.color ?? item?.product?.color ?? '').trim() || null,
+    size: String(item?.size ?? item?.product?.size ?? '').trim() || null,
     productName: String(item?.productName || item?.product?.name || '').trim(),
     lineNo: index + 1,
   }));
@@ -419,7 +423,11 @@ Deno.serve(async (req) => {
   const loadRegistry = (columns: string) =>
     admin.from('product_barcodes').select(columns).eq('is_active', true).in('product_code', codes);
 
-  let registryRes: any = await loadRegistry('product_code, barcode, unit, product_name, allow_zero_barcode');
+  let registryRes: any = await loadRegistry('product_code, barcode, unit, color, size, product_name, allow_zero_barcode');
+  if (registryRes.error) {
+    // عمود/عمودين لسه ما اتنفذوش في قاعدة البيانات — نقرأ اللي متاح.
+    registryRes = await loadRegistry('product_code, barcode, unit, product_name, allow_zero_barcode');
+  }
   if (registryRes.error && /allow_zero_barcode/i.test(registryRes.error.message || '')) {
     // العمود الجديد لسه ما اتنفذش — نقرأ بدونه و"0" يبقى مرفوضاً (fail closed).
     registryRes = await loadRegistry('product_code, barcode, unit, product_name');
@@ -435,6 +443,8 @@ Deno.serve(async (req) => {
     productCode: String(row.product_code ?? '').trim(),
     barcode: String(row.barcode ?? ''),
     unit: row.unit,
+    color: row.color ?? null,
+    size: row.size ?? null,
     productName: row.product_name ?? null,
     allowZeroBarcode: row.allow_zero_barcode === true,
   }));

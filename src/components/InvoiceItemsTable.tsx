@@ -31,8 +31,8 @@ const unitPricingInput = (item: InvoiceItem) => ({
 
 /**
  * جدول الأصناف (المنتجات) بتاع الفاتورة/الأمر — الأعمدة:
- * الكود · الكود الموحد · اسم الصنف · الوحدة (طقم/قطعة/كرتونة) · العدد ·
- * سعر الوحدة · إجمالي السطر · الخصم.
+ * الكود · الكود الموحد · اسم الصنف · اللون/المقاس (لو متاح) · الوحدة
+ * (طقم/قطعة/كرتونة) · العدد · سعر الوحدة · إجمالي السطر · الخصم.
  *
  * الباركود سري ولا يظهر في الجدول (لا للمندوب ولا للعميل).
  * الوضع بين فل كرت وغامق مالوش مشكلة — كل الأسطح والنصوص من توكنز الثيم.
@@ -69,6 +69,8 @@ export const InvoiceItemsTable: React.FC<InvoiceItemsTableProps> = ({ invoice, b
                 <th className="p-2.5 text-center whitespace-nowrap">الكود</th>
                 <th className="p-2.5 text-center whitespace-nowrap">الكود الموحد</th>
                 <th className="p-2.5 text-right whitespace-nowrap">اسم الصنف</th>
+                <th className="p-2.5 text-center whitespace-nowrap">اللون</th>
+                <th className="p-2.5 text-center whitespace-nowrap">المقاس</th>
                 <th className="p-2.5 text-center whitespace-nowrap">الوحدة</th>
                 <th className="p-2.5 text-center whitespace-nowrap">العدد</th>
                 <th className="p-2.5 text-center whitespace-nowrap">سعر الوحدة</th>
@@ -93,9 +95,12 @@ export const InvoiceItemsTable: React.FC<InvoiceItemsTableProps> = ({ invoice, b
                     </td>
                     <td className="p-2.5 font-black text-[var(--tg-ink)]">
                       {item.productName || 'صنف غير مسمى'}
-                      {item.color && (
-                        <span className="text-[10px] font-normal text-[var(--tg-muted)] mr-1.5">({item.color})</span>
-                      )}
+                    </td>
+                    <td className="p-2.5 text-center font-bold text-[var(--tg-ink)] whitespace-nowrap">
+                      {item.color || '—'}
+                    </td>
+                    <td className="p-2.5 text-center font-bold text-[var(--tg-ink)] whitespace-nowrap">
+                      {item.size || '—'}
                     </td>
                     <td className="p-2.5 text-center font-bold text-[var(--tg-ink)] whitespace-nowrap">{unit}</td>
                     <td className="p-2.5 text-center font-bold text-[var(--tg-ink)] tabular-nums whitespace-nowrap">

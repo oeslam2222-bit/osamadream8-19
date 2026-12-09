@@ -35,6 +35,18 @@ CREATE TABLE IF NOT EXISTS public.product_barcodes (
   CONSTRAINT product_barcodes_barcode_unique UNIQUE (barcode)
 );
 
+-- 1أ) اللون والمقاس ----------------------------------------------------------
+-- كود الصنف واحد لكل الألوان/المقاسات. الباركود هو اللي يختلف، فصف الباركود
+-- لازم يحمل اللون والمقاس (لو موجودين) عشان الاختيار يبقى محدد مش تخمين.
+ALTER TABLE public.product_barcodes
+  ADD COLUMN IF NOT EXISTS color text,
+  ADD COLUMN IF NOT EXISTS size text;
+
+COMMENT ON COLUMN public.product_barcodes.color IS
+  'لون الباركود: يختلف لنفس كود الصنف. فاضي = الباركود مش مرتبط بلون معين.';
+COMMENT ON COLUMN public.product_barcodes.size IS
+  'المقاس/الحجم للباركود. فاضي = غير مرتبط بمقاس معين.';
+
 -- 1ب) ترقية جدول موجود (لو الملف اتنفذ قبل كده)
 -- "0" كان مرفوضاً بالقيد القديم؛ بقى مسموحاً **فقط** لو الصف معلَّم
 -- allow_zero_barcode (الصنف اللي باركوده "0" فعلاً في D365).
@@ -63,9 +75,16 @@ ALTER TABLE public.product_barcodes
 CREATE INDEX IF NOT EXISTS idx_product_barcodes_product_code
   ON public.product_barcodes (product_code);
 
--- صنف واحد + وحدة واحدة = باركود واحد فقط (يمنع صفّين متعارضين لنفس الوحدة).
-CREATE UNIQUE INDEX IF NOT EXISTS idx_product_barcodes_product_unit_active
-  ON public.product_barcodes (product_code, unit)
+-- صنف + وحدة + لون + مقاس = باركود واحد فقط لكل صف نشط.
+-- (الصنف الواحد له باركود كرتونة وباركود قطعة، ولكل لون باركوده.)
+DROP INDEX IF EXISTS idx_product_barcodes_product_unit_active;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_product_barcodes_variant_active
+  ON public.product_barcodes (
+    product_code,
+    unit,
+    lower(btrim(coalesce(color, ''))),
+    lower(btrim(coalesce(size, '')))
+  )
   WHERE is_active;
 
 -- 3) updated_at تلقائي ------------------------------------------------------
@@ -142,6 +161,39 @@ $$;
 
 REVOKE ALL ON FUNCTION public.get_active_barcode_units() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_active_barcode_units() TO authenticated;
+
+-- 6ب) نفس الفكرة لكن بالتفصيل: وحدة + لون + مقاس لكل كود صنف — بدون باركود
+-- الواجهة بتعرض الوحدات/الألوان/المقاسات المتاحة للمندوب والعميل، والاختيار
+-- اللي بيتحدد هنا هو اللي بيتبعت للسيرفر عشان يجيب الباركود الصح.
+CREATE OR REPLACE FUNCTION public.get_active_barcode_variants()
+RETURNS TABLE (
+  product_code text,
+  unit text,
+  color text,
+  size text
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT DISTINCT
+    btrim(pb.product_code) AS product_code,
+    pb.unit::text AS unit,
+    nullif(btrim(coalesce(pb.color, '')), '') AS color,
+    nullif(btrim(coalesce(pb.size, '')), '') AS size
+  FROM public.product_barcodes pb
+  WHERE pb.is_active = true
+    AND btrim(coalesce(pb.product_code, '')) <> ''
+  ORDER BY
+    1,
+    CASE pb.unit WHEN 'طقم' THEN 1 WHEN 'كرتونة' THEN 2 WHEN 'قطعة' THEN 3 ELSE 4 END,
+    3 NULLS LAST,
+    4 NULLS LAST;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_active_barcode_variants() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_active_barcode_variants() TO authenticated;
 
 -- 7) تحقق بعد التشغيل (اختياري — اقرأ النتيجة فقط) ---------------------------
 -- select count(*) as barcode_rows, count(distinct product_code) as products from public.product_barcodes;

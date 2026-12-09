@@ -9,7 +9,11 @@
  *      مسجّل صراحةً بـ`allowZeroBarcode` (باركوده "0" فعلاً ومطابق في D365).
  *   3. فاضي / "0" غير مسموح / أقل من 4 خانات / غير مسجّل / مكرر = رفض قبل الإرسال.
  *   4. الصنف اللي عليه كرتونة وقطع = سطران منفصلان بباركودين مختلفين.
- *   5. **الرسائل للمندوب باسم الصنف فقط** — بدون أي باركود، والتفاصيل التقنية
+ *   5. كود الصنف واحد لكل الألوان/المقاسات — **الباركود هو اللي يختلف** حسب
+ *      اللون والمقاس والوحدة. فالمطابقة على (كود الصنف + الوحدة + اللون + المقاس)
+ *      بالضبط. لو السجل فيه لون/مقاس والسطر مش محددهم → رفض (ممنوع اختيار صف
+ *      عشوائي، لأن باركود غلط ينزّل صنفاً تاني في D365).
+ *   6. **الرسائل للمندوب باسم الصنف فقط** — بدون أي باركود، والتفاصيل التقنية
  *      (بما فيها الباركود) لا تُسجَّل في أي رسالة تُعرض أو تُخزَّن نصاً.
  *
  * الملف نقي (بدون Deno APIs وبدون شبكة) عشان يتاختبر بـ vitest ويتستورد من
@@ -25,6 +29,10 @@ export interface RegisteredBarcode {
   productCode: string;
   barcode: string;
   unit: BarcodeUnit;
+  /** اللون (لو الباركود يخص لوناً بعينه). */
+  color?: string | null;
+  /** المقاس/الحجم (لو الباركود يخص مقاساً بعينه). */
+  size?: string | null;
   productName?: string | null;
   isActive?: boolean;
   /**
@@ -39,6 +47,10 @@ export interface OrderLineForBarcode {
   itemNumber: string;
   quantity: number;
   unit: string;
+  /** اللون اللي اختاره المندوب/العميل — لازم يطابق لون صف الباركود. */
+  color?: string | null;
+  /** المقاس/الحجم اللي اختاره المندوب/العميل. */
+  size?: string | null;
   productName?: string | null;
   /** ترتيب السطر للعرض (يبدأ من 1). */
   lineNo?: number;
@@ -54,6 +66,7 @@ export type OrderBarcodeErrorCode =
   | 'BARCODE_NOT_REGISTERED'
   | 'BARCODE_DUPLICATE_PRODUCT'
   | 'BARCODE_DUPLICATE_UNIT'
+  | 'BARCODE_VARIANT_REQUIRED'
   | 'UNIT_INVALID'
   | 'UNIT_NOT_REGISTERED'
   | 'LINE_SPLIT_REQUIRED';
@@ -79,6 +92,8 @@ export interface OrderBarcodeValidationResult {
     unit: BarcodeUnit;
     quantity: number;
     productName: string;
+    color?: string;
+    size?: string;
   }>;
   errors: OrderBarcodeError[];
 }
@@ -113,6 +128,28 @@ export function normalizeItemNumber(raw: unknown): string {
   return String(raw ?? '').trim();
 }
 
+/** تطبيع اللون/المقاس للمقارنة فقط (مسافات وحالة الأحرف ما تفرقش). */
+export function normalizeVariant(raw: unknown): string {
+  return String(raw ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/** مفتاح هوية الباركود: صنف + وحدة + لون + مقاس. */
+function variantKey(productCode: string, unit: string, color: string, size: string): string {
+  return `${productCode}|${unit}|${color}|${size}`;
+}
+
+/** وصف مختصر للمتاح (لون/مقاس) في رسالة الخطأ — بدون أي باركود. */
+function availableVariants(rows: readonly RegisteredBarcode[]): string {
+  const labels = Array.from(
+    new Set(
+      rows
+        .map((r) => [String(r.color ?? '').trim(), String(r.size ?? '').trim()].filter(Boolean).join(' / '))
+        .filter(Boolean),
+    ),
+  );
+  return labels.join(' · ');
+}
+
 function displayName(line: OrderLineForBarcode, registered?: RegisteredBarcode[]): string {
   const fromRegistry = registered?.find((r) => r.productName)?.productName;
   return String(line.productName || fromRegistry || '').trim();
@@ -133,6 +170,7 @@ export function auditBarcodeRegistry(rows: readonly RegisteredBarcode[]): Regist
   const issues: RegistryAuditRow[] = [];
   const byBarcode = new Map<string, Set<string>>();
   const byProductUnit = new Map<string, number>();
+  const byVariant = new Map<string, number>();
 
   for (const row of rows) {
     const productCode = normalizeItemNumber(row.productCode);
@@ -166,7 +204,14 @@ export function auditBarcodeRegistry(rows: readonly RegisteredBarcode[]): Regist
     const puKey = `${productCode}|${unit}`;
     const seen = (byProductUnit.get(puKey) ?? 0) + 1;
     byProductUnit.set(puKey, seen);
-    if (seen > 1) {
+
+    // نفس الصنف والوحدة مسموح يتكرروا **بشرط** اختلاف اللون/المقاس.
+    const vKey = variantKey(productCode, unit, normalizeVariant(row.color), normalizeVariant(row.size));
+    const seenVariant = (byVariant.get(vKey) ?? 0) + 1;
+    byVariant.set(vKey, seenVariant);
+
+    // التكرار الحقيقي: نفس الصنف والوحدة **ونفس اللون والمقاس** (أو الاثنين فاضيين).
+    if (seenVariant > 1 || (seen > 1 && !normalizeVariant(row.color) && !normalizeVariant(row.size))) {
       issues.push({ productCode, productName, unit, issue: 'DUPLICATE_PRODUCT_UNIT' });
     }
   }
@@ -250,6 +295,9 @@ export function validateOrderBarcodes(
       return;
     }
 
+    const lineColor = normalizeVariant(line?.color);
+    const lineSize = normalizeVariant(line?.size);
+
     if (!registered || registered.length === 0) {
       push(
         'BARCODE_NOT_REGISTERED',
@@ -270,9 +318,30 @@ export function validateOrderBarcodes(
       return;
     }
 
-    // أكتر من باركود نشط لنفس (الصنف + الوحدة) = خطأ بيانات. ممنوع نختار أول
-    // واحد عشوائيًا؛ الرفض الواضح أحسن من إرسال صنف غلط لـDynamics.
-    if (forUnit.length > 1) {
+    // السجل ممكن يكون فيه لون/مقاس (باركود لكل لون/مقاس). ساعتها السطر لازم
+    // يحدد نفس اللون والمقاس — مش ناخد أول صف. صف عام بدون لون/مقاس بيتفحص
+    // بس لو مفيش أي صف بلون/مقاس لنفس الوحدة.
+    const hasVariantRows = forUnit.some((r) => normalizeVariant(r.color) || normalizeVariant(r.size));
+    const matches = hasVariantRows
+      ? forUnit.filter(
+          (r) => normalizeVariant(r.color) === lineColor && normalizeVariant(r.size) === lineSize,
+        )
+      : forUnit;
+
+    if (matches.length === 0) {
+      const available = availableVariants(forUnit);
+      push(
+        'BARCODE_VARIANT_REQUIRED',
+        `«${label}»: حدّد اللون/المقاس الصحيح قبل البيع${
+          available ? ` (المتاح: ${available})` : ''
+        }.`,
+      );
+      return;
+    }
+
+    // أكتر من باركود نشط لنفس (الصنف + الوحدة + اللون + المقاس) = خطأ بيانات.
+    // ممنوع نختار أول واحد عشوائيًا؛ الرفض الواضح أحسن من إرسال صنف غلط لـDynamics.
+    if (matches.length > 1) {
       push(
         'BARCODE_DUPLICATE_UNIT',
         `«${label}»: أكتر من باركود مسجّل لنفس الصنف والوحدة «${unit}» — كلّم الإدارة لتصحيح البيانات قبل البيع.`,
@@ -280,7 +349,7 @@ export function validateOrderBarcodes(
       return;
     }
 
-    const row = forUnit[0];
+    const row = matches[0];
     const barcode = normalizeBarcode(row.barcode);
 
     if (!barcode) {
@@ -307,8 +376,9 @@ export function validateOrderBarcodes(
       return;
     }
 
-    // نفس الصنف بنفس الوحدة مرتين = لازم سطر واحد بكمية مجمّعة.
-    const puKey = `${itemNumber}|${unit}`;
+    // نفس الصنف بنفس الوحدة ونفس اللون/المقاس مرتين = لازم سطر واحد بكمية مجمّعة.
+    // (لون مختلف = باركود مختلف = سطر مستقل مسموح.)
+    const puKey = variantKey(itemNumber, unit, lineColor, lineSize);
     const seen = (seenProductUnit.get(puKey) ?? 0) + 1;
     seenProductUnit.set(puKey, seen);
     if (seen > 1) {
@@ -317,7 +387,15 @@ export function validateOrderBarcodes(
     }
 
     barcodeByItem[itemNumber] = barcode;
-    lineBarcodes.push({ itemNumber, barcode, unit, quantity: Number(quantity), productName });
+    lineBarcodes.push({
+      itemNumber,
+      barcode,
+      unit,
+      quantity: Number(quantity),
+      productName,
+      color: String(row.color ?? '').trim() || undefined,
+      size: String(row.size ?? '').trim() || undefined,
+    });
   });
 
   return { ok: errors.length === 0, barcodeByItem, lineBarcodes, errors };
