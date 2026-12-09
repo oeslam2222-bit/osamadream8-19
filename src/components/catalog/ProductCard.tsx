@@ -30,6 +30,7 @@ import { formatCurrency } from '../../services/invoiceService';
 import { resolveDisplayPrice, stripPlaceholderText } from '../../services/productPricing';
 import { resolveProductPromotion } from '../../services/promotionService';
 import { getBranchStockForProduct } from '../../services/arabicMatchingService';
+import { describeStockUnits } from '../../services/stockUnits';
 import { Product } from '../../types';
 import { COMPANY_WAREHOUSES } from './warehouses';
 
@@ -326,7 +327,7 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
                   }`}
                 >
                   <div className="truncate text-[9px]">{wh.shortLabel}</div>
-                  <div className="font-mono text-xs font-black">{stock}</div>
+                  <div className="font-mono text-xs font-black">{describeStockUnits(stock, cartonFactor)}</div>
                 </div>
               );
             })}
@@ -342,7 +343,7 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
               <span>مخزون أكتوبر</span>
             </div>
             <div className={`sc-cell__value ${octoberStock > 0 ? 'sc-cell__value--money' : 'sc-cell__value--muted'}`}>
-              {octoberStock}
+              {describeStockUnits(octoberStock, cartonFactor)}
             </div>
           </div>
           <div className={`sc-cell ${branchStock > 0 ? 'sc-row--collect' : 'sc-row--debt'}`}>
@@ -353,7 +354,7 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
               <span>مخزون الفرع</span>
             </div>
             <div className={`sc-cell__value ${branchStock > 0 ? 'sc-cell__value--money' : 'sc-cell__value--muted'}`}>
-              {branchStock}
+              {describeStockUnits(branchStock, cartonFactor)}
             </div>
           </div>
         </div>

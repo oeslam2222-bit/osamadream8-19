@@ -67,8 +67,14 @@ export function describeStockUnits(value: number, factor: number): string {
   const safe = Math.max(0, roundStockUnits(value));
   const per = Number.isFinite(factor) && factor > 1 ? factor : 0;
   if (!per) return `${formatStockUnits(safe)} كرتونة`;
-  const whole = Math.floor(safe + 1e-9);
-  const pieces = Math.round((safe - whole) * per);
-  if (pieces <= 0) return `${formatStockUnits(safe)} كرتونة`;
+  let whole = Math.floor(safe + 1e-9);
+  let pieces = Math.round((safe - whole) * per);
+  // حمل الكسر إلى كرتونة كاملة عندما تكتمل القطع (مثلاً 3.999 كرتونة).
+  if (pieces >= per) {
+    pieces -= per;
+    whole += 1;
+  }
+  if (pieces <= 0) return `${whole} كرتونة`;
+  // احتفظ بالقيمة (بدون كسر) عندما تكتمل.
   return whole > 0 ? `${whole} كرتونة + ${pieces} قطعة` : `${pieces} قطعة`;
 }

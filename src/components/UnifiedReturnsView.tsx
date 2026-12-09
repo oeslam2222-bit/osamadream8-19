@@ -1,5 +1,6 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { isBranchMatch } from '../services/arabicMatchingService';
+import { describeStockUnits } from '../services/stockUnits';
 import { CustomerSearchSelect } from './CustomerSearchSelect';
 import { DebouncedSearchInput } from './DebouncedSearchInput';
 import {
@@ -1340,7 +1341,7 @@ export const UnifiedReturnsView: React.FC = () => {
                                     </div>
                                   </div>
                                   <span className="shrink-0 text-[10px] font-black text-[var(--app-ok-text)]">
-                                    {(prod.branchStockActual || 0) > 0 ? `${prod.branchStockActual} كرتونة` : 'غير متوفر'}
+                                    {(prod.branchStockActual || 0) > 0 ? describeStockUnits(prod.branchStockActual || 0, prod.cartonQuantity ?? prod.factor ?? 1) : 'غير متوفر'}
                                   </span>
                                 </button>
                               ))}
