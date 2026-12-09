@@ -13,15 +13,15 @@
   --app-card: #FFFFFF;
   --app-card-secondary: #F8FAFC;
   --app-card-sub: #F8FAFC;
-  --app-card-hover: #F1F5F9;
+  --app-card-hover: #eef5fd;
   --app-text: #0F172A;
   --app-text-muted: #64748B;
   --app-border: #E2E8F0;
   --app-line: #E2E8F0;
   --app-focus: rgba(37, 99, 235, 0.24);
-  --app-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.06);
-  --app-shadow-float: 0 18px 45px rgba(15, 23, 42, 0.12);
-  --app-radius-card: 18px;
+  --app-shadow-card: var(--tg-shadow);
+  --app-shadow-float: var(--tg-shadow-lg);
+  --app-radius-card: var(--tg-radius);
   --app-radius-control: 12px;
 
   /* Functional Palette Tokens */
@@ -145,51 +145,51 @@
 }
 
 .dark {
-  --app-bg: #0F2B38;
-  --app-card: #153847;
-  --app-card-secondary: #0A1E27;
-  --app-card-sub: #0A1E27;
-  --app-card-hover: #1A4658;
-  --app-text: #F8FAFC;
-  --app-text-muted: #94A3B8;
-  --app-border: #1E4D63;
-  --app-line: #1E4D63;
+  --app-bg: var(--tg-page);
+  --app-card: var(--tg-card);
+  --app-card-secondary: var(--tg-card-2);
+  --app-card-sub: var(--tg-card-2);
+  --app-card-hover: #1a2b42;
+  --app-text: var(--tg-ink);
+  --app-text-muted: var(--tg-muted);
+  --app-border: var(--tg-line);
+  --app-line: var(--tg-line);
   --app-focus: rgba(30, 58, 138, 0.4);
-  --app-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 10px 30px rgba(0, 0, 0, 0.25);
-  --app-shadow-float: 0 18px 45px rgba(0, 0, 0, 0.42);
+  --app-shadow-card: var(--tg-shadow);
+  --app-shadow-float: var(--tg-shadow-lg);
 
   /* Functional Palette Tokens in Dark Mode */
-  --app-primary: #3B82F6;
+  --app-primary: #3b82f6;
   --app-primary-hover: #60A5FA;
   --app-primary-tint: rgba(30, 58, 138, 0.3);
   --app-primary-border: rgba(59, 130, 246, 0.35);
   --app-primary-text: #93C5FD;
 
-  --app-secondary: #14B8A6;
+  --app-secondary: #2dd4bf;
   --app-secondary-hover: #2DD4BF;
   --app-secondary-tint: rgba(13, 148, 136, 0.2);
   --app-secondary-border: rgba(20, 184, 166, 0.35);
   --app-secondary-text: #5EEAD4;
 
-  --app-success: #059669;
+  --app-success: #4ade80;
   --app-success-hover: #10B981;
   --app-success-tint: rgba(5, 150, 105, 0.25);
   --app-success-border: rgba(16, 185, 129, 0.35);
   --app-success-text: #6EE7B7;
 
-  --app-warning: #D97706;
+  --app-warning: #fbbf24;
   --app-warning-hover: #F59E0B;
   --app-warning-tint: rgba(217, 119, 6, 0.25);
   --app-warning-border: rgba(245, 158, 11, 0.35);
   --app-warning-text: #FDE68A;
 
-  --app-danger: #EF4444;
+  --app-danger: #f87171;
   --app-danger-hover: #F87171;
   --app-danger-tint: rgba(239, 68, 68, 0.2);
   --app-danger-border: rgba(248, 113, 113, 0.35);
   --app-danger-text: #FCA5A5;
 
-  --app-violet: #8B5CF6;
+  --app-violet: #a78bfa;
   --app-violet-hover: #A78BFA;
   --app-violet-tint: rgba(124, 58, 237, 0.2);
   --app-violet-border: rgba(139, 92, 246, 0.35);
@@ -432,3 +432,151 @@ button, input, select, textarea {
   --cc-returns-a: #b45309;
   --cc-returns-b: #d97706;
 }
+
+/* ============================================================
+   Aliases & legacy utilities — المصدر الوحيد بعد الدمج
+   ------------------------------------------------------------
+   كانت متعرّفة في index.css وبعضها بقيم مختلفة عن التوكنز هنا،
+   فكانت الصفحات بتطلع بألوان مختلفة حسب ترتيب تحميل الملفات.
+   كل القيم اللي هنا هي نفس القيم اللي كانت فعّالة قبل الدمج
+   (اللي كانت بتفوز بالـcascade) — يعني مفيش تغيير بصري.
+   ============================================================ */
+:root {
+  --app-canvas: var(--app-bg);
+  --brand-teal-dark: #0b1220;
+  --brand-teal-light: #e6f7f5;
+  --brand-blue: #2563EB;
+  --brand-amber: #F59E0B;
+  --brand-purple: #7C3AED;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 24px;
+  --r-pill: 999px;
+  --sh-sm: 0 1px 2px rgba(15, 23, 42, .06);
+  --sh-md: 0 4px 12px rgba(15, 23, 42, .08);
+  --sh-lg: 0 12px 32px rgba(15, 23, 42, .12);
+  --ease: .18s ease;
+  --focus-ring: 0 0 0 3px rgba(37, 99, 235, .35);
+  --mi-fast: .12s ease;
+  --mi-normal: .18s ease;
+  --mi-slow: .25s ease;
+  --mi-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --bg-surface: #FFFFFF;
+  --bg-surface-alt: #f1f5f9;
+  --bg-surface-hover: #f8fafc;
+  --bg-input: #ffffff;
+  --bg-disabled: #f1f5f9;
+  --bg-toast: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --text-light: #94a3b8;
+  --text-inverse: #ffffff;
+  --text-link: #2563EB;
+  --border-primary: #E2E8F0;
+  --border-focus: #2563EB;
+  --border-input: #cbd5e1;
+  --btn-primary-bg: #2563EB;
+  --btn-primary-text: #ffffff;
+  --btn-primary-hover: #1d4ed8;
+  --btn-secondary-bg: #ffffff;
+  --btn-secondary-text: #0F172A;
+  --btn-secondary-hover: #f8fafc;
+  --btn-danger-bg: #DC2626;
+  --btn-danger-text: #ffffff;
+  --btn-danger-hover: #b91c1c;
+  --btn-warn-bg: #F59E0B;
+  --btn-warn-text: #ffffff;
+  --btn-warn-hover: #d97706;
+  --chip-ok-bg: #dcfce7;
+  --chip-ok-text: #14532d;
+  --chip-warn-bg: #fef3c7;
+  --chip-warn-text: #92400e;
+  --chip-risk-bg: #fee2e2;
+  --chip-risk-text: #991b1b;
+  --chip-muted-bg: #f1f5f9;
+  --chip-muted-text: #475569;
+  --sector-home-bg: #eff6ff;
+  --sector-home-text: #1e3a8a;
+  --sector-electrical-bg: #fef3c7;
+  --sector-electrical-text: #92400e;
+  --sector-both-bg: #e9d5ff;
+  --sector-both-text: #6b21a8;
+}
+
+.dark {
+  --bg-surface: #111C2E;
+  --bg-surface-alt: #17243A;
+  --bg-surface-hover: #26364D;
+  --bg-input: #111C2E;
+  --bg-disabled: #17243A;
+  --bg-toast: #0B1220;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748b;
+  --text-light: #cbd5e1;
+  --text-inverse: #ffffff;
+  --text-link: #5eead4;
+  --border-primary: #26364D;
+  --border-focus: #2563EB;
+  --border-input: #475569;
+  --btn-primary-bg: #2563EB;
+  --btn-primary-text: #ffffff;
+  --btn-primary-hover: #1d4ed8;
+  --btn-secondary-bg: #17243A;
+  --btn-secondary-text: #F1F5F9;
+  --btn-secondary-hover: #26364D;
+  --btn-danger-bg: #DC2626;
+  --btn-danger-text: #ffffff;
+  --btn-danger-hover: #b91c1c;
+  --btn-warn-bg: #F59E0B;
+  --btn-warn-text: #ffffff;
+  --btn-warn-hover: #d97706;
+  --chip-ok-bg: #064e3b;
+  --chip-ok-text: #6ee7b7;
+  --chip-warn-bg: #713f12;
+  --chip-warn-text: #fde047;
+  --chip-risk-bg: #7f1d1d;
+  --chip-risk-text: #fca5a5;
+  --chip-muted-bg: #26364D;
+  --chip-muted-text: #94a3b8;
+  --sector-home-bg: #1e3a8a;
+  --sector-home-text: #bfdbfe;
+  --sector-electrical-bg: #713f12;
+  --sector-electrical-text: #fcd34d;
+  --sector-both-bg: #5b21b6;
+  --sector-both-text: #e9d5ff;
+}
+
+/* Utility classes for dark mode tokens */
+/* Utility classes for dark mode tokens */
+.text-primary { color: var(--text-primary); }
+.text-secondary { color: var(--text-secondary); }
+.text-muted { color: var(--text-muted); }
+.text-light { color: var(--text-light); }
+.text-inverse { color: var(--text-inverse); }
+.text-link { color: var(--text-link); }
+.bg-body { background-color: var(--bg-body); }
+.bg-surface { background-color: var(--bg-surface); }
+.bg-surface-alt { background-color: var(--bg-surface-alt); }
+.bg-surface-hover { background-color: var(--bg-surface-hover); }
+.bg-input { background-color: var(--bg-input); }
+.bg-disabled { background-color: var(--bg-disabled); }
+.border-primary { border-color: var(--border-primary); }
+.border-focus { border-color: var(--border-focus); }
+.btn-primary-bg { background-color: var(--btn-primary-bg); }
+.btn-primary-text { color: var(--btn-primary-text); }
+.btn-secondary-bg { background-color: var(--btn-secondary-bg); }
+.btn-secondary-text { color: var(--btn-secondary-text); }
+.btn-danger-bg { background-color: var(--btn-danger-bg); }
+.btn-danger-text { color: var(--btn-danger-text); }
+.btn-warn-bg { background-color: var(--btn-warn-bg); }
+.btn-warn-text { color: var(--btn-warn-text); }
+.chip-ok-bg { background-color: var(--chip-ok-bg); }
+.chip-ok-text { color: var(--chip-ok-text); }
+.chip-warn-bg { background-color: var(--chip-warn-bg); }
+.chip-warn-text { color: var(--chip-warn-text); }
+.chip-risk-bg { background-color: var(--chip-risk-bg); }
+.chip-risk-text { color: var(--chip-risk-text); }
+.chip-muted-bg { background-color: var(--chip-muted-bg); }
+.chip-muted-text { color: var(--chip-muted-text); }
+

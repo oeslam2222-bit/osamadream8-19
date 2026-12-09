@@ -21,7 +21,20 @@ async function startServer() {
 
   if (isProduction) {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    // ملفات assets أسماؤها فيها hash للمحتوى، فتخزينها سنة كاملة آمن:
+    // المتصفح ما يعيدش تنزيل نفس الملف مع كل فتح، والنسخة الجديدة اسم جديد.
+    // index.html وsw.js يفضلوا بدون كاش طويل عشان التحديث يوصل.
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });

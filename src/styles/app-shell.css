@@ -609,12 +609,6 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, input:focu
 
 /* ---------- 1. الوضع النهاري (Light Mode) ---------- */
 html:not(.dark) {
-  --app-bg: #F1F5F9;
-  --app-card: #FFFFFF;
-  --app-card-secondary: #F8FAFC;
-  --app-text: #0F172A;
-  --app-text-muted: #64748B;
-  --app-border: #E2E8F0;
 }
 
 /* تم إزالة القاعدة التي كانت تفرض لون كحلي غامق على كل العناوين h1..h4 داخل

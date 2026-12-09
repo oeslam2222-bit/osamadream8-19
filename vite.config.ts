@@ -160,6 +160,10 @@ export default defineConfig(() => {
           manualChunks: {
             'vendor-react': ['react', 'react-dom'],
             'vendor-supabase': ['@supabase/supabase-js'],
+            // الرسومات (recharts) مشتركة بين شاشات الإدارة كلها، وكانت بتتجمّع
+            // في حزمة الدخول فبتتحمّل مع المندوب اللي مش بيفتح الرسومات خالص.
+            // حزمة مستقلة بتتنزّل بس لما شاشة فيها رسم تُفتح.
+            'vendor-charts': ['recharts'],
             // jspdf / html2canvas / xlsx مقصود إنهم ما يكونوش manualChunks:
             // لما كانوا هنا، Rollup كان بيحط helper مشترك جوّا vendor-pdf،
             // والـ entry كان بيستورده فيتحمّل 680KB مع أول فتح. دلوقتي

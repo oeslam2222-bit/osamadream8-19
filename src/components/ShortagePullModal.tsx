@@ -605,7 +605,7 @@ export const ShortagePullModal: React.FC<ShortagePullModalProps> = ({
                       const isExpanded = expandedProductKey === p.productCode;
                       return (
                         <React.Fragment key={p.productCode + idx}>
-                          <tr className={`hover:bg-[var(--app-warn-tint)] transition ${idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}`}>
+                          <tr className={`hover:bg-[var(--app-warn-tint)] transition ${idx % 2 === 1 ? 'bg-slate-50/70 dark:bg-slate-800/60' : 'bg-white dark:bg-slate-800/60'}`}>
                             <td className="p-2.5 text-center border-l border-slate-200 font-bold text-slate-500">{idx + 1}</td>
                             <td className="p-2.5 border-l border-slate-200 font-mono font-black text-slate-900">
                               {p.productCode}

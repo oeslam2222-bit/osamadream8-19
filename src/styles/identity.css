@@ -1,3 +1,9 @@
+:root {
+  --ds-topbar-h: 66px;
+  --ds-radius: 14px;
+  color-scheme: light;
+}
+
 /* ==========================================================================
    TANTAWY — الهوية البصرية الموحدة (Identity v1)
    --------------------------------------------------------------------------
@@ -8,47 +14,6 @@
      الموبايل/التابلت/اللاب/الويب.
    ========================================================================== */
 
-:root {
-  /* لوحة الهوية */
-  --tg-navy-950: #071726;
-  --tg-navy-900: #0a1c2c;
-  --tg-navy-800: #0b2337;
-  --tg-navy-700: #0f2b3d;
-  --tg-navy-600: #123a52;
-  --tg-blue: #2563eb;
-  --tg-blue-2: #3b82f6;
-  --tg-ink: #0f172a;
-  --tg-muted: #64748b;
-  --tg-page: #eaf2fb;
-  --tg-card: #ffffff;
-  --tg-card-2: #f6f9fe;
-  --tg-line: #dbe7f5;
-  --tg-line-strong: #c8dcf3;
-  --tg-radius: 22px;
-  --tg-radius-sm: 14px;
-  --tg-shadow: 0 10px 30px rgba(9, 30, 66, 0.08);
-  --tg-shadow-lg: 0 22px 50px rgba(9, 30, 66, 0.14);
-  --tg-grad-navy: linear-gradient(165deg, #0a1c2c 0%, #0b2337 52%, #071726 100%);
-  --tg-grad-blue: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-
-  /* توحيد توكنات التطبيق مع الهوية */
-  --app-bg: var(--tg-page);
-  --app-card: var(--tg-card);
-  --app-card-secondary: var(--tg-card-2);
-  --app-card-sub: var(--tg-card-2);
-  --app-card-hover: #eef5fd;
-  --app-text: var(--tg-ink);
-  --app-text-muted: var(--tg-muted);
-  --app-border: var(--tg-line);
-  --app-line: var(--tg-line);
-  --app-radius-card: var(--tg-radius);
-  --app-shadow-card: var(--tg-shadow);
-  --app-shadow-float: var(--tg-shadow-lg);
-
-  --ds-topbar-h: 66px;
-  --ds-radius: var(--tg-radius-sm);
-  color-scheme: light;
-}
 
 /* الفاتح افتراضيًا، ولما الوضع الليلي يتفعّل (كلاس .dark على <html>)
    بنقول للمتصفح إن الصفحة غامقة — ده بيضبط الـ autofill ومربعات
