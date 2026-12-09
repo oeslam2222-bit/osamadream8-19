@@ -1781,11 +1781,20 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => handleAddToCart(p)}
+                        onClick={() => {
+                          // الصنف اللي له وحدات/ألوان/مقاسات مسجّلة: اختيار صريح أولاً
+                          // (نفس اختيار كارت الصنف) بدل إضافة بصمت بأول وحدة.
+                          if (variantsForCode(barcodeVariants, p.code).length > 0) {
+                            handleSelectProduct(p);
+                          } else {
+                            handleAddToCart(p);
+                          }
+                        }}
+                        title={variantsForCode(barcodeVariants, p.code).length > 0 ? 'اختر الوحدة/اللون/المقاس ثم أضف' : 'إضافة للسلة'}
                         className="w-full py-2 px-2.5 rounded-xl text-[10px] font-extrabold transition-all bg-[#0f2b38] hover:bg-[#00827a] text-white shadow-xs active:scale-95 cursor-pointer flex items-center justify-center gap-1.5"
                       >
                         <ShoppingCart className="w-3.5 h-3.5 shrink-0 text-[#7fc0ff]" />
-                        <span>إضافة</span>
+                        <span>{variantsForCode(barcodeVariants, p.code).length > 0 ? 'اختيار وإضافة' : 'إضافة'}</span>
                       </button>
                     )}
                   </td>
