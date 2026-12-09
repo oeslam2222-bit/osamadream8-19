@@ -129,6 +129,7 @@ import {
   shouldBlockByStock,
   shouldMutateStockOnOrders,
   shouldFlagZeroStockShortage,
+  shouldEnforceStockAvailability,
 } from '../services/stockPolicy';
 import { isProductOrderable } from '../services/barcodeGuard';
 import { cartLineKey, type VariantSelection } from '../services/variantSelection';
@@ -6469,7 +6470,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     const prod = products.find((p) => p.id === productId);
     if (!prod) return { available: false, remainingPieces: 0, message: 'الصنف غير موجود بالسيستم' };
 
-    if (!shouldBlockByStock()) {
+    if (!shouldEnforceStockAvailability()) {
       return { available: true, remainingPieces: Math.max(1, requestedCartons || 1) };
     }
 
@@ -6599,7 +6600,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     const totalReserved = branchReservedCount + mainReservedCount;
     const totalAvailable = availableInBranch + availableInWarehouse;
 
-    if (shouldBlockByStock()) {
+    if (shouldEnforceStockAvailability()) {
       if (totalAvailable <= 0 && totalReserved <= 0) {
         return {
           success: false,

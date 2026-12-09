@@ -42,7 +42,7 @@ import {
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
-import { shouldBlockByStock } from '../services/stockPolicy';
+import { shouldBlockByStock, shouldEnforceStockAvailability } from '../services/stockPolicy';
 import { sanitizeStoredImageUrl } from '../context/appContextHelpers';
 import { useTheme } from '../context/themeContext';
 import { ProductImage } from './ProductImage';
@@ -796,7 +796,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       : (isSingle ? 'piece' : (cardOrderTypes[product.id] || 'carton'));
     const qty = cardQuantities[product.id] || 1;
 
-    if (shouldBlockByStock()) {
+    if (shouldEnforceStockAvailability()) {
       const branchStock = getProductBranchStock(product);
       const octoberStock = product.mainWarehouseActual || 0;
       const totalAvail = branchStock + octoberStock;
@@ -1781,7 +1781,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                     </button>
                   </td>
                   <td className="p-3 text-center">
-                    {shouldBlockByStock() && isOutOfStock ? (
+                    {shouldEnforceStockAvailability() && isOutOfStock ? (
                       <span className="inline-block py-1 px-2 rounded-xl text-[10px] font-extrabold text-slate-400 bg-slate-100 dark:bg-slate-800 dark:text-slate-500 border border-slate-200 dark:border-slate-700 text-center">
                         نفد الرصيد
                       </span>

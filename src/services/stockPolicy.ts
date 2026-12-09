@@ -13,6 +13,20 @@ export function shouldBlockByStock(): boolean {
   return !AUTO_STOCK_SYNC_DISABLED;
 }
 
+/**
+ * فرض توفر المخزون عند الطلب — مستقل عن تعطيل تحديث الأرصدة تلقائياً.
+ *
+ * السبب: المستخدم يحدّث رصيد الشيت يومياً مانويل، لذا الرصيد مرجع موثوق.
+ * نريد منع إنشاء طلبية (أو إضافة صنف) لو الرصيد صفر (كرتونة/قطعة/طقم)
+ * أو لو الكمية المطلوبة تتجاوز الرصيد المتاح — بدون تفعيل خصم/حجز تلقائي.
+ */
+export const STOCK_AVAILABILITY_ENFORCEMENT_ENABLED = true;
+
+/** هل نفرض توفر المخزون (منع الطلب عند 0 أو تجاوز الرصيد)؟ */
+export function shouldEnforceStockAvailability(): boolean {
+  return STOCK_AVAILABILITY_ENFORCEMENT_ENABLED;
+}
+
 /** هل تُخصم/تُحجز/تُسترجع كميات الأصناف تلقائياً مع الطلبات والمرتجعات؟ */
 export function shouldMutateStockOnOrders(): boolean {
   return !AUTO_STOCK_SYNC_DISABLED;
