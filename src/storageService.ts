@@ -134,7 +134,17 @@ export async function idbSet<T>(key: string, value: T): Promise<boolean> {
       console.warn('[storage] IndexedDB quota still exceeded after reclaim:', key);
     }
   }
+  // كتابة قيمة "فاضية" (تفريغ السلة / طابور اتبعت) فشلت؟ نمسح المفتاح بدلها:
+  // المسح بيشتغل حتى والمساحة مليانة، ومن غيره القيمة القديمة كانت بتفضل
+  // متخزنة وترجع تاني بعد إعادة الفتح (السلة اللي اتمسحت بترجع).
+  if (result !== 'ok' && isEmptyValue(value)) {
+    return idbDelete(key);
+  }
   return result === 'ok';
+}
+
+function isEmptyValue(value: unknown): boolean {
+  return value === null || value === undefined || (Array.isArray(value) && value.length === 0);
 }
 
 /** كل المفاتيح الموجودة في الـstore الرئيسي. */
@@ -158,9 +168,11 @@ export async function idbDelete(key: string): Promise<boolean> {
     return new Promise((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      const req = store.delete(key);
-      req.onsuccess = () => resolve(true);
-      req.onerror = () => resolve(false);
+      store.delete(key);
+      // ننتظر اكتمال الـtransaction (مش نجاح الطلب بس) عشان المسح يكون اتحفظ فعلاً.
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     });
   } catch {
     return false;

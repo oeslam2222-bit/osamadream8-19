@@ -64,3 +64,21 @@ describe('شيت الوحدتين', () => {
     expect(salesPriceForUnit(line)).toBe(5850);
   });
 });
+
+describe('صنف 1000419 (مج كافية 1025 مينا 4 ق): طقم، القطعة 170، الشدة 8', () => {
+  it('الكارت والفاتورة: الطقم = 170 × 8 = 1360، والقطعة 170', async () => {
+    const { resolveDisplayPrice } = await import('../services/productPricing');
+    const card = resolveDisplayPrice({ piecePrice: 170, cartonPrice: 1360, factor: 8, saleUnit: 'طقم' });
+    expect(card.displayPrice).toBe(1360);
+    expect(card.unitLabel).toBe('طقم');
+    const selling = resolveSellingUnit({ saleUnit: 'طقم', piecePrice: 170, cartonPrice: 1360, factor: 8 });
+    // 1 طقم + 0 قطعة (زي الصورة) = 1360 — و 1 طقم + 2 قطعة = 1360 + 340
+    expect(1 * packPriceFor(selling)).toBe(1360);
+    expect(1 * packPriceFor(selling) + 2 * 170).toBe(1700);
+  });
+
+  it('حتى لو الداتا القديمة متخزن فيها سعر الكرتونة = سعر القطعة', () => {
+    const selling = resolveSellingUnit({ saleUnit: 'طقم', piecePrice: 170, cartonPrice: 170, factor: 8 });
+    expect(packPriceFor(selling)).toBe(1360);
+  });
+});
