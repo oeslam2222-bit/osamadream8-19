@@ -53,6 +53,7 @@ export type OrderBarcodeErrorCode =
   | 'BARCODE_TOO_SHORT'
   | 'BARCODE_NOT_REGISTERED'
   | 'BARCODE_DUPLICATE_PRODUCT'
+  | 'BARCODE_DUPLICATE_UNIT'
   | 'UNIT_INVALID'
   | 'UNIT_NOT_REGISTERED'
   | 'LINE_SPLIT_REQUIRED';
@@ -265,6 +266,16 @@ export function validateOrderBarcodes(
         `«${label}»: الوحدة «${unit}» غير مسجّلة للصنف${
           available.length ? ` (المتاح: ${available.join(' / ')})` : ''
         }.`,
+      );
+      return;
+    }
+
+    // أكتر من باركود نشط لنفس (الصنف + الوحدة) = خطأ بيانات. ممنوع نختار أول
+    // واحد عشوائيًا؛ الرفض الواضح أحسن من إرسال صنف غلط لـDynamics.
+    if (forUnit.length > 1) {
+      push(
+        'BARCODE_DUPLICATE_UNIT',
+        `«${label}»: أكتر من باركود مسجّل لنفس الصنف والوحدة «${unit}» — كلّم الإدارة لتصحيح البيانات قبل البيع.`,
       );
       return;
     }

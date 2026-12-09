@@ -118,14 +118,24 @@ export const InvoiceItemsTable: React.FC<InvoiceItemsTableProps> = ({ invoice, b
         </div>
       )}
 
-      {/* ملخص سريع للفاتورة من الأصناف نفسها */}
+      {/* صف الإجماليات: الأصناف، الخصم، الضريبة، الإجمالي النهائي */}
       {items.length > 0 && (
         <div className="ord-items__sum">
           <span className="ord-sum">
-            <em>إجمالي الفاتورة</em> <b className="tabular-nums">{formatCurrency(grandTotal)}</b>
+            <em>مجموع الأصناف</em> <b className="tabular-nums">{formatCurrency(itemsTotal)}</b>
+          </span>
+          <span className="ord-sum ord-sum--disc">
+            <em>الخصم</em>{' '}
+            <b className="tabular-nums">
+              {formatCurrency(Number(invoice?.discountAmount ?? itemsDiscount) || 0)}
+            </b>
           </span>
           <span className="ord-sum">
-            <em>مجموع الأصناف</em> <b className="tabular-nums">{formatCurrency(itemsTotal)}</b>
+            <em>الضريبة</em>{' '}
+            <b className="tabular-nums">{formatCurrency(Number(invoice?.taxAmount || 0))}</b>
+          </span>
+          <span className="ord-sum ord-sum--grand">
+            <em>الإجمالي النهائي</em> <b className="tabular-nums">{formatCurrency(grandTotal)}</b>
           </span>
         </div>
       )}

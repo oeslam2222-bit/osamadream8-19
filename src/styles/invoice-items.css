@@ -45,6 +45,17 @@ html.dark .ord-items .ord-items__table td:nth-child(7) { color: color-mix(in srg
 .ord-items .ord-items__table td:nth-child(1),
 .ord-items .ord-items__table td:nth-child(2) { color: var(--app-text-muted); }
 
+/* على الموبايل: ثبّت أول عمود (الكود) وآخر عمود (الإجمالي) أثناء التمرير الأفقي */
+.ord-items .ord-items__table th:nth-child(1),
+.ord-items .ord-items__table td:nth-child(1) { position: sticky; right: 0; background: var(--app-card); z-index: 2; }
+.ord-items .ord-items__table th:nth-child(7),
+.ord-items .ord-items__table td:nth-child(7) { position: sticky; left: 0; background: var(--app-card); z-index: 2; }
+.ord-items .ord-items__table thead th:nth-child(1),
+.ord-items .ord-items__table thead th:nth-child(7) {
+  z-index: 3;
+  background: color-mix(in srgb, var(--ist) 14%, var(--app-card-secondary, var(--app-card)));
+}
+
 .ord-items__sum { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ord-sum {
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
@@ -54,6 +65,10 @@ html.dark .ord-items .ord-items__table td:nth-child(7) { color: color-mix(in srg
 .ord-sum em { font-style: normal; font-size: 11px; font-weight: 700; color: var(--app-text-muted); }
 .ord-sum b { font-size: 14px; font-weight: 800; color: var(--app-text); }
 .ord-sum:first-child { border-color: color-mix(in srgb, var(--ist) 35%, var(--app-border)); background: color-mix(in srgb, var(--ist) 9%, var(--app-card)); }
+.ord-sum--disc b { color: #dc2626; }
+html.dark .ord-sum--disc b { color: #fca5a5; }
+.ord-sum--grand { border-color: color-mix(in srgb, var(--ist) 45%, var(--app-border)); background: color-mix(in srgb, var(--ist) 12%, var(--app-card)); }
+.ord-sum--grand b { font-size: 16px; }
 @media (max-width: 520px) { .ord-items__sum { grid-template-columns: 1fr; } }
 
 /* ---------- كروت التفاصيل / الائتمان / الإجراءات ---------- */

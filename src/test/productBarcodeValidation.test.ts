@@ -82,6 +82,18 @@ describe('validateOrderBarcodes — رفض قبل الإرسال', () => {
     expect(res.errors[0].message).toContain('صنف غير موجود');
   });
 
+  it('⛔ أكثر من باركود نشط لنفس الصنف والوحدة = رفض واضح بدون اختيار عشوائي', () => {
+    const registry: RegisteredBarcode[] = [
+      ...REGISTRY,
+      { productCode: '1000067', barcode: '6774432370271', unit: 'طقم', productName: 'طقم توزيع استيل' },
+    ];
+    const res = validateOrderBarcodes([line('1000067', 'طقم')], registry);
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.code === 'BARCODE_DUPLICATE_UNIT')).toBe(true);
+    // الرسالة للمندوب من غير أي باركود
+    expect(res.errors.every((e) => !e.message.includes('677443237027'))).toBe(true);
+  });
+
   it('⛔ باركود مكرر لصنفين مختلفين', () => {
     const res = validateOrderBarcodes([line('1000081', 'طقم')], REGISTRY);
     expect(res.ok).toBe(false);
