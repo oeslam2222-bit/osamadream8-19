@@ -18,6 +18,7 @@ import { BarcodeVariantSelector } from '../BarcodeVariantSelector';
 import { useBarcodeVariants } from '../../hooks/useBarcodeVariants';
 import {
   isSelectionComplete,
+  productSaleUnits,
   reconcileVariantSelection,
   variantsForCode,
   type VariantSelection,
@@ -140,11 +141,27 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
   const barcodeVariants = useBarcodeVariants();
   const cardVariants = useMemo(() => variantsForCode(barcodeVariants, p.code), [barcodeVariants, p.code]);
   const [selection, setSelection] = useState<VariantSelection>({});
+  // وحدات البيع من بيانات الصنف لما مفيش صفوف باركود — المندوب يختار الوحدة
+  // بنفسه (كرتونة/قطعة/طقم) عشان اللي يتبعت لـDynamics يكون صح.
+  const baseUnits = useMemo(
+    () => (cardVariants.length > 0 ? [] : productSaleUnits({ saleUnit: p.saleUnit, cartonQuantity: p.cartonQuantity, factor: p.factor })),
+    [cardVariants.length, p.saleUnit, p.cartonQuantity, p.factor],
+  );
+  const cartonFactor = Number(p.cartonQuantity ?? p.factor ?? 1) || 1;
+  useEffect(() => {
+    if (cardVariants.length > 0) return;
+    setSelection((prev) => {
+      if (prev.saleUnit && baseUnits.includes(prev.saleUnit)) return prev;
+      return baseUnits.length === 1 ? { saleUnit: baseUnits[0] } : {};
+    });
+  }, [cardVariants.length, baseUnits]);
   useEffect(() => {
     if (cardVariants.length === 0) return;
     setSelection((prev) => reconcileVariantSelection(cardVariants, prev));
   }, [cardVariants]);
-  const selectionReady = isSelectionComplete(cardVariants, selection);
+  const selectionReady = cardVariants.length > 0
+    ? isSelectionComplete(cardVariants, selection)
+    : (baseUnits.length <= 1 || Boolean(selection.saleUnit && baseUnits.includes(selection.saleUnit)));
 
   let statusBadge = (
     <span className="px-2.5 py-1 rounded-full whitespace-nowrap shrink-0 text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 shadow-xs">
@@ -343,12 +360,22 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
       )}
 
       <div className="cat-act space-y-2 pt-2">
-        {cardVariants.length > 0 && !addBlockedReason && (
+        {selection.saleUnit && (
+          <div className="text-center text-[10px] font-bold text-slate-500 dark:text-slate-400">
+            الكمية: {currentQty} {selection.saleUnit}
+            {selection.saleUnit === 'كرتونة' && cartonFactor > 1
+              ? ` = ${currentQty * cartonFactor} قطعة`
+              : ''}
+          </div>
+        )}
+        {(cardVariants.length > 0 || baseUnits.length > 0) && !addBlockedReason && (
           <BarcodeVariantSelector
             variants={barcodeVariants}
             code={p.code}
             value={selection}
             onChange={setSelection}
+            productUnits={baseUnits}
+            factor={cartonFactor}
           />
         )}
         <div className="cat-actions flex items-stretch gap-2">
@@ -362,13 +389,13 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
           ) : (
             <button
               type="button"
-              onClick={() => onAddToCart(p, selection)}
+              onClick={() => onAddToCart(p, selectionReady ? selection : undefined)}
               disabled={!selectionReady}
-              title={selectionReady ? 'إضافة للفاتورة' : 'اختر اللون/المقاس أولاً'}
+              title={selectionReady ? 'إضافة للفاتورة' : 'اختر الوحدة أولاً'}
               className="sc-btn sc-btn--primary cat-add min-h-[46px] min-w-0 flex-1 px-3 py-2.5 text-xs font-black active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <ShoppingCart className="h-4 w-4" />
-              <span className="cat-add__t">{selectionReady ? 'إضافة للفاتورة' : 'اختر اللون/المقاس'}</span>
+              <span className="cat-add__t">{selectionReady ? 'إضافة للفاتورة' : 'اختر الوحدة'}</span>
             </button>
           )}
 
@@ -387,7 +414,7 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
                 inputMode="numeric"
                 min={1}
                 value={currentQty}
-                aria-label="عدد القطع"
+                aria-label={`العدد بـ${selection.saleUnit || 'الوحدة'}`}
                 onFocus={(e) => e.currentTarget.select()}
                 onChange={(e) => onQtySet(p.id, Math.max(1, Math.floor(Number(e.target.value)) || 1))}
                 className="cat-qty__v flex-1 min-w-0 w-full text-center text-xs font-black font-mono bg-transparent outline-none"

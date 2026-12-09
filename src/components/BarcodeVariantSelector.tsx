@@ -6,6 +6,7 @@ import {
   variantSizes,
   variantsForCode,
   type BarcodeVariantOption,
+  type VariantSaleUnit,
   type VariantSelection,
 } from '../services/variantSelection';
 
@@ -15,6 +16,13 @@ interface BarcodeVariantSelectorProps {
   code: string;
   value: VariantSelection;
   onChange: (next: VariantSelection) => void;
+  /**
+   * وحدات البيع من بيانات الصنف — تُستخدم لما مفيش صفوف باركود محمّلة،
+   * عشان المندوب يختار الوحدة الصح اللي هتتبعت لـDynamics.
+   */
+  productUnits?: VariantSaleUnit[];
+  /** شدة الكرتونة — تُعرض في تنبيه «الكرتونة = كام قطعة». */
+  factor?: number;
 }
 
 const chipBase = 'px-2 py-0.5 rounded-lg text-[10px] font-black border transition';
@@ -27,17 +35,21 @@ const chipOff = 'bg-white text-slate-600 border-slate-200 hover:border-[#0D9488]
  * - أكثر من لون/مقاس → لازم اختيار صريح (مفيش «أول صف» بصمت).
  * - الباركود نفسه **لا يظهر** هنا ولا في أي مكان في الواجهة.
  */
-export const BarcodeVariantSelector: React.FC<BarcodeVariantSelectorProps> = ({ variants, code, value, onChange }) => {
+export const BarcodeVariantSelector: React.FC<BarcodeVariantSelectorProps> = ({ variants, code, value, onChange, productUnits, factor }) => {
   const list = useMemo(() => variantsForCode(variants, code), [variants, code]);
+  const fallbackUnits = useMemo(() => (Array.isArray(productUnits) ? productUnits : []), [productUnits]);
 
-  const units = useMemo(() => availableUnits(list, value.color, value.size), [list, value.color, value.size]);
+  const units = useMemo(
+    () => (list.length > 0 ? availableUnits(list, value.color, value.size) : fallbackUnits),
+    [list, value.color, value.size, fallbackUnits],
+  );
   const colors = useMemo(() => variantColors(list), [list]);
   const sizes = useMemo(() => variantSizes(list, value.color), [list, value.color]);
 
-  if (list.length === 0) return null;
+  if (list.length === 0 && units.length === 0) return null;
 
   const emit = (patch: Partial<VariantSelection>) => {
-    onChange(reconcileVariantSelection(list, { ...value, ...patch }));
+    onChange(list.length > 0 ? reconcileVariantSelection(list, { ...value, ...patch }) : { ...value, ...patch });
   };
 
   return (
@@ -59,6 +71,12 @@ export const BarcodeVariantSelector: React.FC<BarcodeVariantSelectorProps> = ({ 
           ))
         )}
       </div>
+
+      {list.length === 0 && Number(factor) > 1 && (
+        <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+          الكرتونة = {Number(factor)} قطعة — اختار الوحدة اللي العميل طلبها.
+        </div>
+      )}
 
       {colors.length > 1 && (
         <label className="flex items-center gap-1.5 text-[10px] font-black text-slate-500 dark:text-slate-400">

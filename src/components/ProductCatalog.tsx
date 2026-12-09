@@ -59,6 +59,7 @@ import { BarcodeVariantSelector } from './BarcodeVariantSelector';
 import { useBarcodeVariants } from '../hooks/useBarcodeVariants';
 import {
   isSelectionComplete,
+  productSaleUnits,
   reconcileVariantSelection,
   variantsForCode,
   type VariantSelection,
@@ -741,10 +742,23 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     [barcodeVariants, selectedProductForModal?.code],
   );
   const [modalSelection, setModalSelection] = useState<VariantSelection>({});
+  const modalBaseUnits = useMemo(
+    () => (modalVariantList.length > 0 || !selectedProductForModal
+      ? []
+      : productSaleUnits({
+          saleUnit: selectedProductForModal.saleUnit,
+          cartonQuantity: selectedProductForModal.cartonQuantity,
+          factor: selectedProductForModal.factor,
+        })),
+    [modalVariantList.length, selectedProductForModal],
+  );
+  const modalCartonFactor = Number(selectedProductForModal?.cartonQuantity ?? selectedProductForModal?.factor ?? 1) || 1;
   useEffect(() => {
-    setModalSelection(modalVariantList.length ? reconcileVariantSelection(modalVariantList, {}) : {});
-  }, [modalVariantList]);
-  const modalSelectionReady = isSelectionComplete(modalVariantList, modalSelection);
+    setModalSelection(modalVariantList.length ? reconcileVariantSelection(modalVariantList, {}) : (modalBaseUnits.length === 1 ? { saleUnit: modalBaseUnits[0] } : {}));
+  }, [modalVariantList, modalBaseUnits]);
+  const modalSelectionReady = modalVariantList.length > 0
+    ? isSelectionComplete(modalVariantList, modalSelection)
+    : (modalBaseUnits.length <= 1 || Boolean(modalSelection.saleUnit && modalBaseUnits.includes(modalSelection.saleUnit)));
 
   const modalVariants = useMemo(() => {
     if (!selectedProductForModal) return [];
@@ -2119,6 +2133,17 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
               />
             )}
 
+            {modalVariantList.length === 0 && modalBaseUnits.length > 0 && !repBarcodeBlocked(selectedProductForModal) && (
+              <BarcodeVariantSelector
+                variants={barcodeVariants}
+                code={selectedProductForModal.code}
+                value={modalSelection}
+                onChange={setModalSelection}
+                productUnits={modalBaseUnits}
+                factor={modalCartonFactor}
+              />
+            )}
+
             {repBarcodeBlocked(selectedProductForModal) ? (
               <div className="w-full bg-amber-50 border border-amber-300 text-amber-800 font-black py-2.5 rounded-xl text-center text-xs leading-relaxed dark:bg-amber-500/10 dark:border-amber-400/40 dark:text-amber-200">
                 ⚠️ {isProductOrderable(selectedProductForModal).reason}
@@ -2129,13 +2154,13 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                 type="button"
                 disabled={!modalSelectionReady}
                 onClick={() => {
-                  handleAddToCart(selectedProductForModal, modalSelection);
+                  handleAddToCart(selectedProductForModal, modalSelectionReady ? modalSelection : undefined);
                   setSelectedProductForModal(null);
                 }}
                 className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-2.5 rounded-xl flex items-center justify-center gap-2 text-xs shadow-md transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <ShoppingCart className="w-4 h-4" />
-                <span>{modalSelectionReady ? 'إضافة الصنف إلى الفاتورة' : 'اختر اللون/المقاس أولاً'}</span>
+                <span>{modalSelectionReady ? 'إضافة الصنف إلى الفاتورة' : 'اختر الوحدة أولاً'}</span>
               </button>
             )}
           </div>

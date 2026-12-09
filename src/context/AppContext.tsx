@@ -133,6 +133,7 @@ import {
 import { isProductOrderable } from '../services/barcodeGuard';
 import { cartLineKey, type VariantSelection } from '../services/variantSelection';
 import { normalizeSaleUnit, packPriceFor, resolveSellingUnit, sellingFactor } from '../services/productPricing';
+import { formatStockUnits, stockUnitsOfLine } from '../services/stockUnits';
 import { sendInvoiceToPowerAutomate } from '../services/powerAutomateService';
 import {
   fetchTargetsFromGoogleSheetUrl,
@@ -6613,10 +6614,11 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         };
       }
 
-      if (cartonsToAdd > totalAvailable) {
+      // المقارنة بوحدات المخزون الكاملة: كراتين + قطع ÷ الشدة، مش الكراتين الصحيحة بس.
+      if (totalRequiredCartonFraction > totalAvailable + 1e-9) {
         return {
           success: false,
-          message: `⚠️ الكمية المطلوبة (${cartonsToAdd} كرتونة) أكبر من الرصيد المتاح للطلب (${totalAvailable} كرتونة) للصنف (${latestProd.name}).\n(المتاح بالفرع: ${availableInBranch} كرتونة • متاح بأكتوبر: ${availableInWarehouse} كرتونة • محجوز لطلبيات أخرى: ${totalReserved} كرتونة).`
+          message: `⚠️ الكمية المطلوبة (${formatStockUnits(totalRequiredCartonFraction)} كرتونة) أكبر من الرصيد المتاح للطلب (${formatStockUnits(totalAvailable)} كرتونة) للصنف (${latestProd.name}).\n(المتاح بالفرع: ${formatStockUnits(availableInBranch)} كرتونة • متاح بأكتوبر: ${formatStockUnits(availableInWarehouse)} كرتونة • محجوز لطلبيات أخرى: ${formatStockUnits(totalReserved)} كرتونة).`
         };
       }
     }
@@ -6982,7 +6984,8 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       ) {
         inv.items.forEach((item) => {
           const current = reservedPiecesByProduct.get(item.productId) || 0;
-          reservedPiecesByProduct.set(item.productId, current + (item.cartonCount || 0));
+          // الحجز بوحدات المخزون: كراتين + قطع ÷ الشدة (القطع بتتحجز كسر كرتونة).
+          reservedPiecesByProduct.set(item.productId, current + stockUnitsOfLine(item));
         });
       }
     });
@@ -7474,7 +7477,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         return prev.map((p) => {
           const cartItem = cartByCurrentId.get(p.id);
           if (!cartItem) return p;
-          const cartonUnits = cartItem.cartonCount;
+          const cartonUnits = stockUnitsOfLine(cartItem);
 
           if (cartItem.fulfillFromMainWarehouse) {
             const mainUnits = Math.min(cartonUnits, Math.max(0, p.mainWarehouseReserved));
@@ -7752,7 +7755,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
               name: invItem.productName,
             } as Product);
           if (!product) return { success: false, message: `الصنف (${invItem.productName}) غير موجود في المخزون` };
-          const requested = Math.max(0, invItem.cartonCount || 0);
+          const requested = Math.max(0, stockUnitsOfLine(invItem));
           const branchAvailable = Math.max(0, getBranchStockForProduct(product, inv.branchName));
           const mainAvailable = Math.max(0, product.mainWarehouseActual);
           const branch = Math.min(requested, branchAvailable);
@@ -7995,32 +7998,33 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         return prev.map((p) => {
           const invItem = rejectItemsByCurrentId.get(p.id);
           if (!invItem) return p;
+          const restoreUnits = stockUnitsOfLine(invItem);
           const updatedBranchStocks = p.branchStocks ? { ...p.branchStocks } : undefined;
           if (invItem.fulfilledFrom === 'main_warehouse') {
             if (updatedBranchStocks) {
               for (const bKey of Object.keys(updatedBranchStocks)) {
                 if (isBranchMatch(bKey, 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)', { allowUnassigned: false })) {
-                  updatedBranchStocks[bKey] = (updatedBranchStocks[bKey] || 0) + invItem.cartonCount;
+                  updatedBranchStocks[bKey] = (updatedBranchStocks[bKey] || 0) + restoreUnits;
                 }
               }
             }
             return {
               ...p,
               branchStocks: updatedBranchStocks || p.branchStocks,
-              mainWarehouseReserved: p.mainWarehouseReserved + invItem.cartonCount,
+              mainWarehouseReserved: p.mainWarehouseReserved + restoreUnits,
             };
           } else {
             if (updatedBranchStocks && inv.branchName) {
               for (const bKey of Object.keys(updatedBranchStocks)) {
                 if (isBranchMatch(bKey, inv.branchName, { allowUnassigned: false })) {
-                  updatedBranchStocks[bKey] = (updatedBranchStocks[bKey] || 0) + invItem.cartonCount;
+                  updatedBranchStocks[bKey] = (updatedBranchStocks[bKey] || 0) + restoreUnits;
                 }
               }
             }
             return {
               ...p,
               branchStocks: updatedBranchStocks || p.branchStocks,
-              branchStockReserved: p.branchStockReserved + invItem.cartonCount,
+              branchStockReserved: p.branchStockReserved + restoreUnits,
             };
           }
         });
@@ -8276,7 +8280,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           prev.map((p) => {
             const item = itemsByCurrentId.get(p.id);
             if (!item) return p;
-            const qty = item.cartonCount;
+            const qty = stockUnitsOfLine(item);
             if (item.fulfilledFrom === 'main_warehouse') {
               return {
                 ...p,
@@ -8335,7 +8339,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           prev.map((p) => {
             const item = pendingItemsByCurrentId.get(p.id);
             if (!item) return p;
-            const qty = item.cartonCount;
+            const qty = stockUnitsOfLine(item);
             return {
               ...p,
               branchStockReserved: p.branchStockReserved + qty,

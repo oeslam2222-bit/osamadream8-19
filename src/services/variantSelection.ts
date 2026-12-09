@@ -120,6 +120,26 @@ export function variantSizes(
   return out;
 }
 
+/**
+ * وحدات البيع الممكنة للصنف من بياناته نفسه (لما مفيش صفوف باركود محمّلة).
+ *   طقم   → «طقم» بس (الشدة مش بتضرب الكمية).
+ *   قطعة  → «قطعة» بس.
+ *   غير كده: شدة أكبر من 1 → «كرتونة» و«قطعة»، وشدة 1 → «قطعة».
+ * الهدف إن المندوب يشوف ويختار الوحدة اللي هتروح لـDynamics، مش افتراضي صامت.
+ */
+export function productSaleUnits(input: {
+  saleUnit?: string | null;
+  cartonQuantity?: number | null;
+  factor?: number | null;
+}): VariantSaleUnit[] {
+  const declared = String(input?.saleUnit ?? '').trim();
+  if (declared === 'طقم') return ['طقم'];
+  if (declared === 'قطعة') return ['قطعة'];
+  const factor = Number(input?.cartonQuantity ?? input?.factor ?? 1);
+  if (declared === 'كرتونة' || (Number.isFinite(factor) && factor > 1)) return ['كرتونة', 'قطعة'];
+  return ['قطعة'];
+}
+
 /** اختيار مبدئي: أول وحدة، وأي لون/مقاس لوحيد فقط (غير الوحيد يحتاج اختيار صريح). */
 export function defaultVariantSelection(
   variants: BarcodeVariantOption[] | null | undefined,
