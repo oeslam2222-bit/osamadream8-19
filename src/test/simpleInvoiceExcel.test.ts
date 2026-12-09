@@ -13,20 +13,30 @@ const inv = (over: Partial<Invoice> = {}): Invoice => ({
 } as unknown as Invoice);
 
 describe('فاتورة Invoice Excel مبسطة', () => {
-  it('الأعمدة: كود/اسم/وحدة/عدد/سعر قطعة/سعر شدة/إجمالي سطر + إجمالي المبلغ', () => {
+  it('الأعمدة: كود/كود موحد/اسم/وحدة/عدد/سعر قطعة/سعر شدة/إجمالي سطر + إجمالي المبلغ', () => {
     const rows = buildSimpleInvoiceRows(inv());
     const header = rows.find((r) => r[0] === 'كود الصنف')!;
-    expect(header).toEqual(['كود الصنف', 'اسم الصنف', 'الوحدة', 'العدد', 'سعر القطعة', 'سعر الشدة (الكرتونة)', 'إجمالي السطر']);
+    expect(header).toEqual([
+      'كود الصنف',
+      'الكود الموحد',
+      'اسم الصنف',
+      'الوحدة',
+      'العدد',
+      'سعر القطعة',
+      'سعر الشدة (الكرتونة)',
+      'إجمالي السطر',
+    ]);
     const data = rows.find((r) => r[0] === '1000067')!;
-    expect(data[1]).toBe('توابل 7003');
-    expect(data[2]).toBe('طقم');       // الوحدة
-    expect(data[3]).toBe(5);           // العدد
-    expect(data[4]).toBe(1300);        // مبلغ القطعة
-    expect(data[5]).toBe(5200);        // مبلغ الشدة (الكرتونة)
-    expect(data[6]).toBe(6500);        // إجمالي السطر
+    expect(data[1]).toBe('');         // الكود الموحد (غير موجود في الصنف)
+    expect(data[2]).toBe('توابل 7003');
+    expect(data[3]).toBe('طقم');       // الوحدة
+    expect(data[4]).toBe(5);           // العدد
+    expect(data[5]).toBe(1300);        // مبلغ القطعة
+    expect(data[6]).toBe(5200);        // مبلغ الشدة (الكرتونة)
+    expect(data[7]).toBe(6500);        // إجمالي السطر
     const total = rows[rows.length - 1];
     expect(total[0]).toBe('إجمالي المبلغ');
-    expect(total[6]).toBe(6500);
+    expect(total[7]).toBe(6500);
   });
 
   it('مفيش باركود في أي خلية', () => {
@@ -38,7 +48,7 @@ describe('فاتورة Invoice Excel مبسطة', () => {
 
   it('الإجمالي المعتمد من Dynamics يُفضَّل لو موجود', () => {
     const rows = buildSimpleInvoiceRows(inv({ estimatedGrandTotal: 1, dynamicsGrandTotal: 6500 } as any));
-    expect(rows[rows.length - 1][6]).toBe(6500);
+    expect(rows[rows.length - 1][7]).toBe(6500);
   });
 
   it('بسيطة: مفيش صفوف تنسيق/صور؛ والحقول الأساسية موجودة', () => {

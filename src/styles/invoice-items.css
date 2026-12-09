@@ -40,8 +40,8 @@ html.dark .ord-stat--disc b { color: #fca5a5; }
 .ord-items .ord-items__table tbody tr:last-child td { border-bottom: 0; }
 /* عمود اسم الصنف أوسع، وعمود الإجمالي بلون المرحلة */
 .ord-items .ord-items__table td:nth-child(3) { min-width: 220px; line-height: 1.5; }
-.ord-items .ord-items__table td:nth-child(8) { color: var(--ist); font-weight: 800; }
-html.dark .ord-items .ord-items__table td:nth-child(8) { color: color-mix(in srgb, var(--ist) 60%, #ffffff); }
+.ord-items .ord-items__table td:nth-child(7) { color: var(--ist); font-weight: 800; }
+html.dark .ord-items .ord-items__table td:nth-child(7) { color: color-mix(in srgb, var(--ist) 60%, #ffffff); }
 .ord-items .ord-items__table td:nth-child(1),
 .ord-items .ord-items__table td:nth-child(2) { color: var(--app-text-muted); }
 

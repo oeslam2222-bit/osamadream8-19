@@ -3,8 +3,8 @@ import { Package } from 'lucide-react';
 import '../styles/invoice-items.css';
 import { Invoice, InvoiceItem } from '../types';
 import { formatCurrency } from '../services/invoiceService';
-import { normalizeSaleUnit, saleUnitLabel } from '../services/productPricing';
 import { cleanProductCode } from '../services/excelService';
+import { orderedSalesQuantity, saleUnitOf, salesPriceForUnit } from '../services/orderUnitPricing';
 
 interface InvoiceItemsTableProps {
   invoice: Invoice | null;
@@ -15,26 +15,26 @@ interface InvoiceItemsTableProps {
 const itemTotalValue = (item: InvoiceItem): number =>
   Number(item.netTotal || item.totalPrice || item.totalBeforeTax || 0) || 0;
 
-const itemQuantityLabel = (item: InvoiceItem): string => {
-  const cartons = Number(item.cartonCount || 0);
-  const pieces = Number(item.pieceCount || 0);
-  // اسم الوحدة من عمود "الوحدة" (طقم / كرتونة / قطعة) — الافتراضي كرتونة.
-  const norm = normalizeSaleUnit(item.saleUnit) ?? 'carton';
-  // لو الوحدة "قطعة" فالحزمة نفسها كرتونة (شدة) فيها عدة قطع — تسميتها "قطعة"
-  // كانت بتطلع "1 قطعة + 8 قطعة" لصنف هو كرتونة + 8 قطع، والصحيح "1 كرتونة + 8 قطعة".
-  const unit = norm === 'piece' ? 'كرتونة' : saleUnitLabel(norm);
-  const label = [
-    cartons > 0 ? `${cartons} ${unit}` : null,
-    pieces > 0 ? `${pieces} قطعة` : null,
-  ].filter(Boolean).join(' + ');
-  return label || item.quantityDescription || '—';
-};
+/**
+ * مدخلات حساب الوحدة من سطر الفاتورة. سعر الكرتونة الفعلي (appliedPrice)
+ * بيغلب pricePerCarton عشان يعرض السعر المعتمد في الطلبية (بعد خصم العرض).
+ */
+const unitPricingInput = (item: InvoiceItem) => ({
+  ...item,
+  saleUnit: item.saleUnit ?? item.product?.saleUnit,
+  cartonQuantity: item.cartonQuantity,
+  factor: item.cartonQuantity,
+  pricePerCarton: Number(item.appliedPrice || item.pricePerCarton || 0),
+  pricePerPiece: Number(item.pricePerPiece || 0),
+  unitPrice: Number(item.unitPrice || 0),
+});
 
 /**
  * جدول الأصناف (المنتجات) بتاع الفاتورة/الأمر — الأعمدة:
- * الكود · الكود الموحد · اسم الصنف · الكمية/القطع · الكرتونة ·
- * السعر/القطعة · السعر/الكرتونة · إجمالي الفاتورة · الخصم
+ * الكود · الكود الموحد · اسم الصنف · الوحدة (طقم/قطعة/كرتونة) · العدد ·
+ * سعر الوحدة · إجمالي السطر · الخصم.
  *
+ * الباركود سري ولا يظهر في الجدول (لا للمندوب ولا للعميل).
  * الوضع بين فل كرت وغامق مالوش مشكلة — كل الأسطح والنصوص من توكنز الثيم.
  */
 export const InvoiceItemsTable: React.FC<InvoiceItemsTableProps> = ({ invoice, bare = false }) => {
@@ -69,42 +69,42 @@ export const InvoiceItemsTable: React.FC<InvoiceItemsTableProps> = ({ invoice, b
                 <th className="p-2.5 text-center whitespace-nowrap">الكود</th>
                 <th className="p-2.5 text-center whitespace-nowrap">الكود الموحد</th>
                 <th className="p-2.5 text-right whitespace-nowrap">اسم الصنف</th>
-                <th className="p-2.5 text-center whitespace-nowrap">الكمية/القطع</th>
-                <th className="p-2.5 text-center whitespace-nowrap">الكرتونة</th>
-                <th className="p-2.5 text-center whitespace-nowrap">السعر/القطعة</th>
-                <th className="p-2.5 text-center whitespace-nowrap">السعر/الكرتونة</th>
-                <th className="p-2.5 text-center whitespace-nowrap">إجمالي الفاتورة</th>
+                <th className="p-2.5 text-center whitespace-nowrap">الوحدة</th>
+                <th className="p-2.5 text-center whitespace-nowrap">العدد</th>
+                <th className="p-2.5 text-center whitespace-nowrap">سعر الوحدة</th>
+                <th className="p-2.5 text-center whitespace-nowrap">إجمالي السطر</th>
                 <th className="p-2.5 text-center whitespace-nowrap">الخصم</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-[var(--tg-line)]">
               {items.map((item, idx) => {
-                const cartons = Number(item.cartonCount || 0);
-                const pieces = Number(item.pieceCount || 0);
-                const pricePerCarton =
-                  Number(item.pricePerCarton ?? item.appliedPrice ?? item.unitPrice ?? 0) || 0;
+                const input = unitPricingInput(item);
+                const unit = saleUnitOf(input);
+                const quantity = orderedSalesQuantity(input);
+                const unitPrice = salesPriceForUnit(input);
+                const unified = item.unifiedCode || item.product?.unifiedCode;
                 return (
                   <tr key={`${item.productCode || ''}-${idx}`} className="hover:bg-slate-50 dark:hover:bg-white/5 transition">
                     <td className="p-2.5 text-center font-mono font-bold text-[var(--tg-ink)]">
                       {cleanProductCode(item.productCode || '')}
                     </td>
                     <td className="p-2.5 text-center font-mono font-bold text-[var(--tg-ink)]">
-                      {item.unifiedCode || item.product?.unifiedCode || '—'}
+                      {unified || '—'}
                     </td>
-                    <td className="p-2.5 font-black text-[var(--tg-ink)]">{item.productName || 'صنف غير مسمى'}</td>
+                    <td className="p-2.5 font-black text-[var(--tg-ink)]">
+                      {item.productName || 'صنف غير مسمى'}
+                      {item.color && (
+                        <span className="text-[10px] font-normal text-[var(--tg-muted)] mr-1.5">({item.color})</span>
+                      )}
+                    </td>
+                    <td className="p-2.5 text-center font-bold text-[var(--tg-ink)] whitespace-nowrap">{unit}</td>
                     <td className="p-2.5 text-center font-bold text-[var(--tg-ink)] tabular-nums whitespace-nowrap">
-                      {itemQuantityLabel(item)}
+                      {quantity}
                     </td>
-                    <td className="p-2.5 text-center font-bold text-[var(--tg-ink)] tabular-nums">
-                      {cartons > 0 ? cartons : '—'}
+                    <td className="p-2.5 text-center font-mono font-bold text-[var(--tg-ink)] tabular-nums whitespace-nowrap">
+                      {unitPrice ? formatCurrency(unitPrice) : '—'}
                     </td>
-                    <td className="p-2.5 text-center font-mono font-bold text-[var(--tg-ink)] tabular-nums">
-                      {item.pricePerPiece ? formatCurrency(item.pricePerPiece) : '—'}
-                    </td>
-                    <td className="p-2.5 text-center font-mono font-bold text-[var(--tg-ink)] tabular-nums">
-                      {pricePerCarton ? formatCurrency(pricePerCarton) : '—'}
-                    </td>
-                    <td className="p-2.5 text-center font-black text-[var(--tg-ink)] tabular-nums">
+                    <td className="p-2.5 text-center font-black text-[var(--tg-ink)] tabular-nums whitespace-nowrap">
                       {formatCurrency(itemTotalValue(item))}
                     </td>
                     <td className="p-2.5 text-center font-bold text-rose-600 tabular-nums">

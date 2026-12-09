@@ -37,7 +37,7 @@ import {
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
-import { Customer, Invoice, PaymentMethod, Product } from '../types';
+import { CartItem, Customer, Invoice, PaymentMethod, Product } from '../types';
 import { ProductImage } from './ProductImage';
 import { CustomerSearchSelect } from './CustomerSearchSelect';
 import { formatCurrency } from '../services/invoiceService';
@@ -59,6 +59,37 @@ interface OrderBuilderModalProps {
   onInvoiceCreated: (invoice: Invoice) => void;
   initialCustomer?: Customer | null;
 }
+
+/**
+ * سطر «أصناف الطلبية» = بند السلة كما هو. ممنوع دمج الوحدات أو الألوان:
+ * كل بند في السلة يمثل باركود/وحدة/لون مستقل، والباركود نفسه سري ولا يظهر هنا.
+ * الدوال دي بس بتحوّل تخزين السلة (كراتين + قطع) لوحدة البيع الحقيقية للعرض.
+ */
+const orderRowUnit = (item: CartItem): 'طقم' | 'قطعة' | 'كرتونة' => {
+  const unit = normalizeSaleUnit(item.product.saleUnit);
+  if (unit === 'set') return 'طقم';
+  if (unit === 'piece') return 'قطعة';
+  if (unit === 'carton') return 'كرتونة';
+  return (item.product.cartonQuantity || item.product.factor || 1) <= 1 ? 'قطعة' : 'كرتونة';
+};
+
+const orderRowQuantity = (item: CartItem): number => {
+  const unit = orderRowUnit(item);
+  if (unit === 'كرتونة') return Number(item.cartonCount || 0);
+  if (unit === 'قطعة') {
+    return Number(
+      item.totalPieces ??
+        (Number(item.cartonCount || 0) * (item.product.cartonQuantity || item.product.factor || 1) +
+          Number(item.pieceCount || 0)),
+    );
+  }
+  return Number(item.cartonCount || 0) + Number(item.pieceCount || 0);
+};
+
+const orderRowUnitPrice = (item: CartItem): number => {
+  if (orderRowUnit(item) === 'قطعة') return Number(item.pricePerPiece || 0);
+  return Number(item.unitPrice || 0);
+};
 
 /**
  * خانة بحث الكتالوج — معزولة عن باقي المودال عمدًا (أداء موبايل).
@@ -434,6 +465,10 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
   const summary = useMemo(() => {
     return getCartSummary(0);
   }, [getCartSummary]);
+
+  // «أصناف الطلبية»: سطر لكل بند في السلة. كل بند = باركود/وحدة/لون مستقل،
+  // وبدون أي دمج بين الوحدات (الباتش اللي كان بيدمج بالكود اتشال).
+  const orderRows = cart;
 
   // Special promo savings summary across cart items
   const promoSavingsSummary = useMemo(() => {
@@ -946,17 +981,6 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                                   {item.product.name}
                                 </div>
                                 <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
-                                  {/* Product Code */}
-                                  <span className="app-badge neutral font-mono">
-                                    كود: {item.product.code}
-                                  </span>
-                                  {/* Unified Code */}
-                                  {item.product.unifiedCode && (
-                                    <span className="app-badge neutral font-mono">
-                                      <span>الموحد:</span>
-                                      <span>{item.product.unifiedCode.replace('#', '')}</span>
-                                    </span>
-                                  )}
                                   {/* Factor */}
                                   <span className="app-badge neutral text-[10px]">
                                     الشدة: {item.cartonQuantity} ق
@@ -1431,12 +1455,12 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                 {/* Items Compact Recap */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] t-muted">
-                    <span>أصناف الطلبية ({cart.length} أصناف):</span>
+                    <span>أصناف الطلبية ({orderRows.length} أصناف):</span>
                     <span className="t-warn font-bold app-num">{summary.totalCartons} كرتونة • {summary.totalPieces} قطعة</span>
                   </div>
 
                   {/* Single Unified Invoice & Shortage Notice */}
-                  {cart.some((it) => (it.cartonCount || 0) > getBranchStockForProduct(it.product, activeBranch)) && (
+                  {orderRows.some((it) => (it.cartonCount || 0) > getBranchStockForProduct(it.product, activeBranch)) && (
                     <div className="panel-warn p-2.5 rounded-[var(--app-btn-radius)] border flex items-start gap-2 text-xs">
                       <Truck className="w-4 h-4 t-warn shrink-0 mt-0.5" />
                       <div className="text-[11px] leading-relaxed">
@@ -1446,51 +1470,69 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                     </div>
                   )}
 
-                  <div className="max-h-44 overflow-y-auto divide-y divide-slate-border-soft bg-slate-light rounded-[var(--app-btn-radius)] p-2 border border-[var(--app-line)]">
-                    {cart.map((item, i) => {
-                      const bStock = getBranchStockForProduct(item.product, activeBranch);
-                      const isShortage = (item.cartonCount || 0) > bStock;
-                      const shortageQty = isShortage ? (item.cartonCount || 0) - Math.max(0, bStock) : 0;
-                      const itemPromo = resolveProductPromotion(item.product, promotions);
+                  <div className="max-h-60 overflow-auto rounded-[var(--app-btn-radius)] border border-[var(--app-line)] bg-slate-light">
+                    <table className="w-full min-w-[620px] text-right text-[11px]" dir="rtl">
+                      <thead>
+                        <tr className="bg-slate-100 dark:bg-white/5">
+                          <th className="p-2 font-black text-[var(--app-ink)] whitespace-nowrap text-center">الكود</th>
+                          <th className="p-2 font-black text-[var(--app-ink)] whitespace-nowrap text-center">الكود الموحد</th>
+                          <th className="p-2 font-black text-[var(--app-ink)] text-right">اسم الصنف</th>
+                          <th className="p-2 font-black text-[var(--app-ink)] whitespace-nowrap text-center">الوحدة</th>
+                          <th className="p-2 font-black text-[var(--app-ink)] whitespace-nowrap text-center">العدد</th>
+                          <th className="p-2 font-black text-[var(--app-ink)] whitespace-nowrap text-center">السعر</th>
+                          <th className="p-2 font-black text-[var(--app-ink)] whitespace-nowrap text-left">الإجمالي</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-border-soft">
+                        {orderRows.map((item, i) => {
+                          const bStock = getBranchStockForProduct(item.product, activeBranch);
+                          const isShortage = (item.cartonCount || 0) > bStock;
+                          const itemPromo = resolveProductPromotion(item.product, promotions);
+                          const unified = item.product.unifiedCode
+                            ? `#${String(item.product.unifiedCode).replace('#', '')}`
+                            : '—';
 
-                      return (
-                        <div key={i} className="py-2 flex items-center justify-between gap-2 text-xs">
-                          <div className="truncate flex-1 min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <div className="font-bold text-[var(--app-ink)] truncate">{item.product.name}</div>
-                              {itemPromo.hasPromo && (
-                                <span className="tg-special-discount-badge shrink-0">
-                                  خصم خاص -{itemPromo.discountPercentage}%
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-1.5 text-[10px] t-muted font-mono mt-0.5 flex-wrap">
-                              <span>كود: {item.product.code}</span>
-                              {item.product.unifiedCode && (
-                                <span className="t-navy">#{item.product.unifiedCode.replace('#', '')}</span>
-                              )}
-                              {isShortage ? (
-                                <span className="app-badge warn text-[10px] font-sans">
-                                  <span>🏷️ طلب توريد أكتوبر</span>
-                                  <span>({shortageQty} ك)</span>
-                                </span>
-                              ) : (
-                                <span className="app-badge ok text-[10px] font-sans">
-                                  ✓ متوفر بالفرع
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="t-muted text-center app-num px-2 shrink-0">
-                            {item.cartonCount > 0 && <span className="t-warn">{item.cartonCount} ك </span>}
-                            {item.pieceCount > 0 && <span className="t-navy">{item.pieceCount} ق</span>}
-                          </div>
-                          <div className="dream-amt t-navy text-left w-20 shrink-0">
-                            {formatCurrency(item.totalPrice)}
-                          </div>
-                        </div>
-                      );
-                    })}
+                          return (
+                            <tr key={i} className="hover:bg-slate-50 dark:hover:bg-white/5">
+                              <td className="p-2 font-mono font-bold text-[var(--app-ink)] whitespace-nowrap text-center">
+                                {item.product.code || '—'}
+                              </td>
+                              <td className="p-2 font-mono font-bold text-[var(--app-ink)] whitespace-nowrap text-center">
+                                {unified}
+                              </td>
+                              <td className="p-2 font-bold text-[var(--app-ink)] min-w-[170px]">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span>{item.product.name}</span>
+                                  {item.product.color && (
+                                    <span className="text-[10px] font-normal t-muted">({item.product.color})</span>
+                                  )}
+                                  {itemPromo.hasPromo && (
+                                    <span className="tg-special-discount-badge shrink-0">
+                                      خصم خاص -{itemPromo.discountPercentage}%
+                                    </span>
+                                  )}
+                                  {isShortage && (
+                                    <span className="app-badge warn text-[9px] font-sans">طلب توريد أكتوبر</span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="p-2 text-center font-bold text-[var(--app-ink)] whitespace-nowrap">
+                                {orderRowUnit(item)}
+                              </td>
+                              <td className="p-2 text-center font-bold app-num text-[var(--app-ink)] whitespace-nowrap">
+                                {orderRowQuantity(item)}
+                              </td>
+                              <td className="p-2 text-center font-mono text-[var(--app-ink)] whitespace-nowrap">
+                                {formatCurrency(orderRowUnitPrice(item))}
+                              </td>
+                              <td className="p-2 text-left font-black dream-amt t-navy whitespace-nowrap">
+                                {formatCurrency(item.totalPrice)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               </div>

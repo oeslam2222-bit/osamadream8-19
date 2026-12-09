@@ -585,6 +585,7 @@ export async function createOrderCopyPdfDocument(
     <tr>
       <td style="${td};text-align:center">${i + 1}</td>
       <td style="${td};font-family:monospace">${escHtml(l.itemNumber)}</td>
+      <td style="${td};font-family:monospace;text-align:center">${escHtml(l.unifiedCode || '—')}</td>
       <td style="${td}">${escHtml(l.productName)}</td>
       <td style="${td};text-align:center">${escHtml(l.unit)}</td>
       <td style="${td};text-align:center">${escHtml(String(l.quantity))}</td>
@@ -619,7 +620,7 @@ export async function createOrderCopyPdfDocument(
 
       <table style="width:100%;border-collapse:collapse;margin-top:8px">
         <thead><tr>
-          <th style="${th}">#</th><th style="${th}">كود الصنف</th><th style="${th}">الصنف</th>
+          <th style="${th}">#</th><th style="${th}">كود الصنف</th><th style="${th}">الكود الموحد</th><th style="${th}">الصنف</th>
           <th style="${th}">الوحدة</th><th style="${th}">الكمية</th><th style="${th}">السعر</th><th style="${th}">الإجمالي</th>
           ${showBarcode ? `<th style="${th}">باركود</th>` : ''}
         </tr></thead>

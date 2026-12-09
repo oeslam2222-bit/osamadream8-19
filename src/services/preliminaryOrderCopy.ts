@@ -43,6 +43,8 @@ export type OrderCopyStage = 'preliminary' | 'final_approved' | 'official_invoic
 
 export interface OrderCopyLine {
   itemNumber: string;
+  /** الكود الموحد (للعرض فقط — زي كود الصنف). */
+  unifiedCode?: string;
   productName: string;
   unit: SaleUnitLabel | string;
   /** الكمية كما ستُرسل (بالوحدة) — للنسخة المبدئية من التطبيق، للنهائية من Dynamics. */
@@ -113,6 +115,7 @@ function unitLabelOf(raw: unknown): SaleUnitLabel | string {
 
 export interface MinimalItem {
   productCode?: string;
+  unifiedCode?: string;
   productName?: string;
   saleUnit?: string;
   cartonCount?: number;
@@ -130,7 +133,7 @@ export interface MinimalItem {
   netTotal?: number;
   totalPrice?: number;
   barcode?: string;
-  product?: { code?: string; barcode?: string; saleUnit?: string; name?: string };
+  product?: { code?: string; unifiedCode?: string; barcode?: string; saleUnit?: string; name?: string };
 }
 
 export function lineTotalOf(item: MinimalItem): number {
@@ -198,6 +201,7 @@ export function buildPreliminaryOrderCopy(input: BuildPreliminaryInput): OrderCo
     const lineTotal = round2(lineTotalOf(item));
     return {
       itemNumber: String(item.productCode ?? item.product?.code ?? '').trim(),
+      unifiedCode: String(item.unifiedCode ?? item.product?.unifiedCode ?? '').trim() || undefined,
       productName: String(item.productName ?? item.product?.name ?? '').trim(),
       unit,
       quantity: quantityOf(item, unit),
@@ -281,6 +285,7 @@ export function buildFinalOrderCopy(input: BuildFinalInput): OrderCopy {
     const lineTotal = round2(num(l.lineAmount) ?? round2(unitPrice * quantity));
     return {
       itemNumber,
+      unifiedCode: pre?.unifiedCode,
       productName: String(l.lineDescription ?? pre?.productName ?? '').trim(),
       unit,
       quantity,

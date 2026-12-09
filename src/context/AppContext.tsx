@@ -131,7 +131,7 @@ import {
   shouldFlagZeroStockShortage,
 } from '../services/stockPolicy';
 import { isProductOrderable } from '../services/barcodeGuard';
-import { packPriceFor, resolveSellingUnit, sellingFactor } from '../services/productPricing';
+import { normalizeSaleUnit, packPriceFor, resolveSellingUnit, sellingFactor } from '../services/productPricing';
 import { sendInvoiceToPowerAutomate } from '../services/powerAutomateService';
 import {
   fetchTargetsFromGoogleSheetUrl,
@@ -6643,15 +6643,21 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     setCart((prev) => {
       // دمج بالهوية مش بالـid: بعد رفع شيت جديد id الصنف ممكن يتغيّر والسلة
       // بتمسك الـid القديم → كان بيتنشأ سطر مكرر بدل دمج الكمية في نفس السطر.
-      // المطابقة بإضافة id → كود → كود موحد (الكود هو مفتاح التفرد الحقيقي).
+      // شرط أساسي: نفس وحدة البيع. الكود الموحد لا يدمج ألوان/وحدات مختلفة —
+      // الكود وحده (أو id) هو هوية السطر، وكل باركود/وحدة/لون يبقى سطره المستقل.
       const isSameLine = (item: CartItem): boolean => {
+        const unitA = normalizeSaleUnit(item.product.saleUnit) ?? 'carton';
+        const unitB = normalizeSaleUnit(latestProd.saleUnit) ?? 'carton';
+        if (unitA !== unitB) return false;
+        // اختلاف اللون = سطر مستقل (لون مختلف = باركود/كود مختلف في D365).
+        const colorA = String(item.product.color || '').trim();
+        const colorB = String(latestProd.color || '').trim();
+        if (colorA && colorB && colorA !== colorB) return false;
+        if (item.product.variantId && latestProd.variantId && item.product.variantId !== latestProd.variantId) return false;
         if (item.product.id === latestProd.id) return true;
         const a = normalizeProductCodeKey(item.product.code);
         const b = normalizeProductCodeKey(latestProd.code);
-        if (a && b) return a === b;
-        const ua = normalizeProductCodeKey(item.product.unifiedCode);
-        const ub = normalizeProductCodeKey(latestProd.unifiedCode);
-        return Boolean(ua && ub && ua === ub);
+        return Boolean(a && b && a === b);
       };
       const existingInCart = prev.find(isSameLine);
 

@@ -1091,65 +1091,18 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
             </div>
           )}
 
-          {/* موبايل: الأصناف كروت بدل جدول 11 عمود (الجدول لسه للويب والطباعة) */}
-          <div className="ein-items-m sm:hidden print:hidden">
-            {invoice.items.map((item, index) => {
-              const unified = item.unifiedCode || (item.product as any)?.unifiedCode;
-              const cQty = item.cartonQuantity || 1;
-              const pPrice = item.pricePerPiece || (cQty > 0 ? Math.round((item.pricePerCarton / cQty) * 100) / 100 : item.pricePerCarton);
-              const bStock = typeof item.branchStockAtOrder === 'number' ? item.branchStockAtOrder : ((item.product as any)?.branchStockActual ?? 0);
-              const oStock = typeof item.octoberStockAtOrder === 'number' ? item.octoberStockAtOrder : ((item.product as any)?.mainWarehouseActual ?? 0);
-              const isShortage = item.isShortage || item.needsOctoberSupply || (item.cartonCount || 0) > bStock;
-              const shortageC = item.shortageCartons && item.shortageCartons > 0 ? item.shortageCartons : Math.max(0, (item.cartonCount || 0) - Math.max(0, bStock));
-              return (
-                <div key={`m-${index}`} className="ein-itemcard">
-                  <div className="ein-itemcard__head">
-                    <span className="ein-itemcard__no">{index + 1}</span>
-                    <div className="min-w-0">
-                      <div className="ein-itemcard__name">
-                        {item.productName}
-                        {item.color ? <span className="ein-itemcard__color"> ({item.color})</span> : null}
-                      </div>
-                      <div className="ein-itemcard__codes">
-                        <span>{item.productCode}</span>
-                        {unified ? <span>#{unified}</span> : null}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="ein-itemcard__grid">
-                    <div><em>الكراتين</em><b>{item.cartonCount} ك</b></div>
-                    <div><em>شدة الكرتونة</em><b>{cQty} ق</b></div>
-                    <div><em>القطع</em><b>{item.pieceCount && item.pieceCount > 0 ? `${item.pieceCount} ق` : '—'}</b></div>
-                    <div><em>سعر القطعة</em><b>{formatCurrency(pPrice)}</b></div>
-                    <div>
-                      <em>سعر الكرتونة</em>
-                      <b>{item.appliedPrice && item.appliedPrice !== item.pricePerCarton ? formatCurrency(item.appliedPrice) : formatCurrency(item.pricePerCarton)}</b>
-                    </div>
-                    <div className="ein-itemcard__net"><em>الصافي</em><b>{formatCurrency(item.netTotal)}</b></div>
-                  </div>
-                  <div className="ein-itemcard__stock">
-                    {!isShortage ? (
-                      <span className="app-badge ok text-[10px]">متوفر بالفرع ✓</span>
-                    ) : oStock > 0 ? (
-                      <span className="app-badge text-[10px]">مخزن أكتوبر ({oStock} ك) • توريد {shortageC} ك</span>
-                    ) : (
-                      <span className="app-badge risk text-[10px]">عجز بالمخازن</span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          {/* جدول أصناف واحد لكل الشاشات (موبايل/تاب/لاب) — مفيش كروت. */}
 
           {/* Items Table */}
-          <div className="hidden sm:block print:block border border-[var(--einv-line)] rounded-2xl overflow-x-auto shadow-xs">
-            <table className="w-full text-right text-xs">
+          <div className="border border-[var(--einv-line)] rounded-2xl overflow-x-auto shadow-xs">
+            <table className="w-full min-w-[920px] text-right text-xs">
               <thead className="bg-slate-900 text-white font-bold">
                 <tr>
                   <th className="p-2.5 text-center w-8">م</th>
                   <th className="p-2.5">كود الصنف</th>
                   <th className="p-2.5 text-center">الكود الموحد</th>
                   <th className="p-2.5">اسم وبيان الصنف</th>
+                  <th className="p-2.5 text-center">الوحدة</th>
                   <th className="p-2.5 text-center">شدة الكرتونة</th>
                   <th className="p-2.5 text-center">عدد الكرتون</th>
                   <th className="p-2.5 text-center">عدد القطع</th>
@@ -1191,6 +1144,9 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
                             </span>
                           )}
                         </div>
+                      </td>
+                      <td className="p-2.5 text-center font-bold text-[var(--einv-ink)] whitespace-nowrap">
+                        {item.saleUnit || (item.product as any)?.saleUnit || 'كرتونة'}
                       </td>
                       <td className="p-2.5 text-center text-[var(--einv-muted)] font-bold">{cQty} ق</td>
                       <td className="p-2.5 text-center font-black tint-brass">

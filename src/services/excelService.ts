@@ -4103,7 +4103,7 @@ export function buildSimpleInvoiceRows(invoice: Invoice): (string | number)[][] 
   rows.push(['التاريخ', invoice.date || '']);
   rows.push(['العملة', cur]);
   rows.push([]);
-  rows.push(['كود الصنف', 'اسم الصنف', 'الوحدة', 'العدد', 'سعر القطعة', 'سعر الشدة (الكرتونة)', 'إجمالي السطر']);
+  rows.push(['كود الصنف', 'الكود الموحد', 'اسم الصنف', 'الوحدة', 'العدد', 'سعر القطعة', 'سعر الشدة (الكرتونة)', 'إجمالي السطر']);
 
   const items = invoice.items || [];
   let grand = 0;
@@ -4119,6 +4119,7 @@ export function buildSimpleInvoiceRows(invoice: Invoice): (string | number)[][] 
     grand += line;
     rows.push([
       String(it.productCode || ''),
+      String(it.unifiedCode || it.product?.unifiedCode || ''),
       String(it.productName || ''),
       unit,
       count,
@@ -4129,7 +4130,7 @@ export function buildSimpleInvoiceRows(invoice: Invoice): (string | number)[][] 
   }
   rows.push([]);
   const total = Number((invoice as any).dynamicsGrandTotal ?? invoice.estimatedGrandTotal ?? (invoice as any).totalAmount ?? grand) || grand;
-  rows.push(['إجمالي المبلغ', '', '', '', '', '', Math.round((total + Number.EPSILON) * 100) / 100]);
+  rows.push(['إجمالي المبلغ', '', '', '', '', '', '', Math.round((total + Number.EPSILON) * 100) / 100]);
   return rows;
 }
 

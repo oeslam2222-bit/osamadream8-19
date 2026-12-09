@@ -132,6 +132,7 @@ const CHIP_CLS: Record<ChipTone, string> = {
 function orderItemToCopyInput(it: Invoice['items'][number]) {
   return {
     productCode: it.productCode,
+    unifiedCode: it.unifiedCode || it.product?.unifiedCode,
     productName: it.productName,
     saleUnit: it.saleUnit,
     cartonCount: it.cartonCount,
@@ -149,7 +150,7 @@ function orderItemToCopyInput(it: Invoice['items'][number]) {
     netTotal: it.netTotal,
     totalPrice: it.totalPrice,
     barcode: it.barcode,
-    product: it.product ? { code: it.product.code, barcode: it.product.barcode, saleUnit: it.product.saleUnit, name: it.product.name } : undefined,
+    product: it.product ? { code: it.product.code, unifiedCode: it.product.unifiedCode, barcode: it.product.barcode, saleUnit: it.product.saleUnit, name: it.product.name } : undefined,
   };
 }
 
