@@ -66,38 +66,89 @@ function isBigValue(value: unknown): boolean {
 export function isStorageQuotaExceeded(): boolean { return _idbQuotaExceeded; }
 export function resetStorageQuotaFlag(): void { _idbQuotaExceeded = false; _idbQuotaTrippedAt = 0; }
 
+type QuotaReclaimer = () => Promise<void>;
+let _quotaReclaimer: QuotaReclaimer | null = null;
+let _reclaimInFlight: Promise<void> | null = null;
+
+/**
+ * يسجّل دالة بتفضّي مساحة (كاش صور، نسخ مستخدمين تانيين...) وبتتنادى تلقائياً
+ * أول ما كتابة تفشل بـ QuotaExceededError، وبعدها الكتابة بتتعاد مرة واحدة.
+ */
+export function setQuotaReclaimer(fn: QuotaReclaimer | null): void {
+  _quotaReclaimer = fn;
+}
+
+function isQuotaError(err: unknown): boolean {
+  const e = err as { name?: string; message?: string } | null;
+  return !!e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''));
+}
+
+async function runReclaimer(): Promise<boolean> {
+  if (!_quotaReclaimer) return false;
+  if (!_reclaimInFlight) {
+    _reclaimInFlight = _quotaReclaimer()
+      .catch((e) => console.warn('[storage] reclaim failed', e))
+      .finally(() => { _reclaimInFlight = null; });
+  }
+  await _reclaimInFlight;
+  return true;
+}
+
+function idbPutOnce<T>(key: string, value: T): Promise<'ok' | 'quota' | 'error'> {
+  return openDB().then(
+    (db) =>
+      new Promise((resolve) => {
+        let tx: IDBTransaction;
+        try {
+          tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).put(value, key);
+        } catch (err) {
+          resolve(isQuotaError(err) ? 'quota' : 'error');
+          return;
+        }
+        let settled = false;
+        const fail = () => {
+          if (settled) return;
+          settled = true;
+          resolve(isQuotaError(tx.error) ? 'quota' : 'error');
+        };
+        tx.oncomplete = () => { settled = true; resolve('ok'); };
+        tx.onerror = fail;
+        tx.onabort = fail;
+      }),
+    (err) => (isQuotaError(err) ? 'quota' : 'error'),
+  );
+}
+
 export async function idbSet<T>(key: string, value: T): Promise<boolean> {
   if (quotaCooling() && isBigValue(value)) return false;
+  let result = await idbPutOnce(key, value);
+  if (result === 'quota') {
+    console.warn('[storage] IndexedDB quota exceeded while writing', key, '— reclaiming space and retrying');
+    if (await runReclaimer()) {
+      result = await idbPutOnce(key, value);
+      if (result === 'ok') resetStorageQuotaFlag();
+    }
+    if (result === 'quota') {
+      tripQuota();
+      console.warn('[storage] IndexedDB quota still exceeded after reclaim:', key);
+    }
+  }
+  return result === 'ok';
+}
+
+/** كل المفاتيح الموجودة في الـstore الرئيسي. */
+export async function idbKeys(): Promise<string[]> {
   try {
     const db = await openDB();
-    return new Promise((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.put(value, key);
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => {
-        const err = tx.error;
-        if (err && (err.name === 'QuotaExceededError' || /quota/i.test(err.message || ''))) {
-          tripQuota();
-          console.warn('[storage] IndexedDB quota exceeded while writing', key);
-        }
-        resolve(false);
-      };
-      tx.onabort = () => {
-        const err = tx.error;
-        if (err && (err.name === 'QuotaExceededError' || /quota/i.test(err.message || ''))) {
-          tripQuota();
-          console.warn('[storage] IndexedDB quota exceeded (abort) while writing', key);
-        }
-        resolve(false);
-      };
+    return await new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).getAllKeys();
+      req.onsuccess = () => resolve((req.result || []).map(String));
+      req.onerror = () => resolve([]);
     });
-  } catch (err: any) {
-    if (err && (err?.name === 'QuotaExceededError' || /quota/i.test(err?.message || ''))) {
-      tripQuota();
-      console.warn('[storage] IndexedDB quota exceeded while opening/writing', key);
-    }
-    return false;
+  } catch {
+    return [];
   }
 }
 
@@ -131,29 +182,51 @@ export async function idbClear(): Promise<boolean> {
   }
 }
 
-const pendingIdbTimers = new Map<string, ReturnType<typeof setTimeout>>();
+interface PendingIdbWrite {
+  timer: ReturnType<typeof setTimeout> | undefined;
+  cancel: () => void;
+}
+
+const pendingIdbWrites = new Map<string, PendingIdbWrite>();
 
 /**
  * Debounced IndexedDB write. Batches rapid state changes (keystrokes, filters,
  * re-renders) into a single write after the data settles. Without this, a
  * 5000-row customer table (~5MB) was written to IDB on every keystroke,
  * blocking the main thread and making the app feel sluggish.
+ *
+ * مهم: الإلغاء بيشتغل حتى **بعد ما الـtimer يشوف** (في فترة الـidle callback):
+ * الكتابة القديمة كانت بتكتب فوق الأحدث لو لغيتها بعد ما الـtimer اشتعل.
  */
 export function debouncedIdbSet<T>(key: string, value: T, delay = 1800): () => void {
-  const existing = pendingIdbTimers.get(key);
-  if (existing) {
-    clearTimeout(existing);
-    pendingIdbTimers.delete(key);
-  }
+  pendingIdbWrites.get(key)?.cancel();
 
   let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const entry: PendingIdbWrite = {
+    get timer() {
+      return timer;
+    },
+    set timer(v) {
+      timer = v;
+    },
+    cancel: () => {
+      cancelled = true;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (pendingIdbWrites.get(key) === entry) pendingIdbWrites.delete(key);
+    },
+  };
+
   const runWrite = () => {
-    pendingIdbTimers.delete(key);
     if (cancelled) return;
     const execute = () => {
-      if (!cancelled) {
-        idbSet(key, value).catch(() => {});
-      }
+      if (cancelled) return;
+      if (pendingIdbWrites.get(key) === entry) pendingIdbWrites.delete(key);
+      idbSet(key, value).catch(() => {});
     };
     if (typeof window !== 'undefined' && typeof (window as any).requestIdleCallback === 'function') {
       (window as any).requestIdleCallback(execute, { timeout: 2500 });
@@ -162,17 +235,19 @@ export function debouncedIdbSet<T>(key: string, value: T, delay = 1800): () => v
     }
   };
 
-  const timer = setTimeout(runWrite, delay);
-  pendingIdbTimers.set(key, timer);
+  timer = setTimeout(runWrite, delay);
+  pendingIdbWrites.set(key, entry);
 
-  return () => {
-    cancelled = true;
-    const active = pendingIdbTimers.get(key);
-    if (active === timer) {
-      clearTimeout(timer);
-      pendingIdbTimers.delete(key);
-    }
-  };
+  return () => entry.cancel();
+}
+
+/**
+ * يلغي فورًا أي كتابة معلّقة للمفتاح — سواء الـtimer لسه شغال أو الـidle
+ * callback مستني. بيستخدم في مسح السلة: التفريغ لازم يوصل التخزين فورًا
+ * وإلا الكتابة القديمة (أو غياب الكتابة) كان بيرجّع السلة في الجلسة الجاية.
+ */
+export function cancelPendingIdbWrite(key: string): void {
+  pendingIdbWrites.get(key)?.cancel();
 }
 
 /**

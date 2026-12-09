@@ -137,6 +137,12 @@ export interface Product {
    * السعر المحسوب = سعر القطعة × الشدة (نفس المعادلة لكل الوحدات).
    */
   saleUnit?: 'طقم' | 'قطعة' | 'كرتونة';
+  /**
+   * الوحدة الصغيرة (عمود "الوحده 2" في الشيت): 'طقم' أو 'قطعة'.
+   * السعر في الشيت = سعر الوحدة دي، والوحدة الكبيرة (saleUnit) = السعر × الشدة.
+   * مثال: كرتونة + طقم → الطقم 975 والكرتونة 975 × 6. فاضية = "قطعة".
+   */
+  smallUnit?: 'طقم' | 'قطعة';
   variantId?: string;                // رقم/معرف الشباك أو اللون في حال كان متغير
   variantName?: string;              // اسم الشباك (مثل: شباك 1، شباك 2، أحمر)
 }
@@ -700,7 +706,6 @@ export interface InvoiceItem {
   productCode: string;
   unifiedCode?: string;              // الكود الموحد (#)
   color?: string;                    // لون الصنف من كتالوج المخزون
-  size?: string;                     // المقاس/الحجم (لو متاح)
   productName: string;
   product?: Product;                 // Reference to full product if available
   itemGroup?: string;
@@ -725,6 +730,8 @@ export interface InvoiceItem {
   notes?: string;
   /** وحدة بيع الصنف (طقم / قطعة / كرتونة) — تُرسل لـDynamics كـ SalesUnitSymbol. */
   saleUnit?: 'طقم' | 'قطعة' | 'كرتونة';
+  /** وحدة الكمية المفردة (pieceCount): 'طقم' أو 'قطعة' — الافتراضي قطعة. */
+  smallUnit?: 'طقم' | 'قطعة';
   /** باركود الصنف المعتمد — يُرسل لـDynamics داخل الحقل `item/itemBarCode`. */
   barcode?: string;
   /** مرجع فريد للسطر داخل الطلبية (Idempotency) — يمنع تكرار السطر عند إعادة المحاولة. */
