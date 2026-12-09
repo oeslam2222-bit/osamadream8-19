@@ -75,6 +75,15 @@ export function orderedQuantityFor(item: any): number {
   const total = toNum(item?.totalUnits) ?? toNum(item?.totalPieces);
 
   if (unit === 'كرتونة') return cartonCount;
+  if (unit === 'طقم') {
+    const small = String(item?.smallUnit ?? item?.product?.smallUnit ?? '').trim();
+    if (small === 'طقم' && cartonCount > 0) return cartonCount;
+    const factor = toNum(item?.cartonQuantity) ?? toNum(item?.factor) ?? 1;
+    if (factor > 1 && cartonCount > 0) return cartonCount;
+    if (total !== undefined) return total;
+    if (cartonCount > 0 && pieceCount === 0) return cartonCount;
+    return pieceCount || cartonCount || 0;
+  }
   if (total !== undefined) return total;
   if (pieceCount > 0) return pieceCount;
   if (cartonCount > 0 && pieceCount === 0) return cartonCount;

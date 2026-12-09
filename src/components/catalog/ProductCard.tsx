@@ -129,15 +129,6 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
   const branchStock = useMemo(() => getProductBranchStock(p, currentActiveBranch), [p, currentActiveBranch]);
   const octoberStock = useMemo(() => p.mainWarehouseActual || 0, [p]);
   const isElectrical = useMemo(() => isProductElectrical(p), [p]);
-  const priceInfo = useMemo(() => resolveDisplayPrice({
-    piecePrice: p.piecePrice ?? p.salesPrice,
-    cartonPrice: p.cartonPrice,
-    factor: p.cartonQuantity ?? p.factor,
-    saleUnit: p.saleUnit,
-  }), [p.piecePrice, p.salesPrice, p.cartonPrice, p.cartonQuantity, p.factor, p.saleUnit]);
-  const promoInfo = useMemo(() => resolveProductPromotion(p, promotions), [p, promotions]);
-  const displayName = useMemo(() => stripPlaceholderText(p.name), [p.name]);
-
   // وحدات/ألوان/مقاسات الباركود المسجّلة للصنف (بدون الباركود نفسه).
   const barcodeVariants = useBarcodeVariants();
   const cardVariants = useMemo(() => variantsForCode(barcodeVariants, p.code), [barcodeVariants, p.code]);
@@ -145,9 +136,30 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
   // وحدات البيع من بيانات الصنف لما مفيش صفوف باركود — المندوب يختار الوحدة
   // بنفسه (كرتونة/قطعة/طقم) عشان اللي يتبعت لـDynamics يكون صح.
   const baseUnits = useMemo(
-    () => (cardVariants.length > 0 ? [] : productSaleUnits({ saleUnit: p.saleUnit, cartonQuantity: p.cartonQuantity, factor: p.factor })),
-    [cardVariants.length, p.saleUnit, p.cartonQuantity, p.factor],
+    () =>
+      cardVariants.length > 0
+        ? []
+        : productSaleUnits({
+            saleUnit: p.saleUnit,
+            smallUnit: p.smallUnit,
+            cartonQuantity: p.cartonQuantity,
+            factor: p.factor,
+          }),
+    [cardVariants.length, p.saleUnit, p.smallUnit, p.cartonQuantity, p.factor],
   );
+  const effectiveCardUnit = selection.saleUnit ?? p.saleUnit;
+  const priceInfo = useMemo(() => resolveDisplayPrice({
+    piecePrice: p.piecePrice ?? p.salesPrice,
+    cartonPrice: p.cartonPrice,
+    factor: p.cartonQuantity ?? p.factor,
+    saleUnit: effectiveCardUnit,
+    smallUnit: p.smallUnit,
+  }), [p.piecePrice, p.salesPrice, p.cartonPrice, p.cartonQuantity, p.factor, effectiveCardUnit, p.smallUnit]);
+  const promoInfo = useMemo(
+    () => resolveProductPromotion({ ...p, saleUnit: effectiveCardUnit }, promotions),
+    [p, effectiveCardUnit, promotions],
+  );
+  const displayName = useMemo(() => stripPlaceholderText(p.name), [p.name]);
   const cartonFactor = Number(p.cartonQuantity ?? p.factor ?? 1) || 1;
   useEffect(() => {
     if (cardVariants.length > 0) return;
@@ -265,13 +277,14 @@ export const ProductCard = React.memo((props: ProductCardProps) => {
         <div className="cat-price flex flex-wrap items-center justify-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400">
           {promoInfo.hasPromo && promoInfo.promoCartonPrice > 0 ? (
             <div className="flex flex-wrap items-center justify-center gap-1.5">
-              {promoInfo.originalCartonPrice > promoInfo.promoCartonPrice && (
+              {(priceInfo.unit === 'piece' ? promoInfo.originalPiecePrice : promoInfo.originalCartonPrice) >
+                (priceInfo.unit === 'piece' ? promoInfo.promoPiecePrice : promoInfo.promoCartonPrice) && (
                 <span className="text-[11px] font-bold line-through text-slate-400">
-                  {formatCurrency(promoInfo.originalCartonPrice)}
+                  {formatCurrency(priceInfo.unit === 'piece' ? promoInfo.originalPiecePrice : promoInfo.originalCartonPrice)}
                 </span>
               )}
               <span className="text-sm font-black text-[#047857] dark:text-emerald-400">
-                {formatCurrency(promoInfo.promoCartonPrice)}
+                {formatCurrency(priceInfo.unit === 'piece' ? promoInfo.promoPiecePrice : promoInfo.promoCartonPrice)}
                 <span className="ml-1 text-[11px] font-normal text-slate-500 dark:text-slate-400">/ {priceInfo.unitLabel}</span>
               </span>
             </div>

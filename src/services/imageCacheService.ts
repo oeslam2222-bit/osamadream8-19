@@ -69,6 +69,7 @@ export async function getCachedImageResponse(url: string): Promise<Response | nu
 export async function cacheImageResponse(url: string, response: Response): Promise<boolean> {
   if (!isCacheSupported()) return false;
   try {
+    if (!response.ok || response.type === 'opaque') return false;
     const cache = await openImageCache();
     // نوّخ نسخة عشان تُستخدم تاني (Response جسمه يستهلك مرة واحدة).
     await cache.put(url, response.clone());
@@ -96,8 +97,10 @@ export async function cacheProductImages(imageUrls: string[]): Promise<{ cached:
           const match = await cache.match(url);
           if (!match) {
             try {
-              const res = await fetch(url, { mode: 'no-cors' });
-              if (res) {
+              // مهم: من غير no-cors — الرد الـopaque بيتحسب ~7MB في الـquota
+              // وده كان السبب الأساسي في QuotaExceededError.
+              const res = await fetch(url);
+              if (res.ok && res.type !== 'opaque') {
                 await cache.put(url, res);
                 successCount++;
               }
@@ -265,11 +268,12 @@ export async function fetchAndCacheImage(url: string): Promise<string | null> {
   try {
     const res = await fetch(url);
     if (!res.ok) return null;
+    const forCache = res.clone(); // لازم قبل قراءة الجسم، وإلا clone() بيفشل
     const blob = await res.blob();
     const blobUrl = URL.createObjectURL(blob);
     await storeImageBlob(url, blob);
     if (isCacheSupported()) {
-      void cacheImageResponse(url, res);
+      void cacheImageResponse(url, forCache);
     }
     return blobUrl;
   } catch {

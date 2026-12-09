@@ -59,15 +59,23 @@ describe('stockUnitsOfLine', () => {
     ).toBe(0.417);
   });
 
-  it('counts sets as whole units', () => {
+  it('counts whole sets and converts loose pieces using factor', () => {
     expect(
       stockUnitsOfLine({
-        cartonCount: 0,
-        pieceCount: 2,
+        cartonCount: 2,
+        pieceCount: 0,
         saleUnit: 'طقم',
         product: { cartonQuantity: 6 },
       }),
     ).toBe(2);
+    expect(
+      stockUnitsOfLine({
+        cartonCount: 1,
+        pieceCount: 3,
+        saleUnit: 'طقم',
+        product: { cartonQuantity: 6 },
+      }),
+    ).toBe(1.5);
   });
 
   it('supports snake_case fields', () => {

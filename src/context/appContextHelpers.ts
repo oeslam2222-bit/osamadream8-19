@@ -4,7 +4,7 @@ import { deduplicateAndMergeCustomers } from '../services/customerDeduplicationS
 import { calculateCustomerFinancials, isSummaryOrTotalRow } from '../services/customerFinancialService';
 import { resolveCustomerDuesValue } from '../services/customerDues';
 import { productIdentityKey, deduplicateProductArray, normalizeProductCodeKey, normalizeVariantCodeKey, productDedupeKey, makeStableProductId } from '../services/productIdentity';
-import { normalizeSaleUnit, resolveProductPricing, saleUnitLabel, stripPlaceholderText } from '../services/productPricing';
+import { normalizeSaleUnit, resolveProductPricing, resolveSmallUnit, saleUnitLabel, stripPlaceholderText } from '../services/productPricing';
 import { applyCustomerSectorHeuristic } from '../services/sectorResolver';
 
 export const STORAGE_KEYS = {
@@ -235,8 +235,11 @@ export const sanitizeStoredImageUrl = (value?: string): string | undefined => {
 export const describeCartQty = (
   bundles: number,
   pieces: number,
-  saleUnit?: string | null
+  saleUnit?: string | null,
+  /** الوحدة الصغيرة (الوحده 2): طقم/قطعة — الافتراضي قطعة. */
+  smallUnit?: string | null
 ): string => {
+  const small = smallUnit === 'طقم' ? 'طقم' : 'قطعة';
   const norm = normalizeSaleUnit(saleUnit) ?? 'carton';
   // الوحدة "قطعة": الحزمة المغلّفة **كرتونة** (شدة) فيها `cartonQuantity` قطع،
   // ومش قطعة واحدة — تسميتها باسم الوحدة كانت بتولّد نص غلط زي
@@ -245,9 +248,9 @@ export const describeCartQty = (
   const unit = norm === 'piece' ? 'كرتونة' : saleUnitLabel(norm);
   const b = Math.max(0, bundles || 0);
   const p = Math.max(0, pieces || 0);
-  if (b > 0 && p > 0) return `${b} ${unit} و ${p} قطعة`;
+  if (b > 0 && p > 0) return `${b} ${unit} و ${p} ${small}`;
   if (b > 0) return `${b} ${unit}`;
-  return `${p} قطعة`;
+  return `${p} ${small}`;
 };
 
 export const sanitizeProducts = (list: Product[]): Product[] => {
@@ -296,18 +299,20 @@ export const sanitizeProducts = (list: Product[]): Product[] => {
       0
     );
 
-    // قاعدة التسعير الواحدة (سعر القطعة × الشدة = سعر الكرتونة). لو الصنف شدة 1
-    // يبقى سعر القطعة = سعر الكرتونة، ومفيش معنى لـ"سعر كرتونة" تاني.
+    // قاعدة التسعير الواحدة (سعر القطعة × الشدة = سعر الكرتونة/الطقم).
     const pricing = resolveProductPricing({
       piecePrice: savedPiecePrice,
       cartonPrice: savedCartonPrice,
       factor: cartonQty,
+      saleUnit: p.saleUnit,
     });
     const { piecePrice, cartonPrice } = pricing;
 
     const rawPromo = Number(p.promoPrice || p.offerPrice || 0);
-    // سعر العرض سارٍ فقط إذا كان أكبر من سعر القطعة الفردية وأقل من سعر الكرتونة
+    // سعر العرض سارٍ فقط إذا كان أكبر من سعر القطعة الفردية وأقل من سعر الكرتونة/الطقم
     const cleanPromo = rawPromo > piecePrice && rawPromo < cartonPrice ? rawPromo : undefined;
+
+    const resolvedUnit = saleUnitLabel(normalizeSaleUnit(p.saleUnit) ?? 'carton');
 
     const normalized: Product = {
       ...p,
@@ -326,7 +331,8 @@ export const sanitizeProducts = (list: Product[]): Product[] => {
       cartonPrice,
       piecePrice,
       // وحدة البيع: أي قيمة فاضية أو غريبة → "كرتونة" تلقائيًا (طلب المستخدم).
-      saleUnit: saleUnitLabel(normalizeSaleUnit(p.saleUnit) ?? 'carton'),
+      saleUnit: resolvedUnit,
+      smallUnit: resolveSmallUnit(p.smallUnit, resolvedUnit),
       promoPrice: cleanPromo,
       offerPrice: cleanPromo,
     };

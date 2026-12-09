@@ -5,7 +5,8 @@ import { inferCustomerSector, BRANCHES } from '../data/branchDefinitions';
 import { DEFAULT_CLOUDINARY_CONFIG, normalizeCloudinaryConfig } from '../services/cloudinaryService';
 import { ADMIN_LEVEL_ROLES } from '../services/roleAccess';
 import { clearCachedImages } from '../services/imageCacheService';
-import { idbClear, idbDelete, idbGet, idbSet, debouncedIdbSet, cancelPendingIdbWrite, safeLocalStorageSet, isStorageQuotaExceeded } from '../services/storageService';
+import { idbClear, idbDelete, idbGet, idbSet, debouncedIdbSet, cancelPendingIdbWrite, safeLocalStorageSet, isStorageQuotaExceeded, setQuotaReclaimer } from '../services/storageService';
+import { runStorageMaintenance, requestPersistentStorage, logStorageEstimate } from '../services/storageMaintenance';
 import { appendAuditLog, clearAuditLogsStorage, createAuditLog, getAuditLogs } from '../services/auditLogService';
 import {
   doesCustomerBelongToBranch,
@@ -2479,6 +2480,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: false, syncedCount: 0 };
       }
     });
+
+  // صيانة التخزين: تنضيف كاش الصور/المستخدمين السابقين وتفضية تلقائية عند امتلاء المساحة.
+  useEffect(() => {
+    const uid = currentUser?.id ?? null;
+    setQuotaReclaimer(() => runStorageMaintenance({ currentUserId: uid, aggressive: true }).then(() => undefined));
+    const t = setTimeout(() => {
+      void requestPersistentStorage();
+      void runStorageMaintenance({ currentUserId: uid }).then(logStorageEstimate);
+    }, 4000);
+    return () => {
+      clearTimeout(t);
+      setQuotaReclaimer(null);
+    };
+  }, [currentUser?.id]);
 
   /**
    * ترقيم الطلبيات: DRM-<سنة>-<المندوب>-<مسلسل>. المسلسل كان بيتحسب من الطلبيات
@@ -6547,6 +6562,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     // كرتونة = الكرتونة فيها الشدة وحدة.
     const selling = resolveSellingUnit({
       saleUnit: latestProd.saleUnit,
+      smallUnit: latestProd.smallUnit,
       piecePrice: latestProd.piecePrice,
       cartonPrice: latestProd.cartonPrice,
       factor: cartonQty,
@@ -6705,7 +6721,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
                 pricePerPiece: piecePrice,
                 totalPrice,
                 orderType: 'carton',
-                quantityDescription: describeCartQty(newCartonCount, newPieceCount, enrichedProd.saleUnit),
+                quantityDescription: describeCartQty(newCartonCount, newPieceCount, enrichedProd.saleUnit, enrichedProd.smallUnit),
                 fulfillFromMainWarehouse:
                   shouldFlagZeroStockShortage() &&
                   availableInBranch < newCartonCount + newPieceCount / salesFactor &&
@@ -6729,7 +6745,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
             unitPrice: appliedCartonPrice,
             pricePerPiece: piecePrice,
             totalPrice,
-            quantityDescription: describeCartQty(cartonsToAdd, piecesToAdd, enrichedProd.saleUnit),
+            quantityDescription: describeCartQty(cartonsToAdd, piecesToAdd, enrichedProd.saleUnit, enrichedProd.smallUnit),
             fulfillFromMainWarehouse:
               shouldFlagZeroStockShortage() &&
               availableInBranch < totalRequiredCartonFraction &&
@@ -6753,6 +6769,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         // سعر الوحدة اللي بتتباع (طقم/قطعة = سعر الوحدة، كرتونة = الشدة × السعر).
         const selling = resolveSellingUnit({
           saleUnit: merged.product.saleUnit,
+          smallUnit: merged.product.smallUnit,
           piecePrice: merged.product.piecePrice,
           cartonPrice: merged.product.cartonPrice,
           factor: cartonQty,
@@ -6786,7 +6803,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         const totalPrice = (safeCartonCount * appliedCartonPrice) + (safePieceCount * piecePrice);
         const totalUnits = (safeCartonCount * selling.quantityFactor) + safePieceCount;
 
-        const desc = describeCartQty(safeCartonCount, safePieceCount, merged.product.saleUnit);
+        const desc = describeCartQty(safeCartonCount, safePieceCount, merged.product.saleUnit, merged.product.smallUnit);
 
         return {
           ...merged,
@@ -6809,12 +6826,12 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
   };
 
   const clearCart = () => {
+    cartRef.current = [];
     setCart([]);
-    // التفريغ لازم يوصل التخزين **فورًا** مش بعد debounce + idle callback:
-    // لو التطبيق اتقفل/اتعمل reload قبل الكتابة المؤجلة، السلة القديمة كانت
-    // بترجع في الجلسة الجاية والمستخدم بيشوف "منتجات في السلة" بعد عمل الطلبية.
+    // التفريغ لازم يمسح المفتاح فورًا (Delete شغال حتى عند امتلاء المساحة):
+    // لو اتأجل أو اتمسح بـ [] بس مع QuotaExceededError كانت السلة القديمة بترجع.
     cancelPendingIdbWrite(STORAGE_KEYS.CART);
-    idbSet(STORAGE_KEYS.CART, []).catch(() => {});
+    idbDelete(STORAGE_KEYS.CART).catch(() => {});
   };
 
   /**
@@ -6846,8 +6863,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
     cart.forEach((item) => {
       const cQty = item.product.cartonQuantity || 1;
-      // الطقم: عدد الأطقم بدون ضرب في الشدة؛ الكرتونة/القطعة: الكمية × الشدة.
-      const factor = sellingFactor(item.product.saleUnit, cQty);
+      const factor = sellingFactor(item.product.saleUnit, cQty, item.product.smallUnit);
       totalCartons += item.cartonCount;
       totalPieces += (item.cartonCount * factor) + (item.pieceCount || 0);
       subtotal += item.totalPrice;
@@ -7232,15 +7248,32 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
         const cartonQty = currentProd.cartonQuantity || item.product.cartonQuantity || 1;
         // الوحدة/اللون/المقاس زي ما اتختاروا على كارت الصنف (مش افتراض من الأصناف).
         const effectiveSaleUnit = item.product.saleUnit || currentProd.saleUnit;
+        const effectiveSmallUnit = item.product.smallUnit || currentProd.smallUnit;
         // سعر ومعامل الوحدة اللي بتتباع — نفس قاعدة السلة والكتالوج.
         const selling = resolveSellingUnit({
           saleUnit: effectiveSaleUnit,
+          smallUnit: effectiveSmallUnit,
           piecePrice: currentProd.piecePrice,
           cartonPrice: currentProd.cartonPrice,
           factor: cartonQty,
         });
-        const appliedCartonPrice = currentProd.promoPrice && currentProd.promoPrice > 0 ? currentProd.promoPrice : packPriceFor(selling);
-        const piecePrice = currentProd.piecePrice && currentProd.piecePrice > 0 ? currentProd.piecePrice : (selling.quantityFactor > 0 ? Math.round((appliedCartonPrice / selling.quantityFactor) * 100) / 100 : appliedCartonPrice);
+        const scopedPromos = filterPromotionsForUser(promotionsRef.current, currentUserRef.current, products);
+        const promoInfo = resolveProductPromotion(
+          { ...currentProd, saleUnit: effectiveSaleUnit, smallUnit: effectiveSmallUnit },
+          scopedPromos
+        );
+        const appliedCartonPrice =
+          promoInfo.hasPromo && promoInfo.promoCartonPrice > 0
+            ? promoInfo.promoCartonPrice
+            : currentProd.promoPrice && currentProd.promoPrice > 0 && !(effectiveSmallUnit === 'طقم' && effectiveSaleUnit === 'طقم')
+              ? currentProd.promoPrice
+              : packPriceFor(selling);
+        const piecePrice =
+          promoInfo.hasPromo && promoInfo.promoPiecePrice > 0
+            ? promoInfo.promoPiecePrice
+            : currentProd.piecePrice && currentProd.piecePrice > 0
+              ? currentProd.piecePrice
+              : (selling.quantityFactor > 0 ? Math.round((appliedCartonPrice / selling.quantityFactor) * 100) / 100 : appliedCartonPrice);
         
         const cCount = item.cartonCount || 0;
         const pCount = item.pieceCount || 0;
@@ -7261,7 +7294,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           : 'متوفر بالفرع';
 
         // الوحدة اللي بيتباع بيها الصنف: طقم / قطعة / كرتونة (الافتراضي كرتونة).
-        const smartDesc = describeCartQty(cCount, pCount, effectiveSaleUnit);
+        const smartDesc = describeCartQty(cCount, pCount, effectiveSaleUnit, effectiveSmallUnit);
 
         return {
           productId: currentProd.id,
@@ -7272,6 +7305,7 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           productName: currentProd.name,
           // الوحدة المختارة للسطر (طقم / قطعة / كرتونة) — بتتبعت لـDynamics.
           saleUnit: effectiveSaleUnit || 'كرتونة',
+          smallUnit: effectiveSmallUnit,
           cartonCount: cCount,
           pieceCount: pCount,
           cartonQuantity: cartonQty,

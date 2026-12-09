@@ -8,7 +8,7 @@ import { isSummaryOrTotalRow } from './customerFinancialService';
 import { resolveCustomerDuesValue } from './customerDues';
 import { parseNumericValue } from './numericParsing';
 import { invoiceIssueGate } from './invoiceIssueGate';
-import { detectSaleUnit, normalizeSaleUnit, resolveProductPricing, saleUnitLabel, stripPlaceholderText } from './productPricing';
+import { detectSaleUnit, normalizeSaleUnit, resolveProductPricing, resolveSmallUnit, saleUnitLabel, stripPlaceholderText } from './productPricing';
 import {
   cleanProductCode,
   extractCodeFromProductName,
@@ -251,6 +251,7 @@ export function parseRawRowsToProducts(rawRows: any[]): {
     salesPrice: -1,
     cartonPrice: -1,
     saleUnit: -1,
+    smallUnit: -1,
     branchName: -1,
     imageUrl: -1,
     barcode: -1,
@@ -406,6 +407,14 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       norm.includes('wholesaleprice')
     ) {
       colMap.cartonPrice = idx;
+    }
+    // 6a. شيت الوحدتين: "الوحده 1" = الوحدة الكبيرة، "الوحده 2" = الوحدة الصغيرة
+    // (اللي السعر مكتوب بيها).
+    else if (/^(?:الوحده|الوحدة|وحده|وحدة|unit)[_\-]?1$/.test(norm)) {
+      colMap.saleUnit = idx;
+    }
+    else if (/^(?:الوحده|الوحدة|وحده|وحدة|unit)[_\-]?2$/.test(norm)) {
+      colMap.smallUnit = idx;
     }
     // 6b. وحدة البيع (الوحدة / Unit / نوع الوحدة) — طقم / قطعة / كرتونة.
     // لازم يتقرأ قبل fallback "القطعة/الاسم" عشان "الوحدة" ما تتسجّلش كاسم منتج.
@@ -965,6 +974,8 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       cartonPrice: cartonPrice,
       // وحدة البيع: طقم / قطعة / كرتونة. لو الخلية فاضية أو قيمة مش معروفة → كرتونة تلقائيًا.
       saleUnit: saleUnitLabel(normalizeSaleUnit(getVal(colMap.saleUnit)) ?? 'carton'),
+      // الوحدة الصغيرة (الوحده 2): طقم/قطعة — السعر مكتوب بيها، والكبيرة = السعر × الشدة.
+      smallUnit: resolveSmallUnit(getVal(colMap.smallUnit), getVal(colMap.saleUnit)),
       branchName: normalizeExcelBranchName(getVal(colMap.branchName)),
       imageUrl: rawImg || undefined,
       cloudinaryPublicId: code,
@@ -1384,17 +1395,17 @@ export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
     const cCount = item.cartonCount || 0;
     const pCount = item.pieceCount || 0;
     const saleUnit = String(item.saleUnit || 'كرتونة');
-    // طقم: عدد الأطقم بدون ضرب في الشدة — كرتونة/قطعة: الكمية × الشدة.
-    const qtyFactor = saleUnit === 'طقم' ? 1 : cartonQty;
+    const smallUnit = String((item as any).smallUnit || (item.product as any)?.smallUnit || '');
+    const isSmallSet = saleUnit === 'طقم' && smallUnit === 'طقم';
+    // الطقم زي الكرتونة: إجمالي القطع = عدد الأطقم × الشدة + القطع المفردة (ما عدا طقم كوحدة صغرى في كرتونة+طقم).
+    const qtyFactor = isSmallSet ? 1 : cartonQty;
     const totalPcs = item.totalUnits || item.totalPieces || cCount * qtyFactor + pCount;
     const netValue = item.netTotal ?? item.totalPrice ?? item.totalBeforeTax;
-    // سعر الوحدة اللي بتتباع:
-    //   طقم   → سعر الطقم (appliedPrice) — مش سعر القطعة المخزّن في pricePerPiece
-    //   قطعة  → سعر القطعة
-    //   كرتونة → سعر الكرتونة
     const unitPrice =
       saleUnit === 'طقم'
-        ? Number(item.appliedPrice || item.pricePerCarton || 0)
+        ? (isSmallSet
+            ? Number(item.appliedPrice || item.pricePerPiece || 0)
+            : Number(item.appliedPrice || item.pricePerCarton || 0))
         : saleUnit === 'قطعة'
           ? Number(
               item.pricePerPiece ||
@@ -1418,6 +1429,7 @@ export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '@' },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '@' },
+      { alignment: { horizontal: 'right', vertical: 'center', wrapText: true }, border, font: { sz: 11, bold: true }, fill: zebraFill },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '#,##0' },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '#,##0' },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '#,##0' },

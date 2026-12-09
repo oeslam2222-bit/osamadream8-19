@@ -7,6 +7,7 @@ import {
   packPriceFor,
   resolveSaleUnitOrDefault,
   resolveSellingUnit,
+  resolveSmallUnit,
   saleUnitLabel,
   sellingFactor,
 } from '../services/productPricing';
@@ -60,18 +61,31 @@ describe('وحدة البيع (طقم / قطعة / كرتونة)', () => {
   });
 
   describe('isBundledSaleUnit', () => {
-    it('الكرتونة وحدها هي اللي بتتضرب في الشدة', () => {
+    it('الكرتونة والطقم بيتضربوا في الشدة، والقطعة لأ', () => {
       expect(isBundledSaleUnit('piece')).toBe(false);
       expect(isBundledSaleUnit('carton')).toBe(true);
-      expect(isBundledSaleUnit('set')).toBe(false);
+      expect(isBundledSaleUnit('set')).toBe(true);
       expect(isBundledSaleUnit(null)).toBe(false);
     });
   });
 
   describe('resolveSellingUnit — سعر ومعامل الوحدة اللي بتتباع', () => {
-    it('طقم: سعر الطقم كما هو، والكمية عدد الأطقم (بدون شدة)', () => {
-      const r = resolveSellingUnit({ saleUnit: 'طقم', piecePrice: 1300, factor: 6 });
-      expect(r.unitPrice).toBe(1300);
+    it('طقم: زي الكرتونة — سعر الطقم = سعر القطعة × الشدة', () => {
+      const r = resolveSellingUnit({ saleUnit: 'طقم', piecePrice: 90, factor: 6 });
+      expect(r.unitPrice).toBe(540);
+      expect(r.quantityFactor).toBe(6);
+      expect(r.unitLabel).toBe('طقم');
+    });
+
+    it('صنف 1000419: طقم بقطعة 170 وشدة 8 = 1360', () => {
+      const r = resolveSellingUnit({ saleUnit: 'طقم', piecePrice: 170, factor: 8 });
+      expect(r.unitPrice).toBe(1360);
+      expect(r.quantityFactor).toBe(8);
+    });
+
+    it('صنف كرتونة + طقم (1005946): اختيار "طقم" كوحدة صغرى يعطي سعر الطقم 975 بدون ضرب في الشدة ومعامل 1', () => {
+      const r = resolveSellingUnit({ saleUnit: 'طقم', smallUnit: 'طقم', piecePrice: 975, factor: 6 });
+      expect(r.unitPrice).toBe(975);
       expect(r.quantityFactor).toBe(1);
       expect(r.unitLabel).toBe('طقم');
     });
@@ -88,10 +102,13 @@ describe('وحدة البيع (طقم / قطعة / كرتونة)', () => {
       expect(r.quantityFactor).toBe(6);
     });
 
-    it('sellingFactor: طقم 1، والباقي الشدة', () => {
-      expect(sellingFactor('طقم', 6)).toBe(1);
+    it('sellingFactor: الشدة لكل الوحدات إلا طقم كوحدة صغرى = 1', () => {
+      expect(sellingFactor('طقم', 6)).toBe(6);
+      expect(sellingFactor('طقم', 6, 'طقم')).toBe(1);
       expect(sellingFactor('قطعة', 6)).toBe(6);
       expect(sellingFactor('كرتونة', 6)).toBe(6);
+      expect(resolveSmallUnit('طقم', 'كرتونة')).toBe('طقم');
+      expect(resolveSmallUnit('قطعة', 'طقم')).toBe('قطعة');
     });
   });
 
@@ -99,7 +116,6 @@ describe('وحدة البيع (طقم / قطعة / كرتونة)', () => {
     it('قطعة (شدة 6): الحزمة = 6 × 100 = 600 — مش 100', () => {
       const s = resolveSellingUnit({ saleUnit: 'قطعة', piecePrice: 100, factor: 6 });
       expect(packPriceFor(s)).toBe(600);
-      // نفس معادلة السلة/الفاتورة: عدد الحزم × سعر الحزمة + القطع المفردة × سعر القطعة
       const packs = 1;
       const loose = 0;
       expect(packs * packPriceFor(s) + loose * s.unitPrice).toBe(600);
@@ -111,10 +127,15 @@ describe('وحدة البيع (طقم / قطعة / كرتونة)', () => {
       expect(packPriceFor(s)).toBe(100);
     });
 
-    it('طقم: الحزمة = سعر الطقم (بدون ضرب في الشدة)', () => {
-      const s = resolveSellingUnit({ saleUnit: 'طقم', piecePrice: 1300, factor: 6 });
+    it('طقم: الحزمة = سعر الطقم = الشدة × سعر القطعة', () => {
+      const s = resolveSellingUnit({ saleUnit: 'طقم', piecePrice: 90, factor: 6 });
+      expect(packPriceFor(s)).toBe(540);
+      expect(1 * packPriceFor(s) + 2 * (s.unitPrice / s.quantityFactor)).toBe(720);
+    });
+
+    it('طقم بشدة 1: السعر زي ما هو (مفيش تغيير)', () => {
+      const s = resolveSellingUnit({ saleUnit: 'طقم', piecePrice: 1300, factor: 1 });
       expect(packPriceFor(s)).toBe(1300);
-      expect(2 * packPriceFor(s)).toBe(2600);
     });
 
     it('كرتونة: الحزمة = سعر الكرتونة = الشدة × سعر القطعة', () => {
@@ -133,10 +154,11 @@ describe('وحدة البيع (طقم / قطعة / كرتونة)', () => {
       expect(r.unitLabel).toBe('كرتونة');
     });
 
-    it('طقم: السعر هو سعر الطقم نفسه — مفيش ضرب في الشدة', () => {
-      const r = resolveDisplayPrice({ piecePrice: 1300, factor: 6, saleUnit: 'طقم' });
-      expect(r.displayPrice).toBe(1300);
-      expect(r.cartonPrice).toBe(1300);
+    it('طقم: سعر القطعة 90 × شدة 6 = 540', () => {
+      const r = resolveDisplayPrice({ piecePrice: 90, factor: 6, saleUnit: 'طقم' });
+      expect(r.piecePrice).toBe(90);
+      expect(r.displayPrice).toBe(540);
+      expect(r.cartonPrice).toBe(540);
       expect(r.unitLabel).toBe('طقم');
       expect(r.unit).toBe('set');
     });

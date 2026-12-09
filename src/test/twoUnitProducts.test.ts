@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { parseRawRowsToProducts } from '../services/excelService';
-import { packPriceFor, resolveSellingUnit, resolveSmallUnit } from '../services/productPricing';
+import { packPriceFor, resolveDisplayPrice, resolveSellingUnit, resolveSmallUnit } from '../services/productPricing';
 import { describeCartQty } from '../context/appContextHelpers';
 import { orderedSalesQuantity, salesPriceForUnit } from '../services/orderUnitPricing';
+import { productSaleUnits } from '../services/variantSelection';
+import { orderedQuantityFor } from '../../supabase/functions/_shared/d365Payload';
 
 /**
  * قاعدة الوحدتين (شيت "الوحده 1" / "الوحده 2"):
@@ -20,20 +22,25 @@ describe('شيت الوحدتين', () => {
     const p = parseOne('كرتونة', 'طقم');
     expect(p.saleUnit).toBe('كرتونة');
     expect(p.smallUnit).toBe('طقم');
-    const s = resolveSellingUnit({ saleUnit: p.saleUnit, piecePrice: p.piecePrice, cartonPrice: p.cartonPrice, factor: p.cartonQuantity });
+    const s = resolveSellingUnit({ saleUnit: p.saleUnit, smallUnit: p.smallUnit, piecePrice: p.piecePrice, cartonPrice: p.cartonPrice, factor: p.cartonQuantity });
     expect(packPriceFor(s)).toBe(5850);
     expect(p.piecePrice).toBe(975);
     expect(describeCartQty(2, 3, p.saleUnit, p.smallUnit)).toBe('2 كرتونة و 3 طقم');
     expect(p.barcode).toBe('1002012345673');
+    // سلكتور الوحدات يعرض كرتونة + طقم، واختيار الطقم يعرض 975 بمعامل 1
+    expect(productSaleUnits(p)).toEqual(['كرتونة', 'طقم']);
+    const smallSetCard = resolveDisplayPrice({ saleUnit: 'طقم', smallUnit: p.smallUnit, piecePrice: p.piecePrice, cartonPrice: p.cartonPrice, factor: p.cartonQuantity });
+    expect(smallSetCard.displayPrice).toBe(975);
   });
 
   it('طقم + قطعة: القطعة 975 والطقم 5850', () => {
     const p = parseOne('طقم', 'قطعة');
     expect(p.saleUnit).toBe('طقم');
     expect(p.smallUnit).toBe('قطعة');
-    const s = resolveSellingUnit({ saleUnit: p.saleUnit, piecePrice: p.piecePrice, factor: p.cartonQuantity });
+    const s = resolveSellingUnit({ saleUnit: p.saleUnit, smallUnit: p.smallUnit, piecePrice: p.piecePrice, factor: p.cartonQuantity });
     expect(packPriceFor(s)).toBe(5850);
     expect(describeCartQty(1, 2, p.saleUnit, p.smallUnit)).toBe('1 طقم و 2 قطعة');
+    expect(productSaleUnits(p)).toEqual(['طقم', 'قطعة']);
   });
 
   it('وحدة واحدة (طقم بس): الطقم = السعر × الشدة', () => {
@@ -58,23 +65,28 @@ describe('شيت الوحدتين', () => {
     expect(old.smallUnit).toBeUndefined();
   });
 
-  it('Dynamics: سطر كرتونة + طقم → الكراتين بسعر الكرتونة، والأطقم المفردة في piece_count', () => {
+  it('Dynamics: سطر كرتونة + طقم → الكراتين بسعر الكرتونة، والأطقم في piece_count أو كـ طقم منفرد', () => {
     const line = { saleUnit: 'كرتونة', smallUnit: 'طقم', cartonCount: 2, pieceCount: 3, cartonQuantity: 6, pricePerPiece: 975, pricePerCarton: 5850, appliedPrice: 5850 };
     expect(orderedSalesQuantity(line)).toBe(2);
     expect(salesPriceForUnit(line)).toBe(5850);
+    expect(orderedQuantityFor(line)).toBe(2);
+
+    const setLine = { saleUnit: 'طقم', smallUnit: 'طقم', cartonCount: 3, pieceCount: 0, cartonQuantity: 6, totalUnits: 3, pricePerPiece: 975, appliedPrice: 975 };
+    expect(orderedSalesQuantity(setLine)).toBe(3);
+    expect(salesPriceForUnit(setLine)).toBe(975);
+    expect(orderedQuantityFor(setLine)).toBe(3);
   });
 });
 
 describe('صنف 1000419 (مج كافية 1025 مينا 4 ق): طقم، القطعة 170، الشدة 8', () => {
-  it('الكارت والفاتورة: الطقم = 170 × 8 = 1360، والقطعة 170', async () => {
-    const { resolveDisplayPrice } = await import('../services/productPricing');
+  it('الكارت والفاتورة: الطقم = 170 × 8 = 1360، والقطعة 170', () => {
     const card = resolveDisplayPrice({ piecePrice: 170, cartonPrice: 1360, factor: 8, saleUnit: 'طقم' });
     expect(card.displayPrice).toBe(1360);
     expect(card.unitLabel).toBe('طقم');
     const selling = resolveSellingUnit({ saleUnit: 'طقم', piecePrice: 170, cartonPrice: 1360, factor: 8 });
-    // 1 طقم + 0 قطعة (زي الصورة) = 1360 — و 1 طقم + 2 قطعة = 1360 + 340
     expect(1 * packPriceFor(selling)).toBe(1360);
     expect(1 * packPriceFor(selling) + 2 * 170).toBe(1700);
+    expect(orderedQuantityFor({ saleUnit: 'طقم', cartonCount: 2, cartonQuantity: 8, totalUnits: 16 })).toBe(2);
   });
 
   it('حتى لو الداتا القديمة متخزن فيها سعر الكرتونة = سعر القطعة', () => {

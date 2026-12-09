@@ -22,7 +22,7 @@ import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
 import { Customer, Invoice } from '../types';
 import { formatCurrency } from '../services/invoiceService';
-import { normalizeSaleUnit, saleUnitLabel } from '../services/productPricing';
+import { normalizeSaleUnit, saleUnitLabel, smallUnitLabel } from '../services/productPricing';
 import { ProductImage } from './ProductImage';
 
 interface ModernCartDrawerProps {
@@ -326,19 +326,26 @@ export const ModernCartDrawer: React.FC<ModernCartDrawerProps> = ({
             ) : (
               cart.map((item) => {
                 const p = item.product;
-                // الوحدة الحقيقية للصنف (طقم / قطعة / كرتونة) — مش "كرتونة" ثابتة.
+                // الوحدة الحقيقية للصنف (طقم / قطعة / كرتونة) — مع دعم نظام الوحدتين (كرتونة + طقم).
                 const unit = normalizeSaleUnit(p.saleUnit) ?? 'carton';
+                const small = normalizeSaleUnit(p.smallUnit);
+                const isSmallSetLine = unit === 'set' && small === 'set';
                 const unitLabel = saleUnitLabel(unit);
                 const isPieceUnit = unit === 'piece';
                 const packSize = Math.max(1, Number(item.cartonQuantity || p.cartonQuantity || p.factor || 1) || 1);
                 // الوحدة "قطعة": العدّاد بالقطع (الحزمة المغلّفة = الشدة قطعة).
-                // "طقم"/"كرتونة": العدّاد بعدد الأطقم/الكراتين.
+                // "طقم"/"كرتونة": العدّاد بعدد الأطقم/الكراتين (عند كرتونة+طقم: الطقم معامله 1).
                 const count = isPieceUnit
                   ? item.cartonCount * packSize + (item.pieceCount || 0)
                   : item.cartonCount;
                 const perUnitPrice = isPieceUnit
                   ? item.pricePerPiece || (packSize > 0 ? item.unitPrice / packSize : item.unitPrice)
                   : item.unitPrice;
+                const packSubtitle = isSmallSetLine
+                  ? `وحدة البيع: طقم (شدة الكرتونة ${packSize})`
+                  : packSize > 1
+                    ? `الشدة: ${packSize} ${smallUnitLabel(p.smallUnit) === 'طقم' ? 'طقم' : 'ق'}`
+                    : 'قطعة';
 
                 return (
                   <div
@@ -360,7 +367,7 @@ export const ModernCartDrawer: React.FC<ModernCartDrawerProps> = ({
                         {p.name}
                       </div>
                       <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                        كود: {p.code} • {packSize > 1 ? `الشدة: ${packSize} ق` : 'قطعة'}
+                        كود: {p.code} • {packSubtitle}
                       </div>
                       <div className="text-xs font-black text-[var(--app-ok-text)] mt-1 tabular-nums">
                         {formatCurrency(perUnitPrice)} ج <span className="text-[10px] text-slate-400 font-normal">/ {unitLabel}</span>

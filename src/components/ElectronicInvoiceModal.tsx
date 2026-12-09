@@ -1116,7 +1116,19 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
                 {invoice.items.map((item, index) => {
                   const unified = item.unifiedCode || (item.product as any)?.unifiedCode;
                   const cQty = item.cartonQuantity || 1;
+                  const saleUnit = String(item.saleUnit || (item.product as any)?.saleUnit || 'كرتونة');
+                  const smallUnit = String((item as any).smallUnit || (item.product as any)?.smallUnit || '');
+                  const isSmallSet = saleUnit === 'طقم' && smallUnit === 'طقم';
+                  const smallAbbr = smallUnit === 'طقم' ? 'طقم' : 'ق';
                   const pPrice = item.pricePerPiece || (cQty > 0 ? Math.round((item.pricePerCarton / cQty) * 100) / 100 : item.pricePerCarton);
+                  const displayBundlePrice =
+                    saleUnit === 'قطعة' || isSmallSet
+                      ? Number(item.appliedPrice || pPrice)
+                      : Number(item.appliedPrice || item.pricePerCarton || (pPrice * cQty));
+                  const hasRealDiscount =
+                    saleUnit !== 'قطعة' &&
+                    !isSmallSet &&
+                    Boolean(item.appliedPrice && item.pricePerCarton && item.appliedPrice < item.pricePerCarton && item.appliedPrice !== pPrice);
                   const bStock = typeof item.branchStockAtOrder === 'number' ? item.branchStockAtOrder : ((item.product as any)?.branchStockActual ?? 0);
                   const oStock = typeof item.octoberStockAtOrder === 'number' ? item.octoberStockAtOrder : ((item.product as any)?.mainWarehouseActual ?? 0);
                   const isShortage = item.isShortage || item.needsOctoberSupply || (item.cartonCount || 0) > bStock;
@@ -1146,26 +1158,26 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
                         </div>
                       </td>
                       <td className="p-2.5 text-center font-bold text-[var(--einv-ink)] whitespace-nowrap">
-                        {item.saleUnit || (item.product as any)?.saleUnit || 'كرتونة'}
+                        {saleUnit}
                       </td>
                       <td className="p-2.5 text-center text-[var(--einv-muted)] font-bold">{cQty} ق</td>
                       <td className="p-2.5 text-center font-black tint-brass">
-                        {item.cartonCount} ك
+                        {saleUnit === 'قطعة' ? `${item.totalUnits || item.pieceCount || 0} ق` : `${item.cartonCount} ${saleUnit === 'طقم' ? 'طقم' : 'ك'}`}
                       </td>
                       <td className="p-2.5 text-center font-bold text-[var(--einv-ink)] font-mono">
-                        {item.pieceCount && item.pieceCount > 0 ? `${item.pieceCount} ق` : '—'}
+                        {item.pieceCount && item.pieceCount > 0 ? `${item.pieceCount} ${smallAbbr}` : '—'}
                       </td>
                       <td className="p-2.5 text-left font-mono text-[var(--einv-muted)] text-[11px]">
                         {formatCurrency(pPrice)}
                       </td>
                       <td className="p-2.5 text-left font-bold text-[var(--einv-ink-strong)] font-mono">
-                        {item.appliedPrice && item.appliedPrice !== item.pricePerCarton ? (
+                        {hasRealDiscount ? (
                           <div>
                             <span className="t-risk font-black block">{formatCurrency(item.appliedPrice)}</span>
                             <span className="text-[10px] text-[var(--einv-soft)] line-through">{formatCurrency(item.pricePerCarton)}</span>
                           </div>
                         ) : (
-                          formatCurrency(item.pricePerCarton)
+                          formatCurrency(displayBundlePrice)
                         )}
                       </td>
                       <td className="p-2.5 text-left font-black text-[var(--einv-ink-strong)] font-mono bg-[var(--app-ok-tint)]">

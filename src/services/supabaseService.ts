@@ -4,7 +4,7 @@ import { pickUserColumns, sanitizeSupervisorId } from './userRowPayload';
 import { resolveCustomerBalanceValue, resolveCustomerDuesValue } from './customerDues';
 import { idbGet, idbSet } from './storageService';
 import { normalizeArabicText } from './arabicMatchingService';
-import { normalizeSaleUnit, saleUnitLabel } from './productPricing';
+import { normalizeSaleUnit, resolveSmallUnit, saleUnitLabel } from './productPricing';
 import { parseNumericValue } from './numericParsing';
 import { classifyError, handleSupabaseError, withRetry, isOfflineNow, isSlowConnection, NetworkErrorType } from './networkErrorHandler';
 import { APP_VERSION, notifyOutdatedClient } from './clientVersion';
@@ -4204,6 +4204,7 @@ function buildProductComparableSig(p: Product): string {
     // وحدة البيع لازم تكون في التوقيع: لو اتغيّرت لوحدها (كرتونة → طقم)
     // والباقي زي ما هو، الصنف كان بيتخطى ويُكتب بدون التغيير.
     p.saleUnit || 'كرتونة',
+    p.smallUnit || '',
   ]);
 }
 
@@ -4444,6 +4445,9 @@ export async function saveProductsToSupabase(
           branch_name: p.branchName || null,
           // وحدة البيع (طقم / قطعة / كرتونة) — الافتراضي "كرتونة".
           sale_unit: p.saleUnit || 'كرتونة',
+          // الوحدة الصغيرة (الوحده 2). لو العمود لسه مش موجود في القاعدة،
+          // الحفظ بيشيله لوحده ويكمل (rememberMissingColumn).
+          small_unit: p.smallUnit || null,
           updated_at: nowIso,
         };
     };
@@ -4870,6 +4874,7 @@ function mapProductTableRow(p: any): Product {
     branchStocks: p.branch_stocks || p.branchStocks || undefined,
     // وحدة البيع: أي قيمة ناقصة أو غريبة → "كرتونة".
     saleUnit: saleUnitLabel(normalizeSaleUnit(p.sale_unit ?? p.saleUnit) ?? 'carton'),
+    smallUnit: resolveSmallUnit(p.small_unit ?? p.smallUnit, p.sale_unit ?? p.saleUnit),
     sector: p.sector || (
       `${p.item_group || ''} ${p.category || ''} ${p.department || ''} ${p.family_name || ''} ${p.name || ''}`.includes('كهرب')
         ? 'electrical'
@@ -6307,7 +6312,7 @@ const PRODUCTS_SELECT_COLUMNS = [
   'classification', 'piece_price', 'carton_price', 'image_url', 'cloudinary_public_id',
   // ⚠️ `barcode` مقصود إنه مش موجود: الباركود سري ومقروء بـ service_role فقط
   // (product_barcodes). المتصفح بياخد `has_barcode` كعلم boolean بس.
-  'has_barcode', 'barcode_approved', 'unified_code', 'branch_stocks', 'sector', 'branch_name', 'sale_unit', 'updated_at', 'created_at',
+  'has_barcode', 'barcode_approved', 'unified_code', 'branch_stocks', 'sector', 'branch_name', 'sale_unit', 'small_unit', 'updated_at', 'created_at',
 ].join(',');
 
 export async function fetchProductsIncremental(

@@ -6,9 +6,6 @@
  * فوراً، عشان محدش يحجز نفس الكمية مرتين. لما الرصيد الجديد يترفع (اليوم
  * التالي) الحجوزات بتتصفر تلقائياً، لأن الرصيد الجديد طالع من السيستم وفيه
  * الطلبيات المعتمدة متخصمة، والمش معتمدة بترجع للمتاح.
- *
- * الرصيد متسجل بالكراتين، فالقطع بتتحسب كسر كرتونة: 6 قطع بشدة 4 = 1.5 ك.
- * الحجز للعرض والتحذير بس، ومش بيمنع عمل الطلبية (stockPolicy).
  */
 import type { Invoice, OrderStatus, Product } from '../types';
 
@@ -23,14 +20,11 @@ const NON_RESERVING_STATUSES: ReadonlySet<OrderStatus> = new Set<OrderStatus>([
 export const MAIN_WAREHOUSE_KEY = '__main_warehouse__';
 
 export interface ProductReservation {
-  /** كراتين (ممكن كسر) محجوزة لكل فرع — المفتاح اسم الفرع زي ما هو في الطلبية. */
   byBranch: Map<string, number>;
-  /** كراتين محجوزة من مخزن أكتوبر الرئيسي. */
   main: number;
 }
 
 export interface StockReservations {
-  /** بداية فترة الحجز (آخر رفع رصيد، أو أول اليوم لو مفيش رفع مسجّل). */
   since: string;
   byProductId: Map<string, ProductReservation>;
   byProductCode: Map<string, ProductReservation>;
@@ -77,11 +71,6 @@ function addTo(map: Map<string, ProductReservation>, key: string, branch: string
   else r.byBranch.set(branch, (r.byBranch.get(branch) || 0) + qty);
 }
 
-/**
- * يحسب الحجوزات من الطلبيات.
- * @param invoices كل الطلبيات المعروفة (السيرفر + المحلية). المكرر بنفس الـid بيتحسب مرة واحدة.
- * @param excludeInvoiceId طلبية بتتعدل دلوقتي — كميتها ما تتحسبش عليها.
- */
 export function computeReservations(
   invoices: Invoice[],
   since: string,
@@ -111,15 +100,10 @@ export function computeReservations(
   return { since, byProductId, byProductCode };
 }
 
-/** حجز الصنف: بالـid الأول، ولو مش موجود بالكود. */
 export function reservationFor(res: StockReservations, product: Pick<Product, 'id' | 'code'>): ProductReservation | undefined {
   return res.byProductId.get(product.id) || (product.code ? res.byProductCode.get(String(product.code).trim()) : undefined);
 }
 
-/**
- * الكمية المحجوزة من فرع معيّن.
- * @param branchMatches دالة مطابقة أسماء الفروع (isBranchMatch) — عشان "فرع المنيا" = "المنيا".
- */
 export function reservedInBranch(
   r: ProductReservation | undefined,
   branch: string,
@@ -135,9 +119,6 @@ export function reservedInBranch(
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/**
- * تنسيق كمية بالكراتين لعرضها: 57.5 ك بشدة 4 → "57 ك + 2 ق".
- */
 export function formatCartonsPieces(cartons: number, factor: number, smallAbbr = 'ق'): string {
   const sign = cartons < 0 ? '-' : '';
   const abs = Math.abs(cartons);

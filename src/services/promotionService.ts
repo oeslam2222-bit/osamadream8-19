@@ -575,7 +575,12 @@ export function resolveProductPromotion(
   /** اختياري: matcher جاهز من buildPromotionMatcher — أسرع بكتير لما بنحسب لكل الأصناف */
   matcher?: ReturnType<typeof buildPromotionMatcher>
 ): ResolvedProductPromoInfo {
-  const factor = prod.cartonQuantity && prod.cartonQuantity > 0 ? prod.cartonQuantity : prod.factor || 1;
+  const isSmallSetLine = prod.smallUnit === 'طقم' && prod.saleUnit === 'طقم';
+  const factor = isSmallSetLine
+    ? 1
+    : prod.cartonQuantity && prod.cartonQuantity > 0
+      ? prod.cartonQuantity
+      : prod.factor || 1;
   const rawPiece = Number(prod.piecePrice || prod.salesPrice || 0);
   const originalCartonPrice =
     rawPiece > 0
@@ -604,7 +609,9 @@ export function resolveProductPromotion(
   }
 
   let promoCartonPrice = matchedPromo?.promoPrice && matchedPromo.promoPrice > 0
-    ? Number(matchedPromo.promoPrice)
+    ? (isSmallSetLine && (prod.cartonQuantity || prod.factor || 1) > 1
+        ? Number((Number(matchedPromo.promoPrice) / (prod.cartonQuantity || prod.factor || 1)).toFixed(2))
+        : Number(matchedPromo.promoPrice))
     : inlinePromoPrice;
   let discountPct = matchedPromo?.discountPercentage && matchedPromo.discountPercentage > 0
     ? Number(matchedPromo.discountPercentage)

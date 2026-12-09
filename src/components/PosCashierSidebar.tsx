@@ -27,7 +27,7 @@ import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
 import { Customer, Invoice, PaymentMethod } from '../types';
 import { formatCurrency } from '../services/invoiceService';
-import { normalizeSaleUnit, saleUnitLabel } from '../services/productPricing';
+import { normalizeSaleUnit, saleUnitLabel, smallUnitLabel } from '../services/productPricing';
 import { exportElectronicInvoiceToExcel, downloadInvoiceBoth } from '../services/excelService';
 import { ProductImage } from './ProductImage';
 import { CustomerFinancialSummaryCard } from './CustomerFinancialSummaryCard';
@@ -485,6 +485,8 @@ export const PosCashierSidebar: React.FC<PosCashierSidebarProps> = ({
               // وحدة البيع من عمود "الوحدة" (طقم / قطعة / كرتونة) — الافتراضي كرتونة.
               const unitLabel = saleUnitLabel(normalizeSaleUnit(prod.saleUnit) ?? 'carton');
               const isPieceUnit = unitLabel === 'قطعة';
+              const isSmallSetLine = unitLabel === 'طقم' && prod.smallUnit === 'طقم';
+              const smallLabel = smallUnitLabel(prod.smallUnit);
               const unitFactor = Number(prod.cartonQuantity || prod.factor || 1) || 1;
               const totalPieceUnits = (item.cartonCount || 0) * unitFactor + (item.pieceCount || 0);
 
@@ -536,9 +538,10 @@ export const PosCashierSidebar: React.FC<PosCashierSidebarProps> = ({
                       </div>
                     )}
 
-                    {/* Pieces — ولو الوحدة "قطعة" ده العدّاد الوحيد وبيعدّ إجمالي القطع */}
+                    {/* Pieces / Small Unit — ولو الوحدة "قطعة" ده العدّاد الوحيد وبيعدّ إجمالي القطع */}
+                    {!isSmallSetLine && (
                     <div className={`flex items-center gap-1.5 ${isPieceUnit ? 'w-full justify-between' : ''}`}>
-                      <span className="text-[11px] text-slate-500 font-bold">قطعة:</span>
+                      <span className="text-[11px] text-slate-500 font-bold">{smallLabel}:</span>
                       <button
                         onClick={() => {
                           if (isPieceUnit) {
@@ -567,6 +570,7 @@ export const PosCashierSidebar: React.FC<PosCashierSidebarProps> = ({
                         <Plus className="w-3.5 h-3.5" />
                       </button>
                     </div>
+                    )}
                   </div>
                 </div>
               );

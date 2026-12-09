@@ -129,13 +129,18 @@ export function variantSizes(
  */
 export function productSaleUnits(input: {
   saleUnit?: string | null;
+  smallUnit?: string | null;
   cartonQuantity?: number | null;
   factor?: number | null;
 }): VariantSaleUnit[] {
   const declared = String(input?.saleUnit ?? '').trim();
-  if (declared === 'طقم') return ['طقم'];
+  const small = String(input?.smallUnit ?? '').trim();
+  if (declared === 'طقم') {
+    return small === 'قطعة' ? ['طقم', 'قطعة'] : ['طقم'];
+  }
   if (declared === 'قطعة') return ['قطعة'];
   const factor = Number(input?.cartonQuantity ?? input?.factor ?? 1);
+  if (declared === 'كرتونة' && small === 'طقم') return ['كرتونة', 'طقم'];
   if (declared === 'كرتونة' || (Number.isFinite(factor) && factor > 1)) return ['كرتونة', 'قطعة'];
   return ['قطعة'];
 }

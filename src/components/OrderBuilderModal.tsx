@@ -46,6 +46,7 @@ import {
   normalizeSaleUnit,
   resolveSellingUnit,
   saleUnitLabel,
+  smallUnitLabel,
   sellingFactor,
 } from '../services/productPricing';
 import { findCustomerMatch, getBranchStockForProduct } from '../services/arabicMatchingService';
@@ -1025,9 +1026,9 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                       // لو الوحدة "قطعة" العدّاد بيبقى واحد بالقطع (بدون عدّاد كرتونة منفصل).
                       const unitLabel = saleUnitLabel(normalizeSaleUnit(item.product.saleUnit) ?? 'carton');
                       const isPieceUnit = unitLabel === 'قطعة';
+                      const isSmallSetLine = unitLabel === 'طقم' && item.product.smallUnit === 'طقم';
+                      const smallLabel = smallUnitLabel(item.product.smallUnit);
                       const unitFactor = Number(item.product.cartonQuantity || item.product.factor || 1) || 1;
-                      // إجمالي القطع المعبأة + المفردة — ده اللي بيظهر في عدّاد القطعة
-                      // لما تكون الوحدة "قطعة" (الكرتونة المغلّفة بتتحسب قطع).
                       const totalPieceUnits = (item.cartonCount || 0) * unitFactor + (item.pieceCount || 0);
 
                       return (
@@ -1142,10 +1143,10 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                                   </div>
                                 )}
 
-                                {/* Pieces Counter — عدّاد القطع دايمًا موجود، ولو الوحدة "قطعة"
-                                    بيبقى هو العدّاد الوحيد وبيعدّ إجمالي القطع (المغلّفة + المفردة) */}
+                                {/* Pieces / Small Unit Counter — مخفي لو السطر نفسه اختيار للوحدة الصغرى "طقم" */}
+                                {!isSmallSetLine && (
                                 <div className="ord-stepper">
-                                  <span className="text-[10px] t-muted font-bold px-1.5 self-center">قطعة:</span>
+                                  <span className="text-[10px] t-muted font-bold px-1.5 self-center">{smallLabel}:</span>
                                   <button
                                     type="button"
                                     aria-label="تقليل القطع"
@@ -1190,6 +1191,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                                     +
                                   </button>
                                 </div>
+                                )}
                               </div>
 
                               {/* Line Total */}

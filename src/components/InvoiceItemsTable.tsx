@@ -22,6 +22,7 @@ const itemTotalValue = (item: InvoiceItem): number =>
 const unitPricingInput = (item: InvoiceItem) => ({
   ...item,
   saleUnit: item.saleUnit ?? item.product?.saleUnit,
+  smallUnit: item.smallUnit ?? item.product?.smallUnit,
   cartonQuantity: item.cartonQuantity,
   factor: item.cartonQuantity,
   pricePerCarton: Number(item.appliedPrice || item.pricePerCarton || 0),

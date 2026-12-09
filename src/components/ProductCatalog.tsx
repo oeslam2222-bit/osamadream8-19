@@ -723,19 +723,6 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     return products.slice(start, start + itemsPerPage);
   }, [filteredProducts, currentPage, itemsPerPage, showFavoritesOnly, favorites]);
 
-  // سعر الصنف المفتوح في المودال — نفس القاعدة المستخدمة في الكارت.
-  const modalPricing = selectedProductForModal
-    ? resolveDisplayPrice({
-        piecePrice: selectedProductForModal.piecePrice ?? selectedProductForModal.salesPrice,
-        cartonPrice: selectedProductForModal.cartonPrice,
-        factor: selectedProductForModal.cartonQuantity ?? selectedProductForModal.factor,
-        saleUnit: selectedProductForModal.saleUnit,
-      })
-    : null;
-  const modalPromoInfo = selectedProductForModal
-    ? resolveProductPromotion(selectedProductForModal, promotions)
-    : null;
-  // اختيار الوحدة/اللون/المقاس داخل مودال الصنف (الباركود لا يظهر).
   const barcodeVariants = useBarcodeVariants();
   const modalVariantList = useMemo(
     () => variantsForCode(barcodeVariants, selectedProductForModal?.code || ''),
@@ -747,11 +734,26 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       ? []
       : productSaleUnits({
           saleUnit: selectedProductForModal.saleUnit,
+          smallUnit: selectedProductForModal.smallUnit,
           cartonQuantity: selectedProductForModal.cartonQuantity,
           factor: selectedProductForModal.factor,
         })),
     [modalVariantList.length, selectedProductForModal],
   );
+  // سعر الصنف المفتوح في المودال — يستجيب للوحدة المختارة وsmallUnit.
+  const modalEffectiveUnit = modalSelection.saleUnit ?? selectedProductForModal?.saleUnit;
+  const modalPricing = selectedProductForModal
+    ? resolveDisplayPrice({
+        piecePrice: selectedProductForModal.piecePrice ?? selectedProductForModal.salesPrice,
+        cartonPrice: selectedProductForModal.cartonPrice,
+        factor: selectedProductForModal.cartonQuantity ?? selectedProductForModal.factor,
+        saleUnit: modalEffectiveUnit,
+        smallUnit: selectedProductForModal.smallUnit,
+      })
+    : null;
+  const modalPromoInfo = selectedProductForModal
+    ? resolveProductPromotion({ ...selectedProductForModal, saleUnit: modalEffectiveUnit }, promotions)
+    : null;
   const modalCartonFactor = Number(selectedProductForModal?.cartonQuantity ?? selectedProductForModal?.factor ?? 1) || 1;
   useEffect(() => {
     setModalSelection(modalVariantList.length ? reconcileVariantSelection(modalVariantList, {}) : (modalBaseUnits.length === 1 ? { saleUnit: modalBaseUnits[0] } : {}));
@@ -792,7 +794,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     // الوحدة المختارة على الكارت هي اللي تحدد نوع الطلب؛ لو مفيش اختيار نخلي السلوك القديم.
     const selectedUnit = selection?.saleUnit;
     const type = selectedUnit
-      ? (selectedUnit === 'كرتونة' ? 'carton' : 'piece')
+      ? (selectedUnit === 'قطعة' ? 'piece' : 'carton')
       : (isSingle ? 'piece' : (cardOrderTypes[product.id] || 'carton'));
     const qty = cardQuantities[product.id] || 1;
 
@@ -1714,7 +1716,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                     ) : (
                       <span className="text-slate-400 text-xs font-normal">فردي</span>
                     )}
-                    <span className="text-[10px] text-slate-400 block font-normal">/كرتونة</span>
+                    <span className="text-[10px] text-slate-400 block font-normal">/{p.saleUnit === 'طقم' ? 'طقم' : 'كرتونة'}</span>
                   </td>
                   <td className="p-3 text-center font-mono">
                     {priceInfo.factor > 1 ? (
@@ -2085,10 +2087,16 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
               <div className="p-3 bg-slate-50 rounded-xl">
                 <span className="text-[10px] text-light block font-bold">وحدة البيع</span>
                 <span className="font-black text-blue-700">
-                  {selectedProductForModal.saleUnit || 'كرتونة'}
+                  {selectedProductForModal.smallUnit
+                    ? `${selectedProductForModal.saleUnit || 'كرتونة'} + ${selectedProductForModal.smallUnit}`
+                    : selectedProductForModal.saleUnit || 'كرتونة'}
                 </span>
                 <span className="block text-[10px] text-light font-bold mt-1">
-                  سعر القطعة × الشدة = سعر {selectedProductForModal.saleUnit || 'كرتونة'}
+                  {selectedProductForModal.smallUnit === 'طقم'
+                    ? 'سعر الطقم مكتوب • الكرتونة = الطقم × الشدة'
+                    : modalPricing?.isSinglePiece
+                      ? 'يُباع بالقطعة مباشرة'
+                      : `سعر القطعة × الشدة = سعر ${selectedProductForModal.saleUnit || 'كرتونة'}`}
                 </span>
               </div>
               <div className="p-3 bg-slate-50 rounded-xl">
@@ -2117,9 +2125,11 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                   </span>
                 )}
                 <span className="block text-[10px] text-light font-bold mt-1">
-                  {modalPricing && !modalPricing.isSinglePiece
-                    ? `القطعة: ${formatCurrency(modalPromoInfo?.hasPromo ? modalPromoInfo.promoPiecePrice : modalPricing.piecePrice)} • الشدة: ${modalPricing.factor} ق/ك`
-                    : 'يُباع بالقطعة (الشدة 1)'}
+                  {selectedProductForModal.smallUnit === 'طقم' && modalPricing?.unit === 'set'
+                    ? `يُباع بالطقم (سعر الطقم مباشرة • شدة الكرتونة ${modalPricing.factor})`
+                    : modalPricing && !modalPricing.isSinglePiece
+                      ? `${selectedProductForModal.smallUnit === 'طقم' ? 'الطقم' : 'القطعة'}: ${formatCurrency(modalPromoInfo?.hasPromo ? modalPromoInfo.promoPiecePrice : modalPricing.piecePrice)} • الشدة: ${modalPricing.factor} ${selectedProductForModal.smallUnit === 'طقم' ? 'طقم/ك' : 'ق/ك'}`
+                      : 'يُباع بالقطعة (الشدة 1)'}
                 </span>
               </div>
             </div>
