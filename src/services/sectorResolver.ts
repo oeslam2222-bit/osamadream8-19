@@ -24,6 +24,42 @@ export function isElectricalLabel(...values: Array<string | null | undefined>): 
 }
 
 /**
+ * موحّد قيم القطاع الخام → 'home' | 'electrical' | 'both' | 'all' | null.
+ * بيقبل الإنجليزي المخزّن ('home'/'electrical') والعربي ('منزلي'/'كهربا'/'كهربائي'/'الكل').
+ * `both`/`all` تُكتشف فقط من قيمة مستقلة تمامًا (مش من نص حر)، وباقي الإشارات
+ * (كهرب/منزل) من أي قيمة — عشان أسماء المناديب القديمة («مندوب المنيا كهربا 1»)
+ * وحقول القطاع العربية/الفاضية تتفك بنفس القاعدة في كل الشاشات.
+ */
+export function normalizeSectorValue(...values: Array<string | null | undefined>): ResolvedSector | null {
+  const texts = values.map((v) => String(v || '').trim().toLowerCase()).filter(Boolean);
+  if (texts.length === 0) return null;
+  for (const t of texts) {
+    if (t === 'both' || t === 'all' || t === 'الكل' || t === 'القطاعين' || t === 'كل القطاعات') return 'both';
+  }
+  if (texts.some((t) => t === 'electrical' || ELECTRICAL_RE.test(t))) return 'electrical';
+  if (texts.some((t) => t === 'home' || /منزل/.test(t))) return 'home';
+  return null;
+}
+
+/**
+ * هل مستخدم (مندوب/مدير) تابع للقطاع المطلوب؟
+ * القطاع المعلن في الحقل يغلب؛ الاسم يُستخدم كدليل احتياطي فقط عند غياب الحقل
+ * (أسماء زي «مندوب المنيا منزلي 1»). من غير قطاع معروف: لا يطابق أي قطاع مطلوب
+ * (الفصل بين منزلي وكهربا صارم — المجهول ما بيعدّيش).
+ */
+export function userMatchesSector(
+  user: { sector?: string | null; name?: string | null } | null | undefined,
+  want: SectorFilter | null | undefined,
+): boolean {
+  if (!want) return true;
+  if (!user) return false;
+  const fromField = normalizeSectorValue(user.sector);
+  const norm = fromField ?? normalizeSectorValue(user.name);
+  if (!norm) return false;
+  return norm === want || norm === 'both' || norm === 'all';
+}
+
+/**
  * قطاع العميل بعد الكشف التلقائي — يغلب قيمة 'home' اللي كتبتها سياسة
  * التعبئة الجماعية على العملاء الفاضيين. القيم الموثوقة ('both' / 'all')
  * بتفضل زي ما هي، و'electrical' مش محتاج تأكيد.

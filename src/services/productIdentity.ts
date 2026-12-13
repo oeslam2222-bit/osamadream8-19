@@ -98,6 +98,53 @@ export const productDedupeKey = (p: Product): string => {
 };
 
 /**
+ * هل صنفان هما نفس بند السلة؟ نفس المتغير فقط (نفس الموحّد، أو نفس الكود
+ * واللون والمقاس بعد إعادة تسمية الشيت). لون مختلف بكود أساسي واحد =
+ * بند مختلف — لكل لون باركوده الخاص الذي يتبعت لـDynamics.
+ */
+export const isSameCartLine = (a: Product, b: Product): boolean => {
+  if (!a || !b) return false;
+  if (String(a.id || '') && a.id === b.id) return true;
+  const codeA = normalizeProductCodeKey(a.code);
+  const codeB = normalizeProductCodeKey(b.code);
+  const uniA = normalizeProductCodeKey(a.unifiedCode);
+  const uniB = normalizeProductCodeKey(b.unifiedCode);
+  if (uniA && uniB) return uniA === uniB && (!codeA || !codeB || codeA === codeB);
+  if (codeA && codeB) {
+    return (
+      codeA === codeB &&
+      normalizeTextKey(a.color) === normalizeTextKey(b.color) &&
+      normalizeTextKey(a.size) === normalizeTextKey(b.size)
+    );
+  }
+  return false;
+};
+
+/**
+ * إزالة تكرار الهوية بعد الدمج التدريجي — اللاحق بيغلب (أحدث صف من السيرفر).
+ * خفيف: Map واحدة بلا إعادة تطبيع أسعار/أسماء زي `sanitizeProducts` —
+ * للمسارات اللي الطرفين فيها متنضفين أصلًا. بيلمّ صفوف جولتين رفع بنفس
+ * الصنف لكن IDs مختلفة (صيغة الموحد اتغيرت بين الجولات).
+ *
+ * الكود الموحد هو المعرّف الفريد للصنف (مع الباركود على السيرفر): نفس
+ * الموحد + اللون + المقاس + القطاع = نفس الصنف مهما اختلف الكود الأساسي
+ * بين الصفوف — ممنوع يظهر مرتين. من غير موحد بنرجع لهوية التنظيف العادية.
+ */
+export const deduplicateByDedupeKey = (list: Product[]): Product[] => {
+  if (!Array.isArray(list) || list.length < 2) return list;
+  const byKey = new Map<string, Product>();
+  list.forEach((p) => {
+    if (!p) return;
+    const unified = normalizeProductCodeKey(p.unifiedCode);
+    const k = unified
+      ? `u:${unified}|${normalizeTextKey(p.color)}|${normalizeTextKey(p.size)}|${p.sector === 'electrical' ? 'electrical' : p.sector === 'both' || p.sector === 'all' ? 'both' : 'home'}`
+      : productDedupeKey(p);
+    byKey.set(k || `__row_${byKey.size}`, p);
+  });
+  return byKey.size === list.length ? list : Array.from(byKey.values());
+};
+
+/**
  * id ثابت مبني على محتوى الصنف نفسه (مش على رقم الصف في الشيت ولا على صيغة
  * الكود الموحد). نفس الصنف في أي رفع = نفس الـid = upsert بيحدّث نفس الصف
  * بدل ما يزوّد صف جديد.

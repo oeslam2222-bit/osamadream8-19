@@ -106,7 +106,9 @@ export const buildProductFamilyLookup = (products: Product[]) => {
   const normalize = (raw?: string | null): string => {
     const text = String(raw ?? '').trim().toLowerCase();
     if (!text) return '';
-    return text.replace(/[\s_\-./\\#]+/g, '').replace(/\.0+$/, '');
+    const cleaned = text.replace(/[\s_\-./\\#]+/g, '').replace(/\.0+$/, '');
+    // أكواد رقمية بأصفار بادئة («01004028» في الشيت مقابل «1004028» في الكتالوج)
+    return /^\d+$/.test(cleaned) ? cleaned.replace(/^0+(?=\d)/, '') : cleaned;
   };
 
   (products || []).forEach((product) => {

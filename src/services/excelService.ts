@@ -8,13 +8,34 @@ import { isSummaryOrTotalRow } from './customerFinancialService';
 import { resolveCustomerDuesValue } from './customerDues';
 import { parseNumericValue } from './numericParsing';
 import { invoiceIssueGate } from './invoiceIssueGate';
-import { detectSaleUnit, normalizeSaleUnit, resolveProductPricing, resolveSmallUnit, saleUnitLabel, stripPlaceholderText } from './productPricing';
+import { detectSaleUnit, invoiceItemUnitLabel, normalizeSaleUnit, resolveProductPricing, resolveSmallUnit, saleUnitLabel, stripPlaceholderText } from './productPricing';
 import {
   cleanProductCode,
   extractCodeFromProductName,
   extractGoogleSpreadsheetId,
   buildGoogleSheetsPublicCsvUrl,
 } from './productCodeUtils';
+
+const UNIT_RANK: Record<string, number> = { carton: 3, set: 2, piece: 1 };
+
+/**
+ * يرتّب عمودي الوحدة (الوحده 1 / الوحده 2) وباركوداتهم بحيث الوحدة الأكبر
+ * (كرتونة > طقم > قطعة) تبقى الأولى — كل باركود بيتنقل مع وحدته.
+ * لو الوحدة التانية مش أكبر (أو مش معروفة) الترتيب بيفضل زي الشيت بالظبط.
+ */
+export function orderUnitColumnsBigFirst(
+  unit1: string,
+  unit2: string,
+  barcode1: string,
+  barcode2: string,
+): { bigUnitRaw: string; smallUnitRaw: string; bigBarcode: string; smallBarcode: string } {
+  const r1 = UNIT_RANK[normalizeSaleUnit(unit1) ?? ''] ?? 0;
+  const r2 = UNIT_RANK[normalizeSaleUnit(unit2) ?? ''] ?? 0;
+  if (r1 > 0 && r2 > r1) {
+    return { bigUnitRaw: unit2, smallUnitRaw: unit1, bigBarcode: barcode2, smallBarcode: barcode1 };
+  }
+  return { bigUnitRaw: unit1, smallUnitRaw: unit2, bigBarcode: barcode1, smallBarcode: barcode2 };
+}
 
 export { parsePromotionsFromExcelBuffer, parsePromotionsFromGoogleSheet } from './promotionService';
 export { parseTargetExcel, fetchTargetsFromGoogleSheetUrl } from './targetService';
@@ -255,6 +276,7 @@ export function parseRawRowsToProducts(rawRows: any[]): {
     branchName: -1,
     imageUrl: -1,
     barcode: -1,
+    barcode2: -1,
     // Branch stocks
     stockBeheira: -1,
     stockFayoum: -1,
@@ -409,7 +431,8 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       colMap.cartonPrice = idx;
     }
     // 6a. شيت الوحدتين: "الوحده 1" = الوحدة الكبيرة، "الوحده 2" = الوحدة الصغيرة
-    // (اللي السعر مكتوب بيها).
+    // (اللي السعر مكتوب بيها). من غير ده العمودين كانوا بيتجاهلوا وكل الأصناف
+    // كانت بتتسجّل "كرتونة".
     else if (/^(?:الوحده|الوحدة|وحده|وحدة|unit)[_\-]?1$/.test(norm)) {
       colMap.saleUnit = idx;
     }
@@ -435,8 +458,13 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       colMap.saleUnit = idx;
     }
     // 7. الصنف / اسم الصنف / Item group (المجموعة الرئيسية / القسم / الصنف)
+    // «المجموعة الفرعية» و«عائلة…» عمود عائلة مش مجموعة رئيسية — بتعدّي لفرع 8.
     else if (
-      norm === 'اسمالصنف' ||
+      !norm.includes('الفرعية') &&
+      !norm.includes('الفرعيه') &&
+      !norm.includes('عائلة') &&
+      !norm.includes('عائله') &&
+      (norm === 'اسمالصنف' ||
       norm === 'الصنف' ||
       norm === 'صنف' ||
       norm === 'itemgroup' ||
@@ -453,7 +481,7 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       norm.includes('المجموعه') ||
       norm.includes('البراند') ||
       norm.includes('الماركة') ||
-      norm.includes('الماركه')
+      norm.includes('الماركه'))
     ) {
       if (colMap.itemGroup === -1 || norm === 'اسمالصنف' || norm === 'الصنف') {
         colMap.itemGroup = idx;
@@ -483,7 +511,10 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       norm.includes('فئة') ||
       norm.includes('فئه') ||
       norm.includes('عائلة') ||
-      norm.includes('عائله')
+      norm.includes('عائله') ||
+      norm === 'التصنيف' ||
+      norm === 'تصنيف' ||
+      norm === 'family'
     ) {
       colMap.familyName = idx;
       colMap.classification = idx;
@@ -660,7 +691,13 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       norm.includes('باركود') ||
       norm.includes('barcode')
     ) {
-      if (colMap.barcode === -1) colMap.barcode = idx;
+      // شيت المزامنة فيه أكتر من باركود: باركود1/باركود2 … كل واحد لوحدته.
+      const numbered = norm.match(/^(?:الباركود|باركود|barcode|barcodes|ean|upc)(\d+)$/);
+      if (numbered && numbered[1] === '2') {
+        if (colMap.barcode2 === -1) colMap.barcode2 = idx;
+      } else if (colMap.barcode === -1) {
+        colMap.barcode = idx;
+      }
     }
     // General matchers fallback
     else if (norm.includes('كود') || norm.includes('code')) {
@@ -944,6 +981,27 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       }
     }
 
+    // وحدة البيع الكبيرة (الوحده 1) والصغيرة (الوحده 2) + باركود كل وحدة.
+    // باركود2 مالوش وحدة صغيرة معلنة + باركود1 فاضي: الباركود الوحيد في الصف
+    // يخص الوحده 1 المعلنة (شيتات الألوان بتحط الباركود في عمود باركود2
+    // والوحدة في الوحده 1 بس) — من غير الربط ده الباركود بيقع وبيتوقف الإرسال.
+    //
+    // الوحدة الأكبر هي الكبيرة مهما كان ترتيب العمودين (كرتونة > طقم > قطعة):
+    // صف "الوحده 1 = طقم / الوحده 2 = كرتونة" معناه كرتونة (السعر × الشدة) + طقم
+    // (السعر زي ما هو). من غير التبديل ده الكرتونة كانت بتقع وباركودها ما بيتسجلش،
+    // والطقم كان بيتسعّر بالشدة بالغلط. كل باركود بيفضل مع وحدته.
+    const { bigUnitRaw, smallUnitRaw, bigBarcode, smallBarcode } = orderUnitColumnsBigFirst(
+      getVal(colMap.saleUnit), getVal(colMap.smallUnit), getVal(colMap.barcode), getVal(colMap.barcode2),
+    );
+    const resolvedSaleUnit = saleUnitLabel(normalizeSaleUnit(bigUnitRaw) ?? 'carton');
+    const resolvedSmallUnit = resolveSmallUnit(smallUnitRaw, bigUnitRaw);
+    const barcode1 = bigBarcode;
+    const barcode2 = smallBarcode;
+    const unitBarcodes: Array<{ barcode: string; unit: 'طقم' | 'قطعة' | 'كرتونة' }> = [];
+    if (barcode1) unitBarcodes.push({ barcode: barcode1, unit: resolvedSaleUnit });
+    if (barcode2 && resolvedSmallUnit) unitBarcodes.push({ barcode: barcode2, unit: resolvedSmallUnit });
+    else if (barcode2 && !barcode1) unitBarcodes.push({ barcode: barcode2, unit: resolvedSaleUnit });
+
     const product: Product = {
       id: deterministicId,
       code: code,
@@ -973,13 +1031,15 @@ export function parseRawRowsToProducts(rawRows: any[]): {
       salesPrice: piecePrice,
       cartonPrice: cartonPrice,
       // وحدة البيع: طقم / قطعة / كرتونة. لو الخلية فاضية أو قيمة مش معروفة → كرتونة تلقائيًا.
-      saleUnit: saleUnitLabel(normalizeSaleUnit(getVal(colMap.saleUnit)) ?? 'carton'),
+      saleUnit: resolvedSaleUnit,
       // الوحدة الصغيرة (الوحده 2): طقم/قطعة — السعر مكتوب بيها، والكبيرة = السعر × الشدة.
-      smallUnit: resolveSmallUnit(getVal(colMap.smallUnit), getVal(colMap.saleUnit)),
+      smallUnit: resolvedSmallUnit,
       branchName: normalizeExcelBranchName(getVal(colMap.branchName)),
       imageUrl: rawImg || undefined,
       cloudinaryPublicId: code,
-      barcode: getVal(colMap.barcode) || undefined,
+      barcode: barcode1 || barcode2 || undefined,
+      // باركودات الوحدات: تُرسل للسيرفر في الاستيراد وتُشال قبل أي حفظ محلي.
+      unitBarcodes: unitBarcodes.length > 0 ? unitBarcodes : undefined,
     };
 
     products.push(product);
@@ -1395,17 +1455,17 @@ export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
     const cCount = item.cartonCount || 0;
     const pCount = item.pieceCount || 0;
     const saleUnit = String(item.saleUnit || 'كرتونة');
-    const smallUnit = String((item as any).smallUnit || (item.product as any)?.smallUnit || '');
-    const isSmallSet = saleUnit === 'طقم' && smallUnit === 'طقم';
-    // الطقم زي الكرتونة: إجمالي القطع = عدد الأطقم × الشدة + القطع المفردة (ما عدا طقم كوحدة صغرى في كرتونة+طقم).
-    const qtyFactor = isSmallSet ? 1 : cartonQty;
+    // الطقم زي الكرتونة: إجمالي القطع = عدد الأطقم × الشدة + القطع المفردة.
+    const qtyFactor = cartonQty;
     const totalPcs = item.totalUnits || item.totalPieces || cCount * qtyFactor + pCount;
     const netValue = item.netTotal ?? item.totalPrice ?? item.totalBeforeTax;
+    // سعر الوحدة اللي بتتباع:
+    //   طقم   → سعر الطقم (appliedPrice) — مش سعر القطعة المخزّن في pricePerPiece
+    //   قطعة  → سعر القطعة
+    //   كرتونة → سعر الكرتونة
     const unitPrice =
       saleUnit === 'طقم'
-        ? (isSmallSet
-            ? Number(item.appliedPrice || item.pricePerPiece || 0)
-            : Number(item.appliedPrice || item.pricePerCarton || 0))
+        ? Number(item.appliedPrice || item.pricePerCarton || 0)
         : saleUnit === 'قطعة'
           ? Number(
               item.pricePerPiece ||
@@ -1429,7 +1489,6 @@ export function buildInvoiceExcelWorkbook(invoice: Invoice): XLSX.WorkBook {
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '@' },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '@' },
-      { alignment: { horizontal: 'right', vertical: 'center', wrapText: true }, border, font: { sz: 11, bold: true }, fill: zebraFill },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '#,##0' },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '#,##0' },
       { alignment: { horizontal: 'center', vertical: 'center' }, border, font: { sz: 11 }, fill: zebraFill, numFmt: '#,##0' },
@@ -1606,7 +1665,8 @@ export function exportInvoiceForERP(invoice: Invoice): void {
     'الصافي النهائي',
     'مصدر الصرف',
     'طريقة الدفع',
-    'حالة الفاتورة'
+    'حالة الفاتورة',
+    'الوحدة'
   ];
 
   const erpItemRows = invoice.items.map((item) => {
@@ -1644,7 +1704,8 @@ export function exportInvoiceForERP(invoice: Invoice): void {
       item.netTotal,
       item.fulfilledFrom === 'main_warehouse' ? 'المخزن المركزي - 6 أكتوبر' : invoice.branchName,
       invoice.paymentMethod,
-      invoice.status
+      invoice.status,
+      invoiceItemUnitLabel(item)
     ];
   });
 
@@ -1674,7 +1735,8 @@ export function exportInvoiceForERP(invoice: Invoice): void {
     { wch: 16 }, // الصافي النهائي
     { wch: 24 }, // مصدر الصرف
     { wch: 16 }, // طريقة الدفع
-    { wch: 18 }  // الحالة
+    { wch: 18 }, // الحالة
+    { wch: 10 }  // الوحدة
   ];
   XLSX.utils.book_append_sheet(wb, wsItems, 'أصناف_الفاتورة_للسيستم_ERP');
 
@@ -4115,12 +4177,12 @@ export function buildSimpleInvoiceRows(invoice: Invoice): (string | number)[][] 
   rows.push(['التاريخ', invoice.date || '']);
   rows.push(['العملة', cur]);
   rows.push([]);
-  rows.push(['كود الصنف', 'الكود الموحد', 'اسم الصنف', 'الوحدة', 'العدد', 'سعر القطعة', 'سعر الشدة (الكرتونة)', 'إجمالي السطر']);
+  rows.push(['كود الصنف', 'اسم الصنف', 'الوحدة', 'العدد', 'سعر القطعة', 'سعر الشدة (الكرتونة)', 'إجمالي السطر']);
 
   const items = invoice.items || [];
   let grand = 0;
   for (const it of items) {
-    const unit = (it.saleUnit || 'كرتونة') as string;
+    const unit = invoiceItemUnitLabel(it);
     const count = Number(it.totalUnits ?? it.totalPieces ?? ((it.cartonCount || 0) + (it.pieceCount || 0))) || 0;
     const pricePiece = Number(it.pricePerPiece || 0);
     const priceCarton = Number(it.pricePerCarton || 0);
@@ -4131,7 +4193,6 @@ export function buildSimpleInvoiceRows(invoice: Invoice): (string | number)[][] 
     grand += line;
     rows.push([
       String(it.productCode || ''),
-      String(it.unifiedCode || it.product?.unifiedCode || ''),
       String(it.productName || ''),
       unit,
       count,
@@ -4142,15 +4203,221 @@ export function buildSimpleInvoiceRows(invoice: Invoice): (string | number)[][] 
   }
   rows.push([]);
   const total = Number((invoice as any).dynamicsGrandTotal ?? invoice.estimatedGrandTotal ?? (invoice as any).totalAmount ?? grand) || grand;
-  rows.push(['إجمالي المبلغ', '', '', '', '', '', '', Math.round((total + Number.EPSILON) * 100) / 100]);
+  rows.push(['إجمالي المبلغ', '', '', '', '', '', Math.round((total + Number.EPSILON) * 100) / 100]);
   return rows;
 }
 
-/** تنزيل Excel مبسط للفاتورة (بسيط، بلا باركود، بلا تنسيق فخم). */
+/**
+ * تنزيل فاتورة Excel للعميل بشكل منظم وجاهز للطباعة:
+ * هيدر شركة + عنوان + بيانات (عميل/رقم/SO/تاريخ/مندوب/فرع) + جدول بنود
+ * مظلل بحدود وألوان متناوبة + إجماليات + ملاحظات. (بلا باركود.)
+ * ملحوظة: ده إكسل العميل — تصدير الـ ERP الداخلي منفصل (exportInvoiceForERP).
+ */
+export function buildSimpleInvoiceWorksheet(invoice: Invoice): any {
+  const ws: any = XLSX.utils.aoa_to_sheet([]);
+  const NAVY = '0F2B38';
+  const HEADER_FILL = '1B3A5C';
+  const ALT_FILL = 'EEF2F7';
+  const TOTAL_FILL = '0F766E';
+  const thin = { style: 'thin', color: { rgb: 'CBD5E1' } };
+  const borderAll = { top: thin, bottom: thin, left: thin, right: thin };
+  const set = (r: number, c: number, v: string | number, style: any) => {
+    const addr = XLSX.utils.encode_cell({ r, c });
+    ws[addr] = { t: typeof v === 'number' ? 'n' : 's', v, s: style };
+  };
+  const merge = (r1: number, c1: number, r2: number, c2: number) =>
+    ws['!merges'].push({ s: { r: r1, c: c1 }, e: { r: r2, c: c2 } });
+  ws['!merges'] = [];
+  // الباركود وتفاصيل المطابقة للمطور بس (مودال التطبيق) — مش في إكسل العميل.
+  const hasBarcode = false;
+  const LAST_COL = hasBarcode ? 9 : 8;
+  ws['!cols'] = [
+    { wch: 5 }, { wch: 14 }, { wch: 40 }, { wch: 12 }, { wch: 11 },
+    { wch: 11 }, { wch: 15 }, { wch: 16 }, { wch: 17 },
+    ...(hasBarcode ? [{ wch: 18 }] : []),
+  ].map((c) => ({ ...c, width: c.wch } as any));
+  // (SheetJS بيقرأ wch — الاحتفاظ بالاتنين آمن.)
+
+  const companyName = (COMPANY_INFO as any)?.nameArabic || (COMPANY_INFO as any)?.name || 'شركة دريم للتجارة والتوزيع';
+  const companyEn = (COMPANY_INFO as any)?.nameEnglish || (COMPANY_INFO as any)?.commercialNameEn || '';
+  const regLine = `س.ت: ${(COMPANY_INFO as any)?.commercialRegister || '184920 - الجيزة'} • ب.ض: ${(COMPANY_INFO as any)?.taxNumber || '200-482-991'} • الخط الساخن: ${(COMPANY_INFO as any)?.customerService || '19000'}${companyEn ? ` • ${companyEn}` : ''}`;
+  const right = { horizontal: 'right', vertical: 'center', wrapText: true };
+  const center = { horizontal: 'center', vertical: 'center', wrapText: true };
+
+  // 1) هيدر الشركة (ممركز) + خط هوية ذهبي تحت الاسم
+  set(0, 0, companyEn ? `${companyName} — Dream` : companyName, { font: { bold: true, sz: 18, color: { rgb: NAVY } }, alignment: center });
+  merge(0, 0, 0, LAST_COL);
+  for (let c = 0; c <= LAST_COL; c++) {
+    const addr = XLSX.utils.encode_cell({ r: 0, c });
+    const prev: any = ws[addr] || { t: 's', v: '' };
+    ws[addr] = { ...prev, s: { ...(prev.s || {}), border: { bottom: { style: 'medium', color: { rgb: 'C9A227' } } } } };
+  }
+  set(1, 0, regLine, { font: { sz: 10, color: { rgb: '64748B' } }, alignment: center });
+  merge(1, 0, 1, LAST_COL);
+  // 2) شريط العنوان + نوع الفاتورة (مبدئية قبل أمر البيع، حجز بعد وجود SO)
+  const dynNoEarly = (invoice as any).dynamicsOrderNo ? String((invoice as any).dynamicsOrderNo) : '';
+  const invoiceTypeLabel = dynNoEarly ? 'فاتورة حجز' : 'فاتورة مبدئية';
+  set(2, 0, invoiceTypeLabel, {
+    font: { bold: true, sz: 12, color: { rgb: '0F2B38' } },
+    fill: { patternType: 'solid', fgColor: { rgb: 'FDE68A' } },
+    alignment: center, border: borderAll,
+  });
+  merge(2, 0, 2, 1);
+  set(2, 2, 'فاتورة مبيعات', {
+    font: { bold: true, sz: 14, color: { rgb: 'FFFFFF' } },
+    fill: { patternType: 'solid', fgColor: { rgb: NAVY } },
+    alignment: center,
+  });
+  merge(2, 2, 2, LAST_COL);
+  ws['!rows'] = [{ hpt: 22 }, { hpt: 15 }, { hpt: 26 }];
+
+  // 3) البيانات
+  const metaLabel = { font: { bold: true, sz: 11, color: { rgb: '334155' } }, fill: { patternType: 'solid', fgColor: { rgb: ALT_FILL } }, alignment: right, border: borderAll };
+  const metaValue = { font: { sz: 11, color: { rgb: '0F172A' } }, alignment: right, border: borderAll };
+  const metaRow = (r: number, label: string, value: string, label2?: string, value2?: string) => {
+    set(r, 0, label, metaLabel);
+    set(r, 1, value, metaValue);
+    merge(r, 1, r, 3);
+    if (label2 !== undefined) {
+      set(r, 4, label2, metaLabel);
+      set(r, 5, value2 || '', metaValue);
+      merge(r, 5, r, LAST_COL);
+    } else {
+      merge(r, 1, r, LAST_COL);
+    }
+    ws['!rows'][r] = { hpt: 17 };
+  };
+  const dynNo = (invoice as any).dynamicsOrderNo ? String((invoice as any).dynamicsOrderNo) : '';
+  const custAddress = String((invoice as any).customerAddress || (invoice as any).deliveryAddress || '').trim();
+  metaRow(3, 'رقم الطلبية (التطبيق)', invoice.invoiceNumber || '—', 'رقم أمر البيع (Dynamics)', dynNo || '—');
+  metaRow(4, 'التاريخ', invoice.date || '—', 'كود العميل', invoice.customerCode || '—');
+  metaRow(5, 'اسم العميل', invoice.customerName || '—', 'المندوب', invoice.repName || '—');
+  metaRow(6, 'العنوان', custAddress || '—', 'طريقة الدفع', invoice.paymentMethod || '—');
+  metaRow(7, 'الفرع / المخزن', invoice.branchName || '—', 'نوع الفاتورة', invoiceTypeLabel);
+  // تمييز القيم المهمة: رقم الطلبية واسم العميل عريض، ورقم SO بلون مميز.
+  set(3, 1, invoice.invoiceNumber || '—', { font: { bold: true, sz: 12, color: { rgb: '0F172A' } }, alignment: right, border: borderAll });
+  set(5, 1, invoice.customerName || '—', { font: { bold: true, sz: 12, color: { rgb: '0F172A' } }, alignment: right, border: borderAll });
+  if (dynNo) {
+    set(3, 5, dynNo, { font: { bold: true, sz: 12, color: { rgb: '047857' } }, alignment: right, border: borderAll });
+  }
+
+  // 4) جدول البنود
+  const HEADER_ROW = 8;
+  const headers = ['م', 'كود الصنف', 'اسم الصنف', 'المقاس', 'اللون', 'الوحدة', 'الكمية', 'سعر الوحدة', 'الإجمالي', ...(hasBarcode ? ['الباركود'] : [])];
+  const headerStyle = {
+    font: { bold: true, sz: 11, color: { rgb: 'FFFFFF' } },
+    fill: { patternType: 'solid', fgColor: { rgb: HEADER_FILL } },
+    alignment: center, border: borderAll,
+  };
+  headers.forEach((h, c) => set(HEADER_ROW, c, h, headerStyle));
+  ws['!rows'][HEADER_ROW] = { hpt: 20 };
+
+  const items = invoice.items || [];
+  let grand = 0;
+  let totalQty = 0;
+  const setFormula = (r: number, c: number, formula: string, value: number, style: any) => {
+    const addr = XLSX.utils.encode_cell({ r, c });
+    ws[addr] = { t: 'n', v: value, f: formula, s: style };
+  };
+  items.forEach((it, i) => {
+    const r = HEADER_ROW + 1 + i;
+    const unit = invoiceItemUnitLabel(it);
+    const isCarton = unit === 'كرتونة';
+    const qty = isCarton
+      ? (Number(it.cartonCount) > 0
+          ? Number(it.cartonCount)
+          : (Number(it.totalUnits ?? it.totalPieces ?? 0) || 0) / (Number(it.cartonQuantity) || 1))
+      : Number(it.totalUnits ?? it.totalPieces ?? ((it.cartonCount || 0) + (it.pieceCount || 0))) || 0;
+    const unitPrice = isCarton
+      ? Number(it.pricePerCarton || it.appliedPrice || 0)
+      : Number(it.pricePerPiece || it.appliedPrice || (Number(it.cartonQuantity) > 0 ? Number(it.pricePerCarton || 0) / Number(it.cartonQuantity) : 0));
+    const line = Number(it.netTotal ?? it.totalPrice ?? (Number(it.totalBeforeTax || 0) - Number(it.discountAmount || 0) + Number(it.taxAmount || 0))) || 0;
+    grand += line;
+    totalQty += qty;
+    const fill = i % 2 === 1 ? { patternType: 'solid', fgColor: { rgb: ALT_FILL } } : undefined;
+    const base: any = { font: { sz: 11, color: { rgb: '1E293B' } }, border: borderAll, ...(fill ? { fill } : {}) };
+    set(r, 0, i + 1, { ...base, alignment: center });
+    set(r, 1, String(it.productCode || ''), { ...base, alignment: center, font: { sz: 11, bold: true, color: { rgb: '1E293B' } } });
+    set(r, 2, it.productName || '', { ...base, alignment: right });
+    set(r, 3, (it as any).size || (it as any).product?.size || '—', { ...base, alignment: center });
+    set(r, 4, (it as any).color || '—', { ...base, alignment: center });
+    set(r, 5, unit, { ...base, alignment: center, font: { sz: 11, bold: true, color: { rgb: '1E293B' } } });
+    set(r, 6, qty, { ...base, alignment: center, numFmt: '#,##0' });
+    set(r, 7, unitPrice, { ...base, alignment: center, numFmt: '#,##0.00' });
+    // إجمالي السطر بمعادلة حية (كمية × سعر) وقيمة مخزنة للقراءات البسيطة.
+    setFormula(r, 8, `G${r + 1}*H${r + 1}`, Math.round((line + Number.EPSILON) * 100) / 100, { ...base, alignment: center, numFmt: '#,##0.00', font: { sz: 11, bold: true, color: { rgb: '0F172A' } } });
+    if (hasBarcode) {
+      set(r, 9, String((it as any).barcode || (it as any).product?.barcode || '—'), { ...base, alignment: center, font: { sz: 10, color: { rgb: '334155' } } });
+    }
+    ws['!rows'][r] = { hpt: 17 };
+  });
+
+  // 5) الإجماليات
+  let tr = HEADER_ROW + 1 + items.length;
+  const totalLabelStyle = { font: { bold: true, sz: 11, color: { rgb: '334155' } }, alignment: right, border: borderAll };
+  const totalValueStyle = { font: { sz: 11, color: { rgb: '0F172A' } }, alignment: center, numFmt: '#,##0.00', border: borderAll };
+  const totalRow = (label: string, value: number, strong = false, formula?: string) => {
+    set(tr, 5, label, strong ? { ...totalLabelStyle, font: { bold: true, sz: 12, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: TOTAL_FILL } } } : totalLabelStyle);
+    merge(tr, 5, tr, 7);
+    const vStyle = strong
+      ? { font: { bold: true, sz: 14, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: TOTAL_FILL } }, alignment: center, numFmt: '#,##0.00', border: borderAll }
+      : totalValueStyle;
+    if (formula) setFormula(tr, 8, formula, Math.round((value + Number.EPSILON) * 100) / 100, vStyle);
+    else set(tr, 8, Math.round((value + Number.EPSILON) * 100) / 100, vStyle);
+    if (hasBarcode) merge(tr, 8, tr, 9);
+    ws['!rows'][tr] = { hpt: strong ? 26 : 17 };
+    tr += 1;
+  };
+  totalRow('عدد الأصناف', items.length);
+  totalRow('إجمالي الكميات', totalQty);
+  const subtotal = Number((invoice as any).subtotal ?? items.reduce((s, it) => s + (Number(it.totalBeforeTax) || 0), 0)) || 0;
+  if (subtotal > 0 && Math.abs(subtotal - grand) > 0.001) totalRow('المجموع الفرعي', subtotal);
+  if (Number(invoice.discountAmount) > 0) totalRow('خصم', -Number(invoice.discountAmount));
+  if (Number(invoice.taxAmount) > 0) totalRow('ضريبة', Number(invoice.taxAmount));
+  const dynGrand = Number((invoice as any).dynamicsGrandTotal);
+  const grandTotal = Number((invoice as any).dynamicsGrandTotal ?? invoice.estimatedGrandTotal ?? (invoice as any).totalAmount ?? grand) || grand;
+  const firstItemRow = HEADER_ROW + 2; // 1-based أول سطر بنود
+  const lastItemRow = HEADER_ROW + 1 + items.length; // 1-based آخر سطر بنود
+  const grandFormula =
+    !Number.isFinite(dynGrand) && items.length > 0 ? `SUM(I${firstItemRow}:I${lastItemRow})` : undefined;
+  totalRow('الإجمالي المستحق (ج.م)', grandTotal, true, grandFormula);
+
+  // 6) ملاحظات
+  set(tr + 1, 0, 'هذه نسخة من الفاتورة للعميل. الأسعار والبنود المعتمدة نهائيًا هي المسجلة على أمر البيع في Dynamics؛ وفاتورة الحجز الرسمية تُصدر من النظام وتُرسل لكم. شكرًا لتعاملكم معنا.', {
+    font: { sz: 9, italic: true, color: { rgb: '64748B' } }, alignment: right,
+  });
+  merge(tr + 1, 0, tr + 1, LAST_COL);
+  ws['!rows'][tr + 1] = { hpt: 28 };
+
+  // 7) توقيعات الاستلام (مندوب / مشرف / إدارة)
+  const sigRow = tr + 3;
+  const sigStyle = { font: { bold: true, sz: 11, color: { rgb: '334155' } }, alignment: right };
+  set(sigRow, 0, 'المندوب: ____________________', sigStyle);
+  merge(sigRow, 0, sigRow, 2);
+  set(sigRow, 3, 'المشرف: ____________________', sigStyle);
+  merge(sigRow, 3, sigRow, 5);
+  set(sigRow, 6, 'الإدارة: ____________________', sigStyle);
+  merge(sigRow, 6, sigRow, LAST_COL);
+  ws['!rows'][sigRow] = { hpt: 22 };
+
+  // نطاق الورقة صراحةً — من غيره كاتب SheetJS بيكتب المدموجات والحدود بس
+  // ويسيب الخلايا (الملف بيطلع فاضي في Excel).
+  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: sigRow, c: LAST_COL } });
+
+  // إعدادات العرض والطباعة
+  ws['!views'] = [{ rightToLeft: true, RTL: true } as any];
+  ws['!pageSetUpPr'] = { fitToPage: true };
+  ws['!pageSetup'] = { orientation: 'portrait', paperSize: 9, fitToWidth: 1, fitToHeight: 0 };
+  ws['!printTitleRows'] = `${HEADER_ROW + 1}:${HEADER_ROW + 1}`;
+  ws['!margins'] = { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 };
+  (ws as any)['!oddFooter'] = { center: { text: 'صفحة &P من &N', sz: 9, font: 'Calibri' } };
+
+  return ws;
+}
+
 export function downloadSimpleInvoiceExcel(invoice: Invoice): void {
-  const ws = XLSX.utils.aoa_to_sheet(buildSimpleInvoiceRows(invoice));
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'فاتورة');
+  XLSX.utils.book_append_sheet(wb, buildSimpleInvoiceWorksheet(invoice), 'فاتورة');
   const safe = (invoice.invoiceNumber || 'order').replace(/[^\w\u0621-\u064A]/g, '_');
-  XLSX.writeFile(wb, 'فاتورة_مبسطة_' + safe + '.xlsx');
+  XLSX.writeFile(wb, 'فاتورة_' + safe + '.xlsx');
 }

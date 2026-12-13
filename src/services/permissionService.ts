@@ -17,11 +17,14 @@ export interface PermissionDefaults {
 
 // Default tab sets per role (mirrors ROLE_ALLOWED_TABS in App.tsx)
 export const DEFAULT_ROLE_TABS: PermissionDefaults = {
-  developer: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'reps', 'customer_item_sales', 'dashboard', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'excel', 'users', 'guide', 'permissions', 'audit_log', 'pending_sync'],
-  admin: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'reps', 'customer_item_sales', 'dashboard', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'excel', 'users', 'guide', 'permissions', 'audit_log', 'pending_sync'],
-  branch_manager: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'reps', 'customer_item_sales', 'dashboard', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'users', 'guide', 'pending_sync'],
-  supervisor: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'reps', 'customer_item_sales', 'dashboard', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'users', 'pending_sync'],
-  sales_rep: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'customer_item_sales', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'pending_sync'],
+  developer: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'reps', 'customer_item_sales', 'dashboard', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'excel', 'users', 'guide', 'permissions', 'audit_log', 'pending_sync', 'd365_audit', 'd365_open'],
+  admin: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'reps', 'customer_item_sales', 'dashboard', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'excel', 'users', 'guide', 'permissions', 'audit_log', 'pending_sync', 'd365_open'],
+  // صفحة المستخدمين للإدارة والمطور/الدعم الفني فقط — مش لمدير الفرع أو المشرف.
+  branch_manager: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'reps', 'customer_item_sales', 'dashboard', 'product_sales', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'guide', 'pending_sync', 'd365_open'],
+  supervisor: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'reps', 'customer_item_sales', 'dashboard', 'product_sales', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'pending_sync', 'd365_open'],
+  // المطور والدعم الفني مدمجين في دور واحد — نفس التابات.
+  technical_support: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'reps', 'customer_item_sales', 'dashboard', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'excel', 'users', 'guide', 'permissions', 'audit_log', 'pending_sync', 'd365_audit', 'd365_open'],
+  sales_rep: ['home', 'catalog', 'offers', 'all_customers', 'customers', 'customer_item_sales', 'targets', 'visits', 'returns', 'returns_customers', 'invoices', 'inventory', 'pending_sync', 'd365_open'],
   legal_advisor: ['home', 'legal_advisor', 'pending_sync'],
   // أمين المخزن بيجهّز ويغلّق الطلبيات من شاشة الفواتير — لازم تاب 'invoices'
   warehouse_keeper: ['home', 'invoices', 'returns', 'inventory', 'catalog', 'offers', 'guide', 'pending_sync'],
@@ -49,6 +52,8 @@ export const ALL_AVAILABLE_TABS: { id: string; label: string; icon?: string }[] 
   { id: 'permissions', label: 'الصلاحيات' },
   { id: 'audit_log', label: 'سجل التدقيق' },
   { id: 'legal_advisor', label: 'الشؤون القانونية' },
+  { id: 'd365_audit', label: 'مطابقة Dynamics (للمطور)' },
+  { id: 'd365_open', label: 'متابعة طلبيات Dynamics' },
 ];
 
 // ---------- كاش محلي (IndexedDB): احتياطي لو النت قطع ----------

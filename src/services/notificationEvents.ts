@@ -63,6 +63,20 @@ interface Store {
 }
 
 const KEY_PREFIX = 'tantawy_notif_events_v1';
+/** حالات الطلبية اللي لسه مستنية مراجعة/اعتماد. */
+const PENDING_ORDER_STATUSES = new Set([
+  'قيد مراجعة المشرف',
+  'قيد المراجعة',
+  'معلقة بانتظار اعتماد الفرع',
+  'في انتظار اعتماد الإدارة',
+]);
+
+/** بصمة الحدث لمنع التكرار: النوع + العنوان من غير أرقام + العناصر. */
+export function eventSignature(e: { kind: string; title: string; items?: Array<{ id: string }> }): string {
+  const ids = (e.items || []).map((i) => String(i.id)).sort().join(',');
+  return `${e.kind}|${String(e.title).replace(/[0-9٠-٩]+/g, '#')}|${ids}`;
+}
+
 const MAX_EVENTS = 40;
 const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 /** لو أكتر من كده اتغير مرة واحدة غالباً ده تحميل/رفع شيت كامل — نعمل إشعار مجمّع واحد */
@@ -492,7 +506,10 @@ export const detectChanges = (
         if (!curSig) return;
 
         if (oldSig === undefined) {
-          newOrders.push(inv);
+          // «طلبية جديدة بانتظار المراجعة» = اللي لسه مستنية اعتماد بس. طلبية
+          // اتشافت لأول مرة وهي معتمدة/ملغاة (بعد تحميل أو مزامنة) مش «جديدة
+          // بانتظار المراجعة» — كانت بتظهر في نفس الإشعار بالغلط.
+          if (PENDING_ORDER_STATUSES.has(String(inv.status || ''))) newOrders.push(inv);
           return;
         }
         if (oldSig === curSig) return;
@@ -601,7 +618,10 @@ export const detectChanges = (
     }
   }
 
-  const events = [...fresh, ...store.events]
+  // منع التكرار: حدث جديد بنفس النوع والعنوان (من غير الأرقام) ونفس العناصر
+  // بيحل مكان القديم بدل ما يتضاف جنبه.
+  const freshSigs = new Set(fresh.map(eventSignature));
+  const events = [...fresh, ...store.events.filter((e) => !freshSigs.has(eventSignature(e)))]
     .filter((e) => now - e.ts < MAX_AGE_MS)
     .slice(0, MAX_EVENTS);
   saveStore(userId, sector, { snap: next, events });

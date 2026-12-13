@@ -33,10 +33,20 @@ export const POWER_AUTOMATE_URL_STORAGE_KEY = 'ms_power_automate_webhook_url';
  */
 const SYNC_TIMEOUT_MS = 30000;
 
+/**
+ * الخانة القديمة لرابط Power Automate اتشالت: الإرسال لـ Dynamics بقى من السيرفر بس
+ * (d365-push)، وروابط الفلوات متخزنة في Supabase Secrets. الدالتين دول بقوا بيمسحوا
+ * أي رابط قديم متخزن في المتصفح ومش بيرجعوا أي رابط.
+ */
 export function getMicrosoftWebhookUrl(): string {
   try {
+    if (isBrowserAppRuntime()) {
+      // جوه التطبيق: امسح أي رابط قديم ومترجعش حاجة.
+      localStorage.removeItem(POWER_AUTOMATE_URL_STORAGE_KEY);
+      return '';
+    }
+    // الاختبارات بس (vitest) بتقرا الرابط عشان تختبر بوابات الإرسال القديمة.
     const saved = localStorage.getItem(POWER_AUTOMATE_URL_STORAGE_KEY);
-    // أي رابط HTTP/HTTPS كافي — متطلبش `sig=` عشان ما نمنعش الإرسال لو التوقيع اتنقل أو الرابط تست.
     if (saved && saved.trim().startsWith('http')) return saved.trim();
   } catch {
     // ignore localStorage error
@@ -44,16 +54,11 @@ export function getMicrosoftWebhookUrl(): string {
   return '';
 }
 
-export function setMicrosoftWebhookUrl(url: string): void {
+export function setMicrosoftWebhookUrl(_url: string): void {
   try {
-    const clean = (url || '').trim();
-    if (!clean) {
-      localStorage.removeItem(POWER_AUTOMATE_URL_STORAGE_KEY);
-      return;
-    }
-    localStorage.setItem(POWER_AUTOMATE_URL_STORAGE_KEY, clean);
-  } catch (e) {
-    console.warn('Could not save Microsoft webhook URL to localStorage:', e);
+    localStorage.removeItem(POWER_AUTOMATE_URL_STORAGE_KEY);
+  } catch {
+    // ignore localStorage error
   }
 }
 
@@ -177,6 +182,9 @@ export interface DynamicsSyncLine {
   inventoryLotId?: string;
   lineStatus?: string;
   warehouseId?: string;
+  color?: string;
+  size?: string;
+  barcode?: string;
 }
 
 /**
@@ -217,6 +225,10 @@ export interface MicrosoftSyncResponse {
   problems?: string[];
   /** الإرسال انقطع بعد احتمال إنشاء الأوردر → مراجعة يدوية، بلا إعادة تلقائية. */
   needsReview?: boolean;
+  /** حالة تأكيد صريحة من السيرفر (مثل pending_confirmation بعد رد 202). */
+  dynamicsStatus?: 'pending' | 'sending' | 'sent' | 'unverified' | 'failed' | 'needs_review' | 'pending_confirmation' | 'not_found';
+  /** معرّف تشغيل الفلو (Power Automate run_id) عند الاستلام الفوري 202. */
+  runId?: string;
 }
 
 function pickValue(obj: any, keys: string[]): any {
@@ -599,7 +611,7 @@ export async function sendOrderToMicrosoft365(
     console.warn('[Power Automate] no webhook URL saved on this device');
     return {
       success: false,
-      message: 'رابط Power Automate غير مهيأ على هذا الجهاز. افتح الإعدادات → التكاملات → الصق الرابط → حفظ.',
+      message: 'الإرسال المباشر من المتصفح مقفول — الطلبية بتتبعت من السيرفر. اضغط «إرسال الطلبية للنظام».',
       error: 'Missing webhook URL',
     };
   }
@@ -794,6 +806,9 @@ export async function sendOrderToMicrosoft365(
           sales_unit: saleUnitLabel(
             normalizeSaleUnit(item.saleUnit ?? item.product?.saleUnit) ?? 'carton'
           ),
+          // الوحدة الصغيرة لـ piece_count (طقم / قطعة). صنف كرتونة + طقم:
+          // piece_count = عدد الأطقم المفردة، ولازم تتسجل في Dynamics بوحدة "طقم".
+          small_unit: (item.smallUnit ?? item.product?.smallUnit) === 'طقم' ? 'طقم' : 'قطعة',
           // الحقل التقني للباركود: item/itemBarCode (كما في الاختبار الناجح)
           item_barcode: normalizeBarcodeValue(rawBarcode),
           // مرجع فريد للسطر — يمنع تكرار السطر عند إعادة المحاولة.
@@ -956,99 +971,14 @@ export async function sendOrderToMicrosoft365(
  * Send a test ping to the Microsoft Webhook to verify end-to-end connectivity
  */
 export async function testMicrosoftWebhookConnection(): Promise<MicrosoftSyncResponse> {
-  const webhookUrl = getMicrosoftWebhookUrl();
-  if (!webhookUrl) {
-    return {
-      success: false,
-      message: 'الرابط غير موجود',
-      error: 'Empty URL',
-    };
-  }
-
-  try {
-    const testPayload: MicrosoftOrderPayload = {
-      branch_name: 'فرع_اختبار_الاتصال',
-      branch_email: '',
-      notification_emails: '',
-      submitted_by: 'فحص الربط السحابي - مسؤول النظام',
-      salesman_name: 'نظام التجربة',
-      customer_name: 'شركة دريم - اختبار مايكروسوفت 365',
-      customer_code: 'TEST-001',
-      customer_phone: '',
-      customer_address: '',
-      customer_balance_before: '0',
-      customer_credit_limit: '0',
-      customer_overdue: '0',
-      customer_due: '0',
-      debt: '0',
-      due_amount: '0',
-      approved_by: 'مسؤول النظام',
-      total_amount: '1.0',
-      payment_method: 'نقدي (كاش)',
-      invoice_number: 'TEST-001',
-      invoice_date: new Date().toISOString().slice(0, 10),
-      invoice_time: new Date().toLocaleTimeString('ar-EG-u-nu-latn'),
-      total_cartons: '0',
-      total_pieces: '0',
-      subtotal: '1.0',
-      discount_amount: '0',
-      tax_amount: '0',
-      email_subject: 'اختبار اتصال - نظام دريم للتوزيع',
-      email_body: '<div dir="rtl"><p>هذه رسالة اختبار للتحقق من اتصال Power Automate.</p></div>',
-      pdf_name: 'test_sample.pdf',
-      pdf_content: '',
-      excel_name: 'test_sample.xlsx',
-      excel_content: '',
-    };
-
-    const testController = new AbortController();
-    const testTimeoutId = setTimeout(() => testController.abort(), SYNC_TIMEOUT_MS);
-    let response: Response;
-    try {
-      response = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(testPayload),
-        signal: testController.signal,
-      });
-    } catch (e: any) {
-      clearTimeout(testTimeoutId);
-      return {
-        success: false,
-        message: e?.name === 'AbortError'
-          ? 'انتهت مهلة الاتصال. قد تكون الشبكة محجوبة أو الـ Flow متوقف.'
-          : 'فشل الاتصال بخادم Power Automate',
-        error: e?.message || String(e),
-      };
-    } finally {
-      clearTimeout(testTimeoutId);
-    }
-
-    if (response.ok || response.status === 202 || response.status === 200) {
-      return {
-        success: true,
-        statusCode: response.status,
-        message: 'تم الاتصال بمايكروسوفت بنجاح واستلام الطلب في Power Automate! 🟢',
-      };
-    } else {
-      const errText = await response.text().catch(() => '');
-      return {
-        success: false,
-        statusCode: response.status,
-        message: `استجاب السيرفر بكود خطأ: ${response.status}`,
-        error: errText,
-      };
-    }
-  } catch (e: any) {
-    return {
-      success: false,
-      message: 'فشل الاتصال برابط مايكروسوفت',
-      error: e?.message || String(e),
-    };
-  }
+  // مقفول: مفيش اختبار من المتصفح بيبعت طلبية تجريبية (TEST-001) لأي فلو.
+  return {
+    success: false,
+    message: 'اختبار الاتصال من المتصفح اتلغى — الإرسال لـ Dynamics بيتم من السيرفر بس.',
+    error: 'BROWSER_WEBHOOK_REMOVED',
+  };
 }
+
 
 function saveOrderDispatchRecord(
   invoiceId: string,

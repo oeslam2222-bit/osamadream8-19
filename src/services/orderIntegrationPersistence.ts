@@ -266,6 +266,9 @@ export function mapOrderIntegrationRow(row: any): Partial<Invoice> {
     out.d365Status = d365;
   }
   out.d365StatusUpdatedAt = str(row.d365_status_updated_at);
+  out.d365RunId = str(row.d365_run_id);
+  if (Array.isArray(row.d365_lines)) out.d365Lines = row.d365_lines;
+  out.d365CheckedAt = str(row.d365_checked_at);
 
   out.dynamicsInvoiceNo = str(row.dynamics_invoice_no);
   out.dynamicsInvoiceDate = str(row.dynamics_invoice_date);
@@ -280,7 +283,7 @@ export function mapOrderIntegrationRow(row: any): Partial<Invoice> {
    ══════════════════════════════════════════════════════════════════════ */
 
 /** قيم `dynamics_status` المقبولة (بنطابقها مع شاشة الفاتورة الإلكترونية). */
-export type DynamicsStatusValue = 'pending' | 'sending' | 'sent' | 'unverified' | 'failed' | 'needs_review';
+export type DynamicsStatusValue = 'pending' | 'sending' | 'sent' | 'unverified' | 'failed' | 'needs_review' | 'pending_confirmation' | 'not_found';
 
 export interface DynamicsStatusMeta {
   status: DynamicsStatusValue;
@@ -298,6 +301,8 @@ export function dynamicsStatusMeta(status?: string | null): DynamicsStatusMeta {
   switch (s) {
     case 'sending':
       return { status: 'sending', label: 'جاري الإرسال إلى Dynamics', tone: 'warn' };
+    case 'pending_confirmation':
+      return { status: 'pending_confirmation', label: 'جاري التأكيد من Dynamics…', tone: 'warn' };
     case 'sent':
       return { status: 'sent', label: 'تم الإرسال وتأكيد أمر البيع', tone: 'ok' };
     case 'unverified':
@@ -307,7 +312,13 @@ export function dynamicsStatusMeta(status?: string | null): DynamicsStatusMeta {
     case 'needs_review':
       return {
         status: 'needs_review',
-        label: 'الإرسال انقطع — يحتاج مراجعة في Dynamics',
+        label: 'محتاج مراجعة — اضغط فحص في Dynamics',
+        tone: 'warn',
+      };
+    case 'not_found':
+      return {
+        status: 'not_found',
+        label: 'لا يوجد أمر بيع في Dynamics بهذا المرجع',
         tone: 'warn',
       };
     default:
@@ -328,6 +339,10 @@ export interface DispatchOutcome {
   } | null;
   /** الأوردر قد يكون اتعمل — مراجعة يدوية بدل الإرسال التلقائي. */
   needsReview?: boolean;
+  /** حالة صريحة من الطابور (pending_confirmation بعد 202) تتجاوز الاستنتاج. */
+  dynamicsStatus?: DynamicsStatusValue;
+  /** run_id الفلو عند الاستلام الفوري. */
+  runId?: string;
 }
 
 /**
@@ -371,6 +386,8 @@ export function lifecycleAfterDispatch(
   // الإرسال انقطع بعد احتمال إنشاء الأوردر: الحالة لا تتحرك، وممنوع الإرسال
   // التلقائي — الإدارة تراجع Dynamics أولاً.
   if (outcome.needsReview) return current;
+  // استلام فوري (202) بانتظار التأكيد: لا حركة في دورة الحياة لحد الفحص.
+  if (outcome.dynamicsStatus === 'pending_confirmation') return current;
 
   if (outcome.success && outcome.verified) {
     return LIFECYCLE_RANK.D365OrderCreated >= LIFECYCLE_RANK[current] ? 'D365OrderCreated' : current;
@@ -399,13 +416,16 @@ export function applyDispatchOutcome(
 ): Partial<Invoice> {
   const now = new Date().toISOString();
   const current = opts.currentLifecycle;
-  const statusValue: DynamicsStatusValue = outcome.success
-    ? outcome.verified
-      ? 'sent'
-      : 'unverified'
-    : outcome.needsReview
-      ? 'needs_review'
-      : 'failed';
+  const statusValue: DynamicsStatusValue =
+    outcome.dynamicsStatus
+      ? outcome.dynamicsStatus
+      : outcome.success
+        ? outcome.verified
+          ? 'sent'
+          : 'unverified'
+        : outcome.needsReview
+          ? 'needs_review'
+          : 'failed';
 
   const patch: Partial<Invoice> = {
     dynamicsStatus: statusValue,
@@ -415,6 +435,10 @@ export function applyDispatchOutcome(
     requestId: invoice.requestId || undefined,
     lifecycleUpdatedAt: now,
   };
+  if (outcome.runId) patch.d365RunId = outcome.runId;
+  if (statusValue === 'pending_confirmation' || outcome.success || outcome.needsReview) {
+    patch.d365CheckedAt = now;
+  }
 
   if (opts.sentBy) patch.dynamicsSentBy = opts.sentBy;
 

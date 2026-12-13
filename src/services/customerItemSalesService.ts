@@ -1094,15 +1094,23 @@ export function enrichCustomerItemSalesWithCatalog(
         ? productUnified
         : recordUnified || undefined;
 
+    // itemGroup بيتقري أولًا في resolveItemGroup — لو عام/فاضي بنكتب فيه العائلة
+    // المكمّلة من الكتالوج عشان كل المستهلكين يشوفوا نفس العائلة الحقيقية.
+    const itemGroup =
+      isGenericFamilyValue(record.itemGroup) && !isGenericFamilyValue(family)
+        ? family
+        : record.itemGroup;
+
     if (
       family === record.familyDimension &&
       itemName === record.itemName &&
-      unifiedCode === record.unifiedCode
+      unifiedCode === record.unifiedCode &&
+      itemGroup === record.itemGroup
     ) {
       return record;
     }
 
-    return { ...record, familyDimension: family, itemName, unifiedCode };
+    return { ...record, familyDimension: family, itemName, unifiedCode, itemGroup, familyName: family };
   });
 }
 
@@ -1133,7 +1141,12 @@ export function filterCustomerItemSalesByRBAC(
       branchMatchCache.set(key, ok);
       return ok;
     };
-    return sales.filter((s) => checkBranch(s.warehouse) || checkBranch(s.linkedBranch));
+    // الفرع يُحسم من عميل الحركة نفسه (linkedBranch من دليل العملاء) —
+    // مخزن البيع وحده ما يكفيش: بيع لعميل فرع تاني من مخزن المنيا يفضل
+    // لفرعه الأصلي. من غير ربط عميل بنرجع لعمود المخزن كاحتياط.
+    return sales.filter((s) =>
+      s.linkedBranch ? checkBranch(s.linkedBranch) : checkBranch(s.warehouse),
+    );
   }
 
   // Supervisor: Sales belonging to his reps or matching his supervised branch (cached)

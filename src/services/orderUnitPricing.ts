@@ -3,22 +3,27 @@
  * ══════════════════════════════════════════════════════════════════════════
  * نموذج المحاسبة المعتمد:
  *
- *  • **طقم (set):** الوحدة `طقم`.
- *      - لو الوحدة الأساسية هي الطقم (طقم فقط أو طقم + قطعة): العدد = عدد الأطقم،
- *        والسعر = سعر الطقم (الشدة × سعر القطعة).
- *      - لو الصنف وحدتين (كرتونة + طقم) وتم اختيار الوحدة الصغرى "طقم":
- *        العدد = عدد الأطقم، والسعر = سعر الطقم المباشر (بدون ضرب في الشدة).
- *  • **قطعة (piece):** الوحدة `قطعة`. العدد = كم القطعة. السعر = **سعر القطعة**.
- *  • **كرتونة (carton):** الوحدة `كرتونة`. **شدة الكرتونة `factor`**.
- *    العدد = كم الكرتونة. السعر = سعر الكرتونة (= الشدة × سعر الوحدة الصغرى).
+ *  • **طقم (set):** الوحدة `طقم`. العدد = كم الطقم. السعر = **سعر الطقم**
+ *    (= سعر القطعة الوحيدة للطقم). الإجمالي = عدد × سعر الطقم.
+ *  • **قطعة (piece):** الوحدة `قطعة`. العدد = كم القطعة. السعر = **سعر
+ *    القطعة**. الإجمالي = عدد × سعر القطعة.
+ *  • **كرتونة (carton):** الوحدة `كرتونة`. **شدة الكرتونة `factor`**
+ *    (مثلاً 6). العدد = كم الكرتونة. السعر = **`cartonPrice` = شدة × سعر
+ *    القطعة/الطقم** ... **إلا لو الصنف/الباركود ده عنده وحدة كرتونة فعلية**
+ *    → نستخدم **سعر الكرتونة الفعلي**. الإجمالي = عدد الكرتونات × سعر الكرتونة.
+ *
+ * **مفيش تحويل وحدات عشوائي** ومفيش ضرب/قسمة خفية. الوحدة تيجي من المنتج،
+ * والباركود مطابق `ItemNumber`. **المصدر النهائي يبقى Dynamics** — السعر
+ * المحسوب هنا **مرجعي/مبدئي**، و`SalesPrice`/`SalesUnitSymbol`/`OrderedSalesQuantity`
+ * /`LineAmount` المُعادة من Dynamics هي النهائية (`Allow unit conversion` +
+ * سعر العميل + اتفاقيات + تاريخ الشحن).
  */
 
 export type SaleUnit = 'طقم' | 'قطعة' | 'كرتونة';
 
 export interface UnitPricingInput {
   saleUnit?: string | null;
-  smallUnit?: string | null;
-  product?: { saleUnit?: string | null; smallUnit?: string | null } | null;
+  product?: { saleUnit?: string | null } | null;
   // الكميات
   cartonCount?: number;
   pieceCount?: number;
@@ -66,18 +71,15 @@ export function orderedSalesQuantity(item: UnitPricingInput): number {
   const pieceCount = num(item.pieceCount) ?? 0;
 
   if (unit === 'كرتونة') {
-    // الوحدة كرتونة: العدد = كم الكرتونة (القطع/الأطقم الزائدة تُبلَّغ منفصلة، ما تُدمجش هنا).
+    // الوحدة كرتونة: العدد = كم الكرتونة (القطع الزائدة تُبلَّغ منفصلة، ما تُدمجش هنا).
     return cartonCount;
   }
 
   // طقم: العدد = عدد الأطقم — بدون ضرب في الشدة.
-  //  • شدة 1 (أو وحدة صغرى "طقم" في كرتونة+طقم): العدد الموجود هو عدد الأطقم.
-  //  • شدة > 1 (طقم كوحدة أساسية): زي الكرتونة — القطع الزائدة بتتبعت منفصلة في piece_count.
+  //  • شدة 1: القطعة هي الطقم، فالقطع المفردة بتتعد أطقم (سلوك الفواتير القديمة).
+  //  • شدة > 1: زي الكرتونة — القطع الزيادة بتتبعت منفصلة في piece_count.
+  // `totalUnits` في سطور الفواتير القديمة قد يكون مضروباً في الشدة، فمش بنعتمد عليه هنا.
   if (unit === 'طقم') {
-    const small = String(item.smallUnit ?? item.product?.smallUnit ?? '').trim();
-    if (small === 'طقم') {
-      return cartonCount > 0 ? cartonCount : pieceCount;
-    }
     const explicit = packSizeOf(item) > 1 ? cartonCount : cartonCount + pieceCount;
     if (explicit > 0) return explicit;
     return num(item.totalUnits) ?? num(item.totalPieces) ?? 0;
@@ -96,35 +98,25 @@ export function salesPriceForUnit(item: UnitPricingInput): number {
   const unit = saleUnitOf(item);
   const pack = packSizeOf(item);
   if (unit === 'كرتونة') {
-    const perPiece = num(item.pricePerPiece) ?? num(item.piecePrice) ?? num(item.unitPrice) ?? 0;
+    // سعر الكرتونة الفعلي لو موجود؛ وإلا شدة × سعر القطعة/الطقم.
     const cartonPrice = num(item.pricePerCarton) ?? num(item.cartonPrice);
     if (cartonPrice !== undefined && cartonPrice > 0) return round2(cartonPrice);
-    const actualCartonUnit = hasRealCartonUnit(item) && cartonPrice !== undefined;
+    // ⚠️ `appliedPrice` في التطبيق = سعر الكرتونة؛ لو ما فيهش سعر كرتونة مستقل نستخدمه، وإلا نشتق من القطعة.
+    const perPiece = num(item.pricePerPiece) ?? num(item.piecePrice) ?? num(item.unitPrice) ?? 0;
+    const actualCartonUnit = hasRealCartonUnit(item) && (num(item.pricePerCarton) ?? num(item.cartonPrice)) !== undefined;
     if (actualCartonUnit) return round2(cartonPrice ?? perPiece);
     return round2(perPiece * pack);
   }
   if (unit === 'طقم') {
-    const small = String(item.smallUnit ?? item.product?.smallUnit ?? '').trim();
-    if (small === 'طقم') {
-      // في كرتونة + طقم: الطقم هو الوحدة الصغيرة وسعره المباشر هو pricePerPiece / appliedPrice.
-      const directSetPrice =
-        num(item.pricePerPiece) ?? num(item.piecePrice) ?? num(item.appliedPrice) ?? num(item.unitPrice);
-      if (directSetPrice !== undefined && directSetPrice > 0) return round2(directSetPrice);
-      const cartonP = num(item.pricePerCarton) ?? num(item.cartonPrice) ?? 0;
-      return round2(pack > 0 ? cartonP / pack : cartonP);
-    }
-    const perPiece = num(item.pricePerPiece) ?? num(item.piecePrice) ?? num(item.unitPrice) ?? 0;
+    // سعر الطقم = سعر الحزمة المخزّن في السطر (appliedPrice/pricePerCarton) —
+    // في الفواتير الجديدة = الشدة × سعر القطعة، وفي القديمة = اللي اتسجّل وقتها.
     const packPrice = num(item.appliedPrice) ?? num(item.pricePerCarton) ?? num(item.cartonPrice);
-    if (packPrice !== undefined && packPrice > 0) {
-      // تصحيح تلقائي لو السطر محفوظ بالخطأ بسعر القطعة الفردية رغم إن الشدة > 1
-      if (pack > 1 && perPiece > 0 && Math.abs(packPrice - perPiece) < 0.01) {
-        return round2(perPiece * pack);
-      }
-      return round2(packPrice);
-    }
+    if (packPrice !== undefined && packPrice > 0) return round2(packPrice);
+    const perPiece = num(item.pricePerPiece) ?? num(item.piecePrice) ?? num(item.unitPrice) ?? 0;
     return round2(perPiece * pack);
   }
   // قطعة: سعر الوحدة = سعر القطعة.
+  // ⚠️ لا نبدأ بـ `appliedPrice` — في التطبيق `appliedPrice` = **سعر الكرتونة**!
   return round2(
     num(item.pricePerPiece) ?? num(item.piecePrice) ?? num(item.unitPrice) ??
     num(item.appliedPrice) ?? num(item.pricePerCarton) ?? 0

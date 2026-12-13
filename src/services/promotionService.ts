@@ -225,21 +225,31 @@ export async function parsePromotionsFromExcelBuffer(
     const rawFamilyName = getVal('Family Name', 'Family name', 'family_name', 'العائلة', 'الفئة');
 
     const rawDiscount = getNum('نسبة الخصم', 'نسبة الخصم %', 'الخصم %', 'الخصم', 'نسبه الخصم', 'Discount', 'discount');
-    const rawPromoPrice = getNum(
+    let rawPromoPrice = getNum(
       'سعر العرض', 'سعر العرض للكرتونة', 'سعر الخصم', 'سعر ترويجي', 'السعر الجديد', 'سعر العرض كرتونة', 'PromoPrice', 'offer_price'
     );
     const rawOriginalPrice = getNum(
       'سعر اللستة', 'سعر اللسته', 'السعر الأصلي', 'سعر الكرتونة', 'السعر', 'السعر قبل الخصم', 'ListPrice', 'Price', 'original_price'
     );
-    const rawPromoPiecePrice = getNum('سعر القطعة بالعرض', 'سعر العرض للقطعة', 'سعر القطعة ترويجي', 'سعر القطعة جديد');
+    let rawPromoPiecePrice = getNum('سعر القطعة بالعرض', 'سعر العرض للقطعة', 'سعر القطعة ترويجي', 'سعر القطعة جديد');
 
     // Auto-calculate discount % if سعر اللستة & سعر العرض are provided without explicit %
-    const computedDiscount =
+    let computedDiscount =
       rawDiscount > 0
         ? rawDiscount
         : rawOriginalPrice > 0 && rawPromoPrice > 0 && rawPromoPrice < rawOriginalPrice
           ? Number((((rawOriginalPrice - rawPromoPrice) / rawOriginalPrice) * 100).toFixed(1))
           : 0;
+
+    // سعر العرض أقل من سعر قطعة واحدة = مكتوب على مستوى القطعة في الشيت —
+    // نرجّعه لمستوى الكرتونة (× الشدة) عشان ما يظهرش خصم ~90% وهمي.
+    if (rawPromoPrice > 0 && rawFactor > 1 && rawOriginalPrice > 0 && rawPromoPrice < rawOriginalPrice / rawFactor) {
+      if (!(rawPromoPiecePrice > 0)) rawPromoPiecePrice = rawPromoPrice;
+      rawPromoPrice = Number((rawPromoPrice * rawFactor).toFixed(2));
+      if (rawDiscount <= 0 && rawOriginalPrice > rawPromoPrice) {
+        computedDiscount = Number((((rawOriginalPrice - rawPromoPrice) / rawOriginalPrice) * 100).toFixed(1));
+      }
+    }
 
     // Parse 8 branch stock availability columns
     const branchStocks: Record<string, number> = {};
@@ -556,6 +566,39 @@ export function buildPromotionMatcher(
   };
 }
 
+/**
+ * سعر العرض على مستوى القطعة متنكّر في خانة الكرتونة: لو «سعر العرض»
+ * أقل من سعر قطعة واحدة (مستحيل كسعر كرتونة كاملة إلا بخصم >90%) ونسبة
+ * الخصم المعلنة تطابق خصم القطعة الضمني — فالقيمة سعر قطعة، نرجّعها
+ * لمستوى الكرتونة بضربها في الشدة، ونعيد حساب النسبة من الأسعار.
+ */
+function normalizePieceLevelPromoPrice(input: {
+  promoCartonPrice: number;
+  promoPiecePrice: number;
+  discountPercentage: number;
+  originalCartonPrice: number;
+  originalPiecePrice: number;
+  factor: number;
+}): { promoCartonPrice: number; promoPiecePrice: number; discountPercentage: number } {
+  const { promoCartonPrice, promoPiecePrice, discountPercentage, originalCartonPrice, originalPiecePrice, factor } = input;
+  if (!(promoCartonPrice > 0) || !(factor > 1) || !(originalPiecePrice > 0) || promoCartonPrice >= originalPiecePrice) {
+    return { promoCartonPrice, promoPiecePrice, discountPercentage };
+  }
+  const impliedPieceDiscount = ((originalPiecePrice - promoCartonPrice) / originalPiecePrice) * 100;
+  const looksLikePiecePrice = discountPercentage > 0
+    ? Math.abs(impliedPieceDiscount - discountPercentage) <= 2
+    : true;
+  if (!looksLikePiecePrice) return { promoCartonPrice, promoPiecePrice, discountPercentage };
+  const correctedCarton = Number((promoCartonPrice * factor).toFixed(2));
+  return {
+    promoCartonPrice: correctedCarton,
+    promoPiecePrice: promoCartonPrice,
+    discountPercentage: originalCartonPrice > 0
+      ? Number((((originalCartonPrice - correctedCarton) / originalCartonPrice) * 100).toFixed(1))
+      : discountPercentage,
+  };
+}
+
 export interface ResolvedProductPromoInfo {
   hasPromo: boolean;
   promo?: PromotionOffer;
@@ -575,12 +618,7 @@ export function resolveProductPromotion(
   /** اختياري: matcher جاهز من buildPromotionMatcher — أسرع بكتير لما بنحسب لكل الأصناف */
   matcher?: ReturnType<typeof buildPromotionMatcher>
 ): ResolvedProductPromoInfo {
-  const isSmallSetLine = prod.smallUnit === 'طقم' && prod.saleUnit === 'طقم';
-  const factor = isSmallSetLine
-    ? 1
-    : prod.cartonQuantity && prod.cartonQuantity > 0
-      ? prod.cartonQuantity
-      : prod.factor || 1;
+  const factor = prod.cartonQuantity && prod.cartonQuantity > 0 ? prod.cartonQuantity : prod.factor || 1;
   const rawPiece = Number(prod.piecePrice || prod.salesPrice || 0);
   const originalCartonPrice =
     rawPiece > 0
@@ -609,9 +647,7 @@ export function resolveProductPromotion(
   }
 
   let promoCartonPrice = matchedPromo?.promoPrice && matchedPromo.promoPrice > 0
-    ? (isSmallSetLine && (prod.cartonQuantity || prod.factor || 1) > 1
-        ? Number((Number(matchedPromo.promoPrice) / (prod.cartonQuantity || prod.factor || 1)).toFixed(2))
-        : Number(matchedPromo.promoPrice))
+    ? Number(matchedPromo.promoPrice)
     : inlinePromoPrice;
   let discountPct = matchedPromo?.discountPercentage && matchedPromo.discountPercentage > 0
     ? Number(matchedPromo.discountPercentage)
@@ -634,7 +670,7 @@ export function resolveProductPromotion(
     };
   }
 
-  const promoPiecePrice =
+  let promoPiecePrice =
     matchedPromo?.promoPiecePrice && matchedPromo.promoPiecePrice > 0
       ? Number(matchedPromo.promoPiecePrice)
       : prod.promoPiecePrice && prod.promoPiecePrice > 0
@@ -642,6 +678,31 @@ export function resolveProductPromotion(
         : factor > 0
           ? Number((promoCartonPrice / factor).toFixed(2))
           : promoCartonPrice;
+
+  // سعر عرض على مستوى القطعة متنكّر كسعر كرتونة (يخلي العميل يدفع ~10% بس)
+  // — نرجّعه لمستوى الكرتونة قبل أي عرض أو حساب سلة.
+  const normalizedPromo = normalizePieceLevelPromoPrice({
+    promoCartonPrice,
+    promoPiecePrice,
+    discountPercentage: discountPct,
+    originalCartonPrice,
+    originalPiecePrice,
+    factor,
+  });
+  promoCartonPrice = normalizedPromo.promoCartonPrice;
+  promoPiecePrice = normalizedPromo.promoPiecePrice;
+  discountPct = normalizedPromo.discountPercentage;
+
+  if (!promoCartonPrice || promoCartonPrice <= 0 || (originalCartonPrice > 0 && promoCartonPrice >= originalCartonPrice)) {
+    return {
+      hasPromo: false,
+      discountPercentage: 0,
+      originalCartonPrice,
+      promoCartonPrice: originalCartonPrice,
+      originalPiecePrice,
+      promoPiecePrice: originalPiecePrice,
+    };
+  }
 
   return {
     hasPromo: true,
@@ -711,9 +772,25 @@ export function applyPromotionsToProducts(
       discountPct = Number((((originalCartonPrice - promoCartonPrice) / originalCartonPrice) * 100).toFixed(1));
     }
 
-    const promoPiecePrice =
+    let promoPiecePrice =
       matchedPromo.promoPiecePrice ||
       (promoCartonPrice && factor > 0 ? Number((promoCartonPrice / factor).toFixed(2)) : undefined);
+
+    // نفس حماية مستوى القطعة: سعر عرض أقل من قطعة واحدة = سعر قطعة متنكّر.
+    if (promoCartonPrice && promoCartonPrice > 0) {
+      const basePiece = Number(prod.piecePrice || prod.salesPrice || 0);
+      const normalizedPromo = normalizePieceLevelPromoPrice({
+        promoCartonPrice,
+        promoPiecePrice: promoPiecePrice || 0,
+        discountPercentage: discountPct || 0,
+        originalCartonPrice,
+        originalPiecePrice: basePiece > 0 ? basePiece : Math.round((originalCartonPrice / factor) * 100) / 100,
+        factor,
+      });
+      promoCartonPrice = normalizedPromo.promoCartonPrice;
+      promoPiecePrice = normalizedPromo.promoPiecePrice;
+      discountPct = normalizedPromo.discountPercentage;
+    }
 
     return {
       ...prod,

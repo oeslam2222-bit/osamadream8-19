@@ -32,10 +32,12 @@ export const OFFICIAL_INVOICE_TITLE = 'فاتورة ضريبية';
 
 export const PRELIMINARY_DISCLAIMER =
   'الأسعار مبدئية وفق بيانات النظام وقت إعداد الطلب، ويتم تأكيدها بعد اعتماد الطلب واحتساب سطور البيع في Dynamics 365. ' +
-  'هذه ليست فاتورة ضريبية ولا سعرًا نهائيًا ملزمًا، وقد تتغير حسب العميل أو مجموعة الأسعار أو الوحدة أو الكمية أو اتفاقيات الأسعار أو الخصومات أو تاريخ الشحن.';
+  'هذه ليست فاتورة ضريبية ولا سعرًا نهائيًا ملزمًا، وقد تتغير حسب العميل أو مجموعة الأسعار أو الوحدة أو الكمية أو اتفاقيات الأسعار أو الخصومات أو تاريخ الشحن. ' +
+  'بعد الاعتماد تُصدر فاتورة الحجز من النظام (Dynamics 365) وتُرسل لكم، والبنود والأسعار المعتمدة نهائيًا هي المسجلة على أمر البيع.';
 
 export const FINAL_PRICE_NOTE =
-  'تمت مراجعة الأسعار والوحدات والإجماليات بعد احتساب سطور البيع في Dynamics 365 — المصدر النهائي.';
+  'هذه الفاتورة المعتمدة والمسجلة للعميل كما هي في Dynamics 365 — تمت مراجعة الأسعار والوحدات والإجماليات بعد احتساب سطور البيع، وهي المصدر النهائي. ' +
+  'فاتورة الحجز الرسمية تُصدر من النظام عند الترحيل وتُرسل للعميل.';
 
 export type SaleUnitLabel = 'طقم' | 'قطعة' | 'كرتونة';
 
@@ -43,8 +45,6 @@ export type OrderCopyStage = 'preliminary' | 'final_approved' | 'official_invoic
 
 export interface OrderCopyLine {
   itemNumber: string;
-  /** الكود الموحد (للعرض فقط — زي كود الصنف). */
-  unifiedCode?: string;
   productName: string;
   unit: SaleUnitLabel | string;
   /** الكمية كما ستُرسل (بالوحدة) — للنسخة المبدئية من التطبيق، للنهائية من Dynamics. */
@@ -62,6 +62,8 @@ export interface OrderCopyLine {
   currencyCode?: string;
   inventoryLotId?: string;
   salesOrderLineStatus?: string;
+  color?: string;
+  size?: string;
   /** الباركود — يُملأ فقط إن طلب القالب طباعته؛ الافتراضي لا يُطبع. */
   barcode?: string;
 }
@@ -115,8 +117,9 @@ function unitLabelOf(raw: unknown): SaleUnitLabel | string {
 
 export interface MinimalItem {
   productCode?: string;
-  unifiedCode?: string;
   productName?: string;
+  color?: string;
+  size?: string;
   saleUnit?: string;
   cartonCount?: number;
   pieceCount?: number;
@@ -133,7 +136,7 @@ export interface MinimalItem {
   netTotal?: number;
   totalPrice?: number;
   barcode?: string;
-  product?: { code?: string; unifiedCode?: string; barcode?: string; saleUnit?: string; name?: string };
+  product?: { code?: string; barcode?: string; saleUnit?: string; name?: string };
 }
 
 export function lineTotalOf(item: MinimalItem): number {
@@ -201,8 +204,9 @@ export function buildPreliminaryOrderCopy(input: BuildPreliminaryInput): OrderCo
     const lineTotal = round2(lineTotalOf(item));
     return {
       itemNumber: String(item.productCode ?? item.product?.code ?? '').trim(),
-      unifiedCode: String(item.unifiedCode ?? item.product?.unifiedCode ?? '').trim() || undefined,
       productName: String(item.productName ?? item.product?.name ?? '').trim(),
+      color: String(item.color ?? '').trim() || undefined,
+      size: String(item.size ?? '').trim() || undefined,
       unit,
       quantity: quantityOf(item, unit),
       cartonCount: num(item.cartonCount),
@@ -254,6 +258,8 @@ export interface DynamicsLineReadBack {
   currencyCode?: string;
   inventoryLotId?: string;
   salesOrderLineStatus?: string;
+  color?: string;
+  size?: string;
 }
 
 export interface BuildFinalInput {
@@ -271,21 +277,26 @@ export interface BuildFinalInput {
   barcodeByItem?: Record<string, string>;
 }
 
+/** مفتاح مطابقة السطر: رقم الصنف + الوحدة (نفس الصنف ممكن يتبعت سطرين: كرتونة وقطعة). */
+const copyLineKey = (l: { itemNumber: string; unit: string }) =>
+  `${l.itemNumber}|${String(l.unit || '').trim()}`;
+
 export function buildFinalOrderCopy(input: BuildFinalInput): OrderCopy {
   const showBarcode = input.showBarcode === true;
   const preByItem = new Map<string, OrderCopyLine>();
-  (input.preliminary?.lines ?? []).forEach((l) => { if (l.itemNumber) preByItem.set(l.itemNumber, l); });
+  (input.preliminary?.lines ?? []).forEach((l) => { if (l.itemNumber) preByItem.set(copyLineKey(l), l); });
 
   const lines: OrderCopyLine[] = (input.lines || []).map((l) => {
     const itemNumber = String(l.itemNumber ?? '').trim();
-    const pre = preByItem.get(itemNumber);
+    const pre =
+      preByItem.get(`${itemNumber}|${String(l.salesUnit ?? '').trim()}`) ||
+      Array.from(preByItem.values()).find((x) => x.itemNumber === itemNumber);
     const unit = unitLabelOf(l.salesUnit ?? pre?.unit);
     const unitPrice = round2(num(l.salesPrice) ?? pre?.unitPrice ?? 0);
     const quantity = num(l.quantity) ?? pre?.quantity ?? 0;
     const lineTotal = round2(num(l.lineAmount) ?? round2(unitPrice * quantity));
     return {
       itemNumber,
-      unifiedCode: pre?.unifiedCode,
       productName: String(l.lineDescription ?? pre?.productName ?? '').trim(),
       unit,
       quantity,
@@ -296,7 +307,9 @@ export function buildFinalOrderCopy(input: BuildFinalInput): OrderCopy {
       preliminaryLineTotal: pre?.preliminaryLineTotal,
       currencyCode: l.currencyCode || input.currencyCode || pre?.currencyCode || 'EGP',
       inventoryLotId: l.inventoryLotId,
-      salesOrderLineStatus: l.salesOrderLineStatus,
+      salesOrderLineStatus: l.salesOrderLineStatus?.trim() || undefined,
+      color: l.color?.trim() || pre?.color || undefined,
+      size: l.size?.trim() || pre?.size || undefined,
       barcode: showBarcode ? input.barcodeByItem?.[itemNumber] : undefined,
     };
   });
@@ -309,6 +322,7 @@ export function buildFinalOrderCopy(input: BuildFinalInput): OrderCopy {
   return {
     stage: 'final_approved',
     title: FINAL_COPY_TITLE,
+    subtitle: 'الفاتورة المعتمدة والمسجلة للعميل — من Dynamics 365',
     badge: FINAL_COPY_BADGE,
     disclaimer: FINAL_PRICE_NOTE,
     priceSource: 'dynamics',
@@ -354,15 +368,33 @@ export function comparePreliminaryVsFinal(preliminary: OrderCopy | null | undefi
   if (!preliminary) {
     return { hasChanges: false, totalDifference: 0, diffs: [], reasonHints: [] };
   }
-  const pre = new Map(preliminary.lines.map((l) => [l.itemNumber, l]));
-  const fin = new Map(finalCopy.lines.map((l) => [l.itemNumber, l]));
+  const pre = new Map(preliminary.lines.map((l) => [copyLineKey(l), l]));
+  const fin = new Map(finalCopy.lines.map((l) => [copyLineKey(l), l]));
+  // احتياط برقم الصنف وحده: لو الصنف موجود مرة واحدة في كل جهة بوحدات مختلفة
+  // دي «وحدة اتغيّرت» مش سطر محذوف + سطر مضاف.
+  const preByItemNo = new Map<string, OrderCopyLine>();
+  const preItemCounts = new Map<string, number>();
+  preliminary.lines.forEach((l) => {
+    preItemCounts.set(l.itemNumber, (preItemCounts.get(l.itemNumber) || 0) + 1);
+    if (!preByItemNo.has(l.itemNumber)) preByItemNo.set(l.itemNumber, l);
+  });
+  const finItemCounts = new Map<string, number>();
+  finalCopy.lines.forEach((l) => {
+    finItemCounts.set(l.itemNumber, (finItemCounts.get(l.itemNumber) || 0) + 1);
+  });
+  const consumedPre = new Set<string>();
 
   for (const [item, f] of fin) {
-    const p = pre.get(item);
+    let p = pre.get(item);
+    if (!p && preItemCounts.get(f.itemNumber) === 1 && finItemCounts.get(f.itemNumber) === 1) {
+      const cand = preByItemNo.get(f.itemNumber);
+      if (cand && !consumedPre.has(copyLineKey(cand))) p = cand;
+    }
     if (!p) {
       diffs.push({ itemNumber: item, kind: 'added', message: `صنف أضيف في Dynamics: ${f.productName || item}`, final: snap(f) });
       continue;
     }
+    consumedPre.add(copyLineKey(p));
     if (normUnit(p.unit) !== normUnit(f.unit)) {
       diffs.push({ itemNumber: item, kind: 'unit_changed', message: `الوحدة تغيرت: ${p.unit} ← ${f.unit}`, preliminary: snap(p), final: snap(f) });
     }
@@ -377,7 +409,9 @@ export function comparePreliminaryVsFinal(preliminary: OrderCopy | null | undefi
     }
   }
   for (const [item, p] of pre) {
-    if (!fin.has(item)) diffs.push({ itemNumber: item, kind: 'removed', message: `صنف لم يظهر في Dynamics: ${p.productName || item}`, preliminary: snap(p) });
+    if (!fin.has(item) && !consumedPre.has(item)) {
+      diffs.push({ itemNumber: item, kind: 'removed', message: `صنف لم يظهر في Dynamics: ${p.productName || item}`, preliminary: snap(p) });
+    }
   }
 
   const totalDifference = round2((finalCopy.dynamicsTotal ?? finalCopy.total) - preliminary.total);
@@ -399,6 +433,17 @@ function snap(l: OrderCopyLine) {
 }
 function approxEq(a: number, b: number): boolean { return Math.abs((a || 0) - (b || 0)) <= 0.001; }
 function normUnit(u: string): string { return String(u || '').trim(); }
+
+/** ترجمة حالة سطر البيع في Dynamics (SalesOrderLineStatus) للعرض. */
+export function salesOrderLineStatusLabel(status?: string | null): string {
+  const s = String(status || '').trim().toLowerCase();
+  if (!s) return '—';
+  if (s.includes('invoic')) return 'تمت الفوترة النهائية';
+  if (s.includes('deliver')) return 'تم الشحن للعميل';
+  if (s.includes('backorder')) return 'محجوز — لم يُشحن بعد';
+  if (s.includes('open')) return 'مفتوح';
+  return String(status).trim();
+}
 
 /** هل يمكن إصدار فاتورة رسمية؟ (مرحلة 3 — بعد التسليم + ترحيل Dynamics.) */
 export function officialInvoiceNotice(invoiceNo?: string | null, pdfUrl?: string | null): { hasOfficialInvoice: boolean; title: string } {

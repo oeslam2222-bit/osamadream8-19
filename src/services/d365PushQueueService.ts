@@ -12,7 +12,7 @@ import { supabase } from './supabaseService';
  * إعادة الإرسال التلقائي**؛ الإدارة تفحص (lookup) أو تأكد (confirm_resend).
  */
 
-export type D365QueueState = 'sent' | 'failed' | 'needs_review' | 'sending';
+export type D365QueueState = 'sent' | 'failed' | 'needs_review' | 'sending' | 'pending_confirmation';
 
 export interface D365QueueLine {
   itemNumber: string;
@@ -21,6 +21,11 @@ export interface D365QueueLine {
   unit?: string;
   unitPrice?: number;
   lineAmount?: number;
+  /** حالة سطر البيع في Dynamics (SalesOrderLineStatus). */
+  status?: string;
+  color?: string;
+  size?: string;
+  barcode?: string;
 }
 
 export interface D365QueueOutcome {
@@ -37,6 +42,8 @@ export interface D365QueueOutcome {
   duplicate?: boolean;
   /** فحص الوجود: هل الأوردر موجود في Dynamics بالمرجع؟ */
   foundInDynamics?: boolean;
+  /** معرّف تشغيل فلو الإنشاء (عند رد 202 الفوري). */
+  runId?: string;
 }
 
 export interface DispatchStatusRow {
@@ -68,6 +75,11 @@ function mapResponse(data: any): D365QueueOutcome {
         unit: line?.unit ? String(line.unit) : undefined,
         unitPrice: Number.isFinite(Number(line?.unit_price)) ? Number(line.unit_price) : undefined,
         lineAmount: Number.isFinite(Number(line?.line_amount)) ? Number(line.line_amount) : undefined,
+        status:
+          String(line?.status ?? line?.sales_order_line_status ?? line?.salesOrderLineStatus ?? '').trim() || undefined,
+        color: String(line?.color ?? line?.Color ?? '').trim() || undefined,
+        size: String(line?.size ?? line?.Size ?? '').trim() || undefined,
+        barcode: String(line?.barcode ?? line?.BarCode ?? line?.ItemBarCode ?? '').trim() || undefined,
       }))
     : [];
   const errors: string[] = Array.isArray(data?.errors) ? data.errors.map((e: unknown) => String(e)) : [];
@@ -103,6 +115,18 @@ function mapResponse(data: any): D365QueueOutcome {
       lines: [],
       errors: [],
       mock,
+    };
+  }
+
+  if (status === 'pending_confirmation') {
+    return {
+      state: 'pending_confirmation',
+      message: String(data?.message || 'تم استلام الطلبية — بانتظار تأكيد إنشاء أمر البيع في Dynamics.'),
+      invoiceNumber,
+      lines: [],
+      errors: [],
+      mock,
+      runId: data?.run_id ? String(data.run_id) : undefined,
     };
   }
 
@@ -178,6 +202,11 @@ async function invokeQueue(
   } catch (err) {
     const message =
       err instanceof Error ? `تعذر الاتصال بطابور الإرسال: ${err.message}` : 'تعذر الاتصال بطابور الإرسال.';
+    // انقطاع الشبكة وقت الإرسال: الطلب ممكن يكون وصل للسيرفر — «غير معروف»،
+    // يعني pending_confirmation (مش فشل)، والتأكيد بيتم بالفحص لاحقًا.
+    if (action === 'push') {
+      return { state: 'pending_confirmation', message, lines: [], errors: [message] };
+    }
     return { state: 'failed', message, lines: [], errors: [message] };
   }
 }
@@ -185,6 +214,47 @@ async function invokeQueue(
 /** يضع الطلبية في طابور الإرسال ويجيب النتيجة (بلا باركود). */
 export function enqueueInvoiceDispatch(orderId: string): Promise<D365QueueOutcome> {
   return invokeQueue(orderId, 'push');
+}
+
+/**
+ * فحص وجود أمر البيع عبر الدالة المنفصلة d365-check (بحث واحد في كل استدعاء).
+ * found:true ← sent مع SO/إجمالي/بنود؛ found:false ← failed مع foundInDynamics=false؛
+ * خطأ/غير معروف ← failed من غير foundInDynamics (ما بنغيّرش الحالة).
+ */
+export async function checkDynamicsOrder(orderId: string): Promise<D365QueueOutcome> {
+  const clean = String(orderId || '').trim();
+  if (!clean) {
+    return { state: 'failed', message: 'الطلبية غير محددة.', lines: [], errors: ['order_id مفقود'] };
+  }
+  try {
+    const { data, error } = await supabase.functions.invoke('d365-check', {
+      body: { order_id: clean },
+    });
+    if (error) {
+      const message = await readInvokeError(error);
+      return { state: 'failed', message, lines: [], errors: [message] };
+    }
+    if (data?.found === true || data?.status === 'confirmed') {
+      return mapResponse({ ...data, status: 'sent', sales_order: data.sales_order, order_total: data.order_total });
+    }
+    if (data?.found === false || data?.status === 'not_found') {
+      const message = 'لا يوجد أوردر في Dynamics بهذا المرجع — يمكن للإدارة تأكيد إعادة الإرسال.';
+      return {
+        state: 'failed',
+        message,
+        invoiceNumber: data?.invoice_number ? String(data.invoice_number) : undefined,
+        lines: [],
+        errors: [message],
+        foundInDynamics: false,
+      };
+    }
+    const message = String(data?.error || 'تعذر فحص وجود أمر البيع في Dynamics.');
+    return { state: 'failed', message, lines: [], errors: [message] };
+  } catch (err) {
+    const message =
+      err instanceof Error ? `تعذر الاتصال بفحص Dynamics: ${err.message}` : 'تعذر الاتصال بفحص Dynamics.';
+    return { state: 'failed', message, lines: [], errors: [message] };
+  }
 }
 
 /** يسأل الـflow: هل يوجد أوردر بنفس `CustomersOrderReference` (رقم الطلبية)؟ */
@@ -195,6 +265,90 @@ export function lookupInvoiceOrder(orderId: string): Promise<D365QueueOutcome> {
 /** تأكيد الإدارة أن الأوردر غير موجود → إعادة إرسال واحدة بعد الفحص. */
 export function confirmResendInvoice(orderId: string): Promise<D365QueueOutcome> {
   return invokeQueue(orderId, 'confirm_resend');
+}
+
+export interface DynamicsEditChange {
+  action: 'update' | 'delete' | 'add';
+  line_id?: string;
+  item_number?: string;
+  barcode?: string;
+  quantity?: number;
+  unit?: string;
+  price?: number;
+}
+
+export interface DynamicsEditResult {
+  action: string;
+  line_id?: string;
+  item_number?: string;
+  status: string;
+  message: string;
+}
+
+export interface DynamicsEditOutcome {
+  state: 'edited' | 'unknown' | 'failed';
+  message: string;
+  results: DynamicsEditResult[];
+  salesOrder?: string;
+  orderTotal?: number;
+  lines: D365QueueLine[];
+}
+
+/** تعديل/حذف/إضافة أسطر أمر البيع عبر الدالة المنفصلة d365-edit (admin/developer بس، والسبب إجباري). */
+export async function editDynamicsOrder(
+  orderId: string,
+  changes: DynamicsEditChange[],
+  reason?: string,
+): Promise<DynamicsEditOutcome> {
+  const clean = String(orderId || '').trim();
+  if (!clean || !changes.length) {
+    return { state: 'failed', message: 'لا توجد تعديلات للإرسال.', results: [], lines: [] };
+  }
+  try {
+    const { data, error } = await supabase.functions.invoke('d365-edit', {
+      body: { order_id: clean, changes, reason: String(reason || '').trim() },
+    });
+    const results: DynamicsEditResult[] = Array.isArray(data?.results) ? data.results : [];
+    if (error) {
+      const message = await readInvokeError(error);
+      // جسم الخطأ (404/502) ممكن يشيل results جزئية — بنقرأه من سياق الخطأ.
+      let payloadResults: DynamicsEditResult[] = results;
+      let payloadStatus: string | undefined;
+      try {
+        const ctx = (error as any)?.context;
+        if (ctx && typeof ctx.json === 'function') {
+          const payload = await ctx.json().catch(() => null);
+          if (Array.isArray(payload?.results)) payloadResults = payload.results;
+          if (payload?.status) payloadStatus = String(payload.status);
+        }
+      } catch { /* ignore */ }
+      return {
+        state: payloadStatus === 'unknown' || data?.status === 'unknown' ? 'unknown' : 'failed',
+        message,
+        results: payloadResults,
+        salesOrder: data?.sales_order ? String(data.sales_order) : undefined,
+        orderTotal: numOrUndef(data?.order_total),
+        lines: [],
+      };
+    }
+    const mapped = mapResponse({ ...data, status: 'sent', sales_order: data?.sales_order, order_total: data?.order_total, lines: Array.isArray(data?.lines) ? data.lines : [] });
+    return {
+      state: data?.status === 'unknown' ? 'unknown' : 'edited',
+      message: String(data?.error || 'تم إرسال التعديلات إلى Dynamics.'),
+      results,
+      salesOrder: mapped.salesOrder,
+      orderTotal: mapped.orderTotal,
+      lines: mapped.lines,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? `تعذر الاتصال بتعديل Dynamics: ${err.message}` : 'تعذر الاتصال بتعديل Dynamics.';
+    return { state: 'unknown', message, results: [], lines: [] };
+  }
+}
+
+function numOrUndef(v: any): number | undefined {
+  const n = Number(v);
+  return Number.isFinite(n) && v !== null && v !== undefined ? n : undefined;
 }
 
 /** حالة الطلبية في الطابور من العرض الآمن — تُقرأ بالـpolling كل 5 ثواني. */

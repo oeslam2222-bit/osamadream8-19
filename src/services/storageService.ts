@@ -48,6 +48,8 @@ export async function idbGet<T>(key: string): Promise<T | null> {
 
 let _idbQuotaExceeded = false;
 // Circuit breaker: after a quota failure, skip big writes for a while.
+// store.put() structured-clones the whole value on the main thread BEFORE the
+// quota error appears, so retrying a 5MB write on every load froze the page.
 let _idbQuotaTrippedAt = 0;
 const QUOTA_COOLDOWN_MS = 10 * 60 * 1000;
 const SMALL_WRITE_CHARS = 20000;
@@ -132,17 +134,7 @@ export async function idbSet<T>(key: string, value: T): Promise<boolean> {
       console.warn('[storage] IndexedDB quota still exceeded after reclaim:', key);
     }
   }
-  // كتابة قيمة "فاضية" (تفريغ السلة / طابور اتبعت) فشلت؟ نمسح المفتاح بدلها:
-  // المسح بيشتغل حتى والمساحة مليانة، ومن غيره القيمة القديمة كانت بتفضل
-  // متخزنة وترجع تاني بعد إعادة الفتح (السلة اللي اتمسحت بترجع).
-  if (result !== 'ok' && isEmptyValue(value)) {
-    return idbDelete(key);
-  }
   return result === 'ok';
-}
-
-function isEmptyValue(value: unknown): boolean {
-  return value === null || value === undefined || (Array.isArray(value) && value.length === 0);
 }
 
 /** كل المفاتيح الموجودة في الـstore الرئيسي. */
@@ -166,11 +158,9 @@ export async function idbDelete(key: string): Promise<boolean> {
     return new Promise((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      store.delete(key);
-      // ننتظر اكتمال الـtransaction (مش نجاح الطلب بس) عشان المسح يكون اتحفظ فعلاً.
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-      tx.onabort = () => resolve(false);
+      const req = store.delete(key);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => resolve(false);
     });
   } catch {
     return false;
@@ -199,6 +189,15 @@ interface PendingIdbWrite {
 
 const pendingIdbWrites = new Map<string, PendingIdbWrite>();
 
+/**
+ * Debounced IndexedDB write. Batches rapid state changes (keystrokes, filters,
+ * re-renders) into a single write after the data settles. Without this, a
+ * 5000-row customer table (~5MB) was written to IDB on every keystroke,
+ * blocking the main thread and making the app feel sluggish.
+ *
+ * مهم: الإلغاء بيشتغل حتى **بعد ما الـtimer يشوف** (في فترة الـidle callback):
+ * الكتابة القديمة كانت بتكتب فوق الأحدث لو لغيتها بعد ما الـtimer اشتعل.
+ */
 export function debouncedIdbSet<T>(key: string, value: T, delay = 1800): () => void {
   pendingIdbWrites.get(key)?.cancel();
 
@@ -242,14 +241,25 @@ export function debouncedIdbSet<T>(key: string, value: T, delay = 1800): () => v
   return () => entry.cancel();
 }
 
+/**
+ * يلغي فورًا أي كتابة معلّقة للمفتاح — سواء الـtimer لسه شغال أو الـidle
+ * callback مستني. بيستخدم في مسح السلة: التفريغ لازم يوصل التخزين فورًا
+ * وإلا الكتابة القديمة (أو غياب الكتابة) كان بيرجّع السلة في الجلسة الجاية.
+ */
 export function cancelPendingIdbWrite(key: string): void {
   pendingIdbWrites.get(key)?.cancel();
 }
 
+/**
+ * Safely writes to localStorage with quota protection and auto-cleanup.
+ * Large collections (products, invoices, customers) are stored in IndexedDB.
+ */
 export function safeLocalStorageSet(key: string, value: string): void {
   try {
     localStorage.setItem(key, value);
-  } catch {
+  } catch (err: any) {
+    // LocalStorage quota exceeded (typical 5MB limit).
+    // The data is safely persisted in IndexedDB, so we clean up the failed large key from localStorage.
     try {
       localStorage.removeItem(key);
     } catch {

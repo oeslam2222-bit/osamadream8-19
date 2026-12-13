@@ -110,22 +110,19 @@ export function invoiceItemRow(item: any): {
   const cCount = Number(item?.cartonCount || 0);
   const pCount = Number(item?.pieceCount || 0);
   const saleUnit = String(item?.saleUnit || 'كرتونة');
-  const smallUnit = String(item?.smallUnit || (item?.product as any)?.smallUnit || '');
-  const isSmallSet = saleUnit === 'طقم' && smallUnit === 'طقم';
-  const qtyFactor = isSmallSet ? 1 : cartonQty;
+  // الطقم زي الكرتونة: كل طقم = الشدة قطع.
+  const qtyFactor = cartonQty;
   const totalUnits = Number(item?.totalUnits || item?.totalPieces || cCount * qtyFactor + pCount);
   const unitPrice =
     saleUnit === 'طقم'
-      ? (isSmallSet
-          ? Number(item?.appliedPrice || item?.pricePerPiece || 0)
-          : Number(item?.appliedPrice || item?.pricePerCarton || 0))
+      ? Number(item?.appliedPrice || item?.pricePerCarton || 0)
       : saleUnit === 'قطعة'
         ? Number(
             item?.pricePerPiece ||
               (qtyFactor > 0 ? Number(item?.appliedPrice || 0) / qtyFactor : 0),
           )
         : Number(item?.appliedPrice || item?.pricePerCarton || 0);
-  const small = smallUnit === 'طقم' ? 'طقم' : 'قطعة';
+  const small = item?.smallUnit === 'طقم' ? 'طقم' : 'قطعة';
   const quantityText =
     saleUnit === 'طقم'
       ? `${qtyText(cCount)} طقم${pCount ? ` + ${qtyText(pCount)} ${small}` : ''}`

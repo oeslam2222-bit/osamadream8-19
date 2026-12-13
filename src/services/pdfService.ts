@@ -581,12 +581,13 @@ export async function createOrderCopyPdfDocument(
   const th = 'border:1px solid #cbd5e1;padding:6px 8px;font-size:11px;background:#f1f5f9';
   const td = 'border:1px solid #e2e8f0;padding:6px 8px;font-size:11px';
 
+  const showColorSize = copy.lines.some((l) => l.color || l.size);
   const rows = copy.lines.map((l, i) => `
     <tr>
       <td style="${td};text-align:center">${i + 1}</td>
       <td style="${td};font-family:monospace">${escHtml(l.itemNumber)}</td>
-      <td style="${td};font-family:monospace;text-align:center">${escHtml(l.unifiedCode || '—')}</td>
       <td style="${td}">${escHtml(l.productName)}</td>
+      ${showColorSize ? `<td style="${td};text-align:center">${escHtml(l.color || '—')}</td><td style="${td};text-align:center">${escHtml(l.size || '—')}</td>` : ''}
       <td style="${td};text-align:center">${escHtml(l.unit)}</td>
       <td style="${td};text-align:center">${escHtml(String(l.quantity))}</td>
       <td style="${td};text-align:left">${fmtMoney(l.unitPrice, l.currencyCode || copy.currencyCode)}</td>
@@ -596,7 +597,9 @@ export async function createOrderCopyPdfDocument(
 
   const notInvoiceBanner = `
     <div style="margin:10px 0;padding:8px 12px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;font-size:12px;font-weight:800;text-align:center;border-radius:8px">
-      ${copy.stage === 'final_approved' ? 'النسخة النهائية المعتمدة' : 'نسخة مبدئية للعميل'} — ليست فاتورة ضريبية ولا سعرًا نهائيًا ملزمًا
+      ${copy.stage === 'final_approved'
+        ? 'فاتورة معتمدة ومسجلة للعميل (Dynamics) — فاتورة الحجز الرسمية تُصدر من النظام عند الترحيل'
+        : 'نسخة مبدئية للعميل — ليست فاتورة ضريبية ولا سعرًا نهائيًا ملزمًا؛ ستُصدر فاتورة الحجز من النظام بعد الاعتماد'}
     </div>`;
 
   container.innerHTML = `
@@ -620,7 +623,8 @@ export async function createOrderCopyPdfDocument(
 
       <table style="width:100%;border-collapse:collapse;margin-top:8px">
         <thead><tr>
-          <th style="${th}">#</th><th style="${th}">كود الصنف</th><th style="${th}">الكود الموحد</th><th style="${th}">الصنف</th>
+          <th style="${th}">#</th><th style="${th}">كود الصنف</th><th style="${th}">الصنف</th>
+          ${showColorSize ? `<th style="${th}">اللون</th><th style="${th}">الحجم</th>` : ''}
           <th style="${th}">الوحدة</th><th style="${th}">الكمية</th><th style="${th}">السعر</th><th style="${th}">الإجمالي</th>
           ${showBarcode ? `<th style="${th}">باركود</th>` : ''}
         </tr></thead>
@@ -633,8 +637,7 @@ export async function createOrderCopyPdfDocument(
       </div>
 
       <div style="margin-top:8px;font-size:10px;color:#475569"><b>مصدر الأسعار:</b> ${escHtml(copy.priceSourceLabel)}</div>
-      ${copy.totalDifference !== undefined && Math.abs(copy.totalDifference) > 0.001
-        ? `<div style="margin-top:4px;font-size:11px;color:#92400e"><b>فرق عن المبدئي:</b> ${fmtMoney(copy.totalDifference, copy.currencyCode)}</div>` : ''}
+      <!-- مقارنة المبدئي مقابل Dynamics وأسباب الفروق للمطور فقط (مودال التطبيق) — مش في مستند العميل. -->
 
       <div style="margin-top:12px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:10px;line-height:1.6;color:#475569">
         ${escHtml(copy.disclaimer)}

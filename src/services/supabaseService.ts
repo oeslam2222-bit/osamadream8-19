@@ -2697,72 +2697,6 @@ export async function saveUsersToSupabase(users: User[]): Promise<{ success: boo
   }
 }
 
-/**
- * حفظ ربط المناديب بالمشرفين في كتابة واحدة مستهدفة على الصفوف اللي اتغيّر ربطها بس.
- *
- * ليه مش saveUsersToSupabase؟ لأنها بتكتب جدول users كله، ووقتها حفظ المستخدم
- * نفسه (تعديل مشرف / اعتماد حساب) بيكتب نفس الجدول في نفس اللحظة، فآخر كتابة
- * بتدوس على التانية. هنا بنبعت الصفوف المتغيّرة في upsert واحد على المفتاح الأساسي.
- */
-export async function saveSupervisorAssignmentsToSupabase(
-  changedReps: User[],
-  currentUsersList?: User[]
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const reps = changedReps.filter((rep) => rep && rep.id);
-    if (reps.length === 0) return { success: true };
-    invalidateUsersCache();
-
-    const knownIds = collectKnownUserIds(currentUsersList);
-    // المشرف اللي بنربط بيه اتختار من الواجهة (موجود أو لسه متعمل) فمعرّفه معروف،
-    // حتى لو قائمة users في الذاكرة لسه ما اتحدّثتش بعد إنشاء حسابه.
-    reps.forEach((rep) => {
-      if (rep.supervisorId) knownIds.add(String(rep.supervisorId));
-    });
-    const payloads = reps.map((u) =>
-      sanitizeSupervisorId(
-        {
-          id: u.id,
-          name: u.name,
-          username: u.username,
-          email: u.email,
-          role: u.role,
-          branch_name: u.branchName || 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)',
-          supervisor_id: u.supervisorId || null,
-          phone: u.phone || '',
-          commission_rate: u.commissionRate || 2.5,
-          is_active: u.isActive ?? true,
-          approval_status: u.approvalStatus || 'active',
-          created_at: u.registrationDate || new Date().toISOString(),
-        },
-        knownIds
-      )
-    );
-
-    const rows = payloads.map((payload) => pickUserColumns('users', payload));
-    const { data, error } = await supabase.from('users').upsert(rows, { onConflict: 'id' }).select('id');
-
-    if (error) return { success: false, error: error.message };
-    if (!data || data.length === 0) {
-      console.warn('[Supabase][users] كتابة ربط المشرف رجعت 0 صفوف بدون خطأ — الجدول ممكن يكون مقفول بسياسة RLS');
-    }
-
-    // المرايا القديمة — نفس الصفوف بس (تحديث الموجود فقط، بدون إدخال).
-    await Promise.allSettled([
-      syncMirrorRows('app_users', payloads),
-      syncMirrorRows(
-        'profiles',
-        payloads.map((payload) => ({ ...payload, full_name: payload.name }))
-      ),
-    ]);
-
-    return { success: true };
-  } catch (e: any) {
-    const { message } = handleSupabaseError(e, 'saveSupervisorAssignmentsToSupabase');
-    return { success: false, error: message };
-  }
-}
-
 type UserMirrorTable = import('./userRowPayload').UserTableName;
 
 /** معرفات المستخدمين المعروفة — أساس التحقق من صلاحية المشرف قبل الكتابة. */
@@ -3367,6 +3301,12 @@ export async function saveInvoiceToSupabase(
       created_at: invoice.date ? `${invoice.date} ${invoice.time || ''}`.trim() : new Date().toISOString(),
     };
 
+    // بنود فاضية في الحالة المحلية (لسه ما اتحمّلتش — جت من قائمة السيرفر
+    // المختصرة) ما تمسحش بنود السيرفر: الـupsert من غير العمود بيحدّث الباقي بس.
+    if (!Array.isArray(invoice.items) || invoice.items.length === 0) {
+      delete (payload as any).items;
+    }
+
     /**
      * حقول التكامل (دورة الحياة + الاعتماد + الحجز + نتيجة Dynamics).
      * بتتضاف فقط لو عموداتها موجودة فعلًا على الجدول — وإلا الـpayload
@@ -3433,7 +3373,9 @@ export async function saveInvoiceToSupabase(
       total_pieces: invoice.totalPieces,
       estimated_grand_total: invoice.estimatedGrandTotal,
       grand_total: invoice.estimatedGrandTotal,
-      items: typeof invoice.items === 'string' ? invoice.items : JSON.stringify(invoice.items),
+      ...(Array.isArray(invoice.items) && invoice.items.length > 0
+        ? { items: typeof invoice.items === 'string' ? invoice.items : JSON.stringify(invoice.items) }
+        : {}),
       created_at: invoice.date ? `${invoice.date} ${invoice.time || ''}`.trim() : new Date().toISOString(),
     };
 
@@ -3463,6 +3405,26 @@ export async function saveInvoicesToSupabase(
   try {
     let savedCount = 0;
     const CHUNK_SIZE = 30;
+
+    // Upsert مقسوم: الصفوف اللي ببنود تتبعت ببنودها، والفاضية من غير عمود
+    // items خالص — عشان حفظ حالة (اعتماد/رفض) من نسخة قائمة مختصرة ما
+    // يمسحش بنود السيرفر. بيرجع أول خطأ لو حصل.
+    const upsertRows = async (table: 'invoices' | 'orders', rows: any[]) => {
+      const hasItems = (r: any) =>
+        Array.isArray(r?.items) ? r.items.length > 0 : typeof r?.items === 'string' ? r.items !== '[]' : false;
+      const withItems = rows.filter(hasItems);
+      const withoutItems = rows.filter((r) => !hasItems(r)).map(({ items, ...rest }) => rest);
+      let firstError: any = null;
+      if (withItems.length > 0) {
+        const { error } = await supabase.from(table).upsert(withItems, { onConflict: 'id' });
+        if (error && !firstError) firstError = error;
+      }
+      if (withoutItems.length > 0) {
+        const { error } = await supabase.from(table).upsert(withoutItems, { onConflict: 'id' });
+        if (error && !firstError) firstError = error;
+      }
+      return { error: firstError };
+    };
 
     for (let i = 0; i < invoices.length; i += CHUNK_SIZE) {
       const chunk = invoices.slice(i, i + CHUNK_SIZE);
@@ -3515,7 +3477,7 @@ export async function saveInvoicesToSupabase(
       // الجدول رجع يوم، ده بيبقى المسار الغني صح.
       let invErr: any = null;
       if (!invoicesTableBlocked) {
-        ({ error: invErr } = await supabase.from('invoices').upsert(await payloadFor('invoices'), { onConflict: 'id' }));
+        ({ error: invErr } = await upsertRows('invoices', await payloadFor('invoices')));
         if (!invErr) {
           savedCount += chunk.length;
           await publishInvoiceSignal(chunk.map((inv) => inv.id), chunk[0]);
@@ -3527,7 +3489,7 @@ export async function saveInvoicesToSupabase(
         // Fallback: نفس الـpayload الكامل على orders مش الحقول المصغّرة.
         // الحقول المصغّرة كانت بتضيّع QR والنواقص والفاتورة الأم لو الجدول
         // الغني ميت — يعني البيانات بتتسجل ناقصة من غير ما حد ياخد باله.
-        let { error: ordFullErr } = await supabase.from('orders').upsert(await payloadFor('orders'), { onConflict: 'id' });
+        let { error: ordFullErr } = await upsertRows('orders', await payloadFor('orders'));
         if (!ordFullErr) {
           savedCount += chunk.length;
           await publishInvoiceSignal(chunk.map((inv) => inv.id), chunk[0]);
@@ -3540,7 +3502,7 @@ export async function saveInvoicesToSupabase(
           rememberMissingColumn('orders', missingIntegration);
           const famIdx = INTEGRATION_COLUMN_FAMILIES.findIndex((f) => (f as readonly string[]).includes(missingIntegration));
           if (famIdx >= 0) integrationColumnState[`orders:${famIdx}`] = 'missing';
-          ({ error: ordFullErr } = await supabase.from('orders').upsert(await payloadFor('orders'), { onConflict: 'id' }));
+          ({ error: ordFullErr } = await upsertRows('orders', await payloadFor('orders')));
           if (!ordFullErr) {
             savedCount += chunk.length;
             await publishInvoiceSignal(chunk.map((inv) => inv.id), chunk[0]);
@@ -3562,7 +3524,7 @@ export async function saveInvoicesToSupabase(
           items: typeof inv.items === 'string' ? inv.items : JSON.stringify(inv.items),
           created_at: inv.date ? `${inv.date} ${inv.time || ''}`.trim() : new Date().toISOString(),
         }));
-        const { error: ordErr } = await supabase.from('orders').upsert(minPayload, { onConflict: 'id' });
+        const { error: ordErr } = await upsertRows('orders', minPayload);
         if (!ordErr) {
           savedCount += chunk.length;
         } else {
@@ -3606,7 +3568,7 @@ export interface InvoiceFetchScope {
 
 export function fetchInvoicesFromSupabase(
   limitOrScope: number | InvoiceFetchScope = 150,
-  options?: { updatedSince?: string; stampColumn?: 'updated_at' | 'created_at'; includeItems?: boolean }
+  options?: { updatedSince?: string; stampColumn?: 'updated_at' | 'created_at'; includeItems?: boolean; lightColumns?: boolean }
 ): Promise<{ success: boolean; invoices?: Invoice[]; error?: string }> {
   return dedupeInFlightRequest(
     `invoices:${JSON.stringify(limitOrScope ?? null)}:${JSON.stringify(options ?? null)}`,
@@ -3616,7 +3578,7 @@ export function fetchInvoicesFromSupabase(
 
 async function fetchInvoicesFromSupabaseImpl(
   limitOrScope: number | InvoiceFetchScope = 150,
-  options?: { updatedSince?: string; stampColumn?: 'updated_at' | 'created_at'; includeItems?: boolean }
+  options?: { updatedSince?: string; stampColumn?: 'updated_at' | 'created_at'; includeItems?: boolean; lightColumns?: boolean }
 ): Promise<{ success: boolean; invoices?: Invoice[]; error?: string }> {
   try {
     const scope: InvoiceFetchScope =
@@ -3628,6 +3590,7 @@ async function fetchInvoicesFromSupabaseImpl(
     const updatedSince = options?.updatedSince?.trim() || '';
     const sinceCol: 'updated_at' | 'created_at' = options?.stampColumn || 'created_at';
     const includeItems = options?.includeItems === true;
+    const lightColumns = options?.lightColumns === true;
 
     // لو السكوب سدّي طلب فواتير على مجموعة مندوبين فاضية (مثلاً مدير فرع
     // مسجل من غير مناديب في الفريق بعد تحديث دورة المستخدمين) — ما نسترجعش
@@ -3658,8 +3621,17 @@ async function fetchInvoicesFromSupabaseImpl(
      * ناقصًا على هذا الجدول (migrations دورة الحياة/الحجز/Dynamics لسه ما
      * اتنفذتش على قاعدة البيانات).
      */
+    // وضع خفيف (حجوزات الكميات): أعمدة الحجز بس — من غير أعمدة التكامل
+    // وملاحظات ونصوص العميل. بيقلّل egress كل تحديث حجوزات (كل دقيقتين).
+    const INVOICES_LIGHT_COLUMNS = ['id', 'status', 'branch_name', 'created_at', 'date', 'items', 'sector'];
+
     const invoiceSelectColumns = (table: 'invoices' | 'orders'): string => {
       const missing = activeMissingColumns(table);
+      if (lightColumns) {
+        return INVOICES_LIGHT_COLUMNS
+          .filter((column) => !missing.has(column) && (column !== 'items' || includeItems))
+          .join(',');
+      }
       return selectWithIntegrationColumns(INVOICES_BASE_COLUMNS, missing)
         .filter((column) => !missing.has(column))
         .join(',');
@@ -3772,6 +3744,8 @@ async function fetchInvoicesFromSupabaseImpl(
         customerTaxNumber: i.customer_tax_number || i.customerTaxNumber || '',
         date: i.date || (i.created_at ? i.created_at.slice(0, 10) : new Date().toISOString().slice(0, 10)),
         time: i.time || (i.created_at ? i.created_at.slice(11, 19) : ''),
+        // وقت الإنشاء الدقيق — مطلوب لحجز الكميات (مقارنة بوقت آخر رفع رصيد).
+        createdAt: i.created_at || i.createdAt || undefined,
         repId: i.rep_id || i.repId || 'u-rep',
         repName: i.rep_name || i.repName || 'مندوب المبيعات',
         supervisorName: i.supervisor_name || i.supervisorName || 'مشرف الفرع',
@@ -4606,6 +4580,77 @@ export async function deleteProductFromSupabase(
     console.error('Supabase product delete error:', e);
     return { success: false, error: e?.message };
   }
+}
+
+const STOCK_SNAPSHOT_MARKER_ID = 'dream_stock_snapshot_marker';
+
+/**
+ * يسجّل وقت آخر رفع رصيد من الإدارة (شيت الأصناف). حجوزات الكميات بتتحسب من
+ * الطلبيات اللي بعد الوقت ده بس. الصف ده في orders بس الـid بيبدأ بـ dream_
+ * والحالة catalog_sync_* فمش بيظهر أبداً كطلبية.
+ */
+export async function saveStockSnapshotMarker(uploadedAt: string = new Date().toISOString()): Promise<boolean> {
+  if (!isSupabaseConfigured) return false;
+  try {
+    const { error } = await supabase.from('orders').upsert({
+      id: STOCK_SNAPSHOT_MARKER_ID,
+      status: 'catalog_sync_stock_marker',
+      total: 0,
+      items: { uploadedAt } as any,
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+/** وقت آخر رفع رصيد مسجّل على السيرفر، أو null. */
+export async function fetchStockSnapshotAt(): Promise<string | null> {
+  if (!isSupabaseConfigured) return null;
+  try {
+    const { data } = await supabase.from('orders').select('items').eq('id', STOCK_SNAPSHOT_MARKER_ID).limit(1);
+    let items: any = data && data[0]?.items;
+    if (typeof items === 'string') {
+      try { items = JSON.parse(items); } catch { items = null; }
+    }
+    return typeof items?.uploadedAt === 'string' ? items.uploadedAt : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * طلبيات كل المناديب (مش المندوب الحالي بس) من بداية فترة الحجز — عشان
+ * الحجز يبان لكل الناس. بنرجع الحقول اللازمة للحجز بس.
+ */
+export async function fetchReservingInvoices(
+  since: string,
+  sector?: InvoiceFetchScope['sector'],
+): Promise<{ success: boolean; invoices?: Invoice[]; error?: string }> {
+  const res = await fetchInvoicesFromSupabase(
+    { limit: 1000, sector },
+    { updatedSince: since, stampColumn: 'created_at', includeItems: true, lightColumns: true },
+  );
+  if (!res.success || !res.invoices) return res;
+  return {
+    success: true,
+    invoices: res.invoices.map((inv) => ({
+      id: inv.id,
+      status: inv.status,
+      branchName: inv.branchName,
+      createdAt: inv.createdAt,
+      date: inv.date,
+      items: (inv.items || []).map((it) => ({
+        productId: it.productId,
+        productCode: it.productCode,
+        cartonCount: it.cartonCount,
+        pieceCount: it.pieceCount,
+        cartonQuantity: it.cartonQuantity,
+        fulfilledFrom: it.fulfilledFrom,
+        fulfillFromMainWarehouse: it.fulfillFromMainWarehouse,
+      })),
+    }) as Invoice),
+  };
 }
 
 /**
@@ -6305,6 +6350,78 @@ export function mergeTargetsIncremental(existing: any[], incoming: any[]): any[]
 }
 
 /* ---------- Products (الأصناف / العروض) ---------- */
+
+/**
+ * أكواد الأصناف اللي ليها **باركود مسجّل فعلاً** في `product_barcodes`
+ * (الجدول السري اللي مقفول على المتصفح ومقروء بـservice_role بس).
+ *
+ * الدالة الآمنة `get_active_barcode_units()` بترجّع الكود + وحدات البيع
+ * **من غير أي باركود** — يعني المتصفح يعرف إن "الصنف ده له باركود" من غير ما
+ * الباركود نفسه يوصل الشبكة أو الـbundle. ده المصدر الوحيد المسموح بيه.
+ *
+ * بترجع `null` لو الدالة مش موجودة على السيرفر (يعني
+ * `supabase/add_product_barcodes.sql` ما اتنفذش) أو حصل خطأ شبكة —
+ * في الحالتين بنتعامل معها كإن مفيش بيانات ونشتغل بالحالة القائمة.
+ */
+export async function fetchActiveBarcodeProductCodes(): Promise<Set<string> | null> {
+  if (!isSupabaseConfigured) return null;
+  try {
+    // `supabase.rpc()` عمره ما بيرمي استثناء — الخطأ بيرجع في `.error`.
+    const { data, error } = await supabase.rpc('get_active_barcode_units');
+    if (error || !Array.isArray(data)) return null;
+    const codes = new Set<string>();
+    data.forEach((row: any) => {
+      const code = String(row?.product_code ?? '').trim();
+      if (code) codes.add(code);
+    });
+    return codes;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * مزامنة باركود الوحدات (باركود1/باركود2) من شيت الأصناف إلى `product_barcodes`.
+ *
+ * الكتابة بتحصل **على السيرفر** عبر RPC `sync_product_barcodes` (SECURITY DEFINER،
+ * للإدارة فقط): المتصفح يبعت الصفوف مرة واحدة، والدالة تتحقق وتكتب، ومفيش أي
+ * باركود بيرجع في الرد. الجدول نفسه لسه مقفول على القراءة من المتصفح.
+ */
+export async function syncProductBarcodesToSupabase(
+  rows: Array<{ product_code: string; barcode: string; unit: string; product_name?: string }>
+): Promise<{ success: boolean; error?: string; synced?: number; skipped?: number }> {
+  if (!isSupabaseConfigured || !Array.isArray(rows) || rows.length === 0) {
+    return { success: true, synced: 0, skipped: 0 };
+  }
+  try {
+    const payload = rows.map((row) => ({
+      product_code: String(row?.product_code ?? '').trim(),
+      barcode: String(row?.barcode ?? '').trim(),
+      unit: String(row?.unit ?? '').trim(),
+      product_name: String(row?.product_name ?? '').trim(),
+    }));
+    const { data, error } = await supabase.rpc('sync_product_barcodes', { p_rows: payload });
+    if (error) {
+      const message = String(error.message || '');
+      const unavailable = /does not exist|schema cache|could not find the function/i.test(message);
+      return {
+        success: false,
+        error: unavailable
+          ? 'دالة مزامنة الباركود غير منفذة على السيرفر — شغّل supabase/sync_product_barcodes_rpc.sql.'
+          : message || 'تعذر مزامنة الباركود مع السيرفر.',
+      };
+    }
+    const result: any = data || {};
+    return {
+      success: true,
+      synced: Number(result.synced ?? 0),
+      skipped: Number(result.skipped ?? 0) + Number(result.conflicts ?? 0),
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'تعذر مزامنة الباركود مع السيرفر.' };
+  }
+}
+
 const PRODUCTS_SELECT_COLUMNS = [
   'id', 'code', 'name', 'sales_priority', 'status', 'carton_quantity', 'size', 'color',
   'stock', 'branch_stock_actual', 'branch_stock_reserved', 'main_warehouse_actual',

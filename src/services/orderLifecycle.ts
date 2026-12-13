@@ -253,6 +253,88 @@ export function canRejectOrder(state: OrderLifecycleState, role: UserRole | stri
 }
 
 /* ══════════════════════════════════════════════════════════════════════
+   3ب) هل الطلبية اترفعت لـDynamics فعلًا؟ (أمر بيع موجود هناك)
+   ══════════════════════════════════════════════════════════════════════ */
+
+export interface DispatchMarkers {
+  dynamicsOrderNo?: string | null;
+  dynamicsStatus?: string | null;
+  d365Status?: string | null;
+  status?: string | null;
+}
+
+/**
+ * طلبية مُرسلة = لها أمر بيع في Dynamics (رقم SO رجع، أو حالة إرسال
+ * ناجحة/قيد التنفيذ/تحتاج مراجعة، أو حالة منفذة نهائية). تعديلها محليًا
+ * مش بيعدّل أمر البيع هناك — الصح إلغاؤه في Dynamics وإنشاء طلبية جديدة.
+ * «فشل» الإرسال قبل إنشاء الأمر لا يُحسب إرسالًا.
+ */
+export function isDispatchedToDynamics(inv: DispatchMarkers): boolean {
+  if (String(inv?.dynamicsOrderNo || '').trim()) return true;
+  const ds = String(inv?.dynamicsStatus || '').toLowerCase().trim();
+  if (ds === 'sent' || ds === 'unverified' || ds === 'needs_review' || ds === 'sending') return true;
+  const xo = String(inv?.d365Status || '').toLowerCase().trim();
+  if (xo === 'open' || xo === 'delivered' || xo === 'invoiced') return true;
+  return ['معتمدة ومصروفة من المخزن', 'تم التسليم', 'إغلاق الطلبية'].includes(String(inv?.status || ''));
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   3ج) تبديل عميل الطلبية / نسخها لعميل آخر — قبل اعتماد الإدارة والرفع بس
+   ══════════════════════════════════════════════════════════════════════ */
+
+/**
+ * تبديل العميل أو نسخ الطلبية لعميل تاني (تصحيح اختيار غلط) مسموح به
+ * **قبل اعتماد الإدارة النهائي وقبل الرفع لـDynamics** فقط: الطلبية لسه
+ * معلقة (مسودة/مراجعة مشرف/انتظار إدارة) وما اترفعتش. بعد الاعتماد
+ * النهائي أو الرفع: الصح إلغاء القديم في Dynamics + طلبية جديدة.
+ */
+export function canChangeInvoiceCustomer(inv: {
+  status?: string | null;
+  dynamicsOrderNo?: string | null;
+  dynamicsStatus?: string | null;
+  d365Status?: string | null;
+}): boolean {
+  if (isDispatchedToDynamics(inv)) return false;
+  return [
+    'مسودة',
+    'قيد مراجعة المشرف',
+    'معلقة بانتظار اعتماد الفرع',
+    'قيد المراجعة',
+    'في انتظار اعتماد الإدارة',
+  ].includes(String(inv?.status || ''));
+}
+
+/**
+ * الحذف النهائي من التطبيق: للإدارة والمشرف (ومدير الفرع) فقط، ولطلبية
+ * **لم تُرفع** لـDynamics بعد. المُرسلة ممنوعة — إلغاؤها يتم في Dynamics.
+ */
+export function canPermanentlyDeleteInvoice(
+  inv: {
+    status?: string | null;
+    dynamicsOrderNo?: string | null;
+    dynamicsStatus?: string | null;
+    d365Status?: string | null;
+  },
+  role?: string | null,
+): boolean {
+  const r = String(role || '');
+  if (!['admin', 'developer', 'supervisor', 'branch_manager'].includes(r)) return false;
+  return !isDispatchedToDynamics(inv);
+}
+
+/**
+ * حذف قسري تجريبي: للمطور فقط، ولطلبية **مرفوعة فعلًا** لـDynamics (لها أمر بيع).
+ * للتنظيف أثناء التجارب قبل التشغيل الرسمي — الحذف من التطبيق ما بيمسحش
+ * أمر البيع في Dynamics، ولازم يتلغى/يتمسح هناك كمان.
+ */
+export function canForceDeleteDispatchedInvoiceTest(
+  inv: DispatchMarkers,
+  role?: string | null,
+): boolean {
+  return String(role || '') === 'developer' && isDispatchedToDynamics(inv);
+}
+
+/* ══════════════════════════════════════════════════════════════════════
    4) سياسة التعديل — "هل يمكن التعديل ولا لا؟"
    ══════════════════════════════════════════════════════════════════════ */
 

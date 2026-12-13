@@ -13,20 +13,6 @@ export function shouldBlockByStock(): boolean {
   return !AUTO_STOCK_SYNC_DISABLED;
 }
 
-/**
- * فرض توفر المخزون عند الطلب — مستقل عن تعطيل تحديث الأرصدة تلقائياً.
- *
- * السبب: المستخدم يحدّث رصيد الشيت يومياً مانويل، لذا الرصيد مرجع موثوق.
- * نريد منع إنشاء طلبية (أو إضافة صنف) لو الرصيد صفر (كرتونة/قطعة/طقم)
- * أو لو الكمية المطلوبة تتجاوز الرصيد المتاح — بدون تفعيل خصم/حجز تلقائي.
- */
-export const STOCK_AVAILABILITY_ENFORCEMENT_ENABLED = true;
-
-/** هل نفرض توفر المخزون (منع الطلب عند 0 أو تجاوز الرصيد)؟ */
-export function shouldEnforceStockAvailability(): boolean {
-  return STOCK_AVAILABILITY_ENFORCEMENT_ENABLED;
-}
-
 /** هل تُخصم/تُحجز/تُسترجع كميات الأصناف تلقائياً مع الطلبات والمرتجعات؟ */
 export function shouldMutateStockOnOrders(): boolean {
   return !AUTO_STOCK_SYNC_DISABLED;
@@ -35,4 +21,31 @@ export function shouldMutateStockOnOrders(): boolean {
 /** هل تُعلّم الطلبية بنواقص مخزن أكتوبر بناءً على الرصيد الصفري؟ */
 export function shouldFlagZeroStockShortage(): boolean {
   return !AUTO_STOCK_SYNC_DISABLED;
+}
+
+/**
+ * سحب نواقص أكتوبر الفعلي (نقل رصيد من أكتوبر إلى الفرع) موقوف مؤقتًا:
+ * النظام في وضع «تتبع فقط» — الشارة والتقارير وإكسل النواقص للمعرفة
+ * والمتابعة، والرصيد الفعلي يأتي من رفع الإدارة من السيستم (نفس سياسة
+ * `AUTO_STOCK_SYNC_DISABLED` أعلاه). التشغيل الفعلي للسحب محتاج رفع
+ * رصيد يومي موثوق من Dynamics الأول.
+ */
+export const OCTOBER_SUPPLY_PULL_DISABLED = true;
+
+/** هل يُنفَّذ سحب فعلي لنواقص أكتوبر (نقل رصيد بين المخازن)؟ */
+export function shouldPullOctoberSupply(): boolean {
+  return !OCTOBER_SUPPLY_PULL_DISABLED;
+}
+
+/**
+ * هل يُمنع طلب كمية أكبر من المتاح بعد خصم حجوزات الطلبيات المعلقة؟
+ *
+ * نعم (قرار الإدارة): الحجز الناعم (`stockReservation`) بيخصم من متاح الفرع
+ * وأكتوبر لكل المستخدمين من لحظة إنشاء الطلبية، فمندوبين ما يقدروش يحجزوا
+ * نفس الكمية مرتين. الحجز بيتفك برفض/إلغاء الطلبية أو عند رفع الإدارة رصيدًا
+ * جديدًا من السيستم (بداية فترة حجز جديدة). الخصم الفعلي من الرصيد نفسه
+ * لسه يدوي من الإدارة — `AUTO_STOCK_SYNC_DISABLED` زي ما هو للخصم التلقائي.
+ */
+export function shouldEnforceReservations(): boolean {
+  return true;
 }
