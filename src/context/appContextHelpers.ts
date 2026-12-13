@@ -4,7 +4,7 @@ import { deduplicateAndMergeCustomers } from '../services/customerDeduplicationS
 import { calculateCustomerFinancials, isSummaryOrTotalRow } from '../services/customerFinancialService';
 import { resolveCustomerDuesValue } from '../services/customerDues';
 import { productIdentityKey, deduplicateProductArray, normalizeProductCodeKey, normalizeVariantCodeKey, productDedupeKey, makeStableProductId } from '../services/productIdentity';
-import { normalizeSaleUnit, resolveProductPricing, resolveSmallUnit, saleUnitLabel, stripPlaceholderText } from '../services/productPricing';
+import { normalizeSaleUnit, resolveProductPricing, saleUnitLabel, stripPlaceholderText } from '../services/productPricing';
 import { applyCustomerSectorHeuristic } from '../services/sectorResolver';
 
 export const STORAGE_KEYS = {
@@ -20,6 +20,12 @@ export const STORAGE_KEYS = {
   IS_AUTH: 'dream_dist_is_auth_v9',
   ACCOUNTING_LOGS: 'dream_dist_acc_logs_v9',
   CART: 'dream_dist_cart_v9',
+  /**
+   * مالك السلة الحالية (معرّف المستخدم). بيتسجّل مع كل كتابة للسلة، وبيتعمله
+   * reset لـ`SIGNED_OUT_CART_OWNER` عند تسجيل الخروج — عشان السلة القديمة ما
+   * ترجعش في الجلسة الجاية حتى لو كتابة التفريغ في IndexedDB فشلت أو اتأخرت.
+   */
+  CART_OWNER: 'dream_dist_cart_owner_v1',
   DELETED_INVOICE_IDS: 'dream_dist_deleted_invoices_v1',
   DELETED_VISIT_IDS: 'dream_dist_deleted_visits_v1',
   PENDING_INVOICES: 'dream_dist_pending_invoices_v1',
@@ -29,6 +35,12 @@ export const STORAGE_KEYS = {
   CUSTOMER_COMMENTS: 'dream_dist_customer_comments_v1',
   PRIVACY_MODE: 'dream_privacy_mode_v1',
 };
+
+/**
+ * علامة "المستخدم خرج" على `STORAGE_KEYS.CART_OWNER`.
+ * أي قيمة تانية غير معرّف المستخدم الحالي = السلة مش بتاعته → ما تترجعش.
+ */
+export const SIGNED_OUT_CART_OWNER = '__signed_out__';
 
 export const getSectorProductsKey = (sector: 'home' | 'electrical' | 'none'): string =>
   sector === 'electrical'
@@ -299,20 +311,18 @@ export const sanitizeProducts = (list: Product[]): Product[] => {
       0
     );
 
-    // قاعدة التسعير الواحدة (سعر القطعة × الشدة = سعر الكرتونة/الطقم).
+    // قاعدة التسعير الواحدة (سعر القطعة × الشدة = سعر الكرتونة). لو الصنف شدة 1
+    // يبقى سعر القطعة = سعر الكرتونة، ومفيش معنى لـ"سعر كرتونة" تاني.
     const pricing = resolveProductPricing({
       piecePrice: savedPiecePrice,
       cartonPrice: savedCartonPrice,
       factor: cartonQty,
-      saleUnit: p.saleUnit,
     });
     const { piecePrice, cartonPrice } = pricing;
 
     const rawPromo = Number(p.promoPrice || p.offerPrice || 0);
-    // سعر العرض سارٍ فقط إذا كان أكبر من سعر القطعة الفردية وأقل من سعر الكرتونة/الطقم
+    // سعر العرض سارٍ فقط إذا كان أكبر من سعر القطعة الفردية وأقل من سعر الكرتونة
     const cleanPromo = rawPromo > piecePrice && rawPromo < cartonPrice ? rawPromo : undefined;
-
-    const resolvedUnit = saleUnitLabel(normalizeSaleUnit(p.saleUnit) ?? 'carton');
 
     const normalized: Product = {
       ...p,
@@ -331,8 +341,7 @@ export const sanitizeProducts = (list: Product[]): Product[] => {
       cartonPrice,
       piecePrice,
       // وحدة البيع: أي قيمة فاضية أو غريبة → "كرتونة" تلقائيًا (طلب المستخدم).
-      saleUnit: resolvedUnit,
-      smallUnit: resolveSmallUnit(p.smallUnit, resolvedUnit),
+      saleUnit: saleUnitLabel(normalizeSaleUnit(p.saleUnit) ?? 'carton'),
       promoPrice: cleanPromo,
       offerPrice: cleanPromo,
     };
@@ -410,7 +419,7 @@ export const deduplicateTargetRecords = (records: TargetRecord[]): TargetRecord[
  * التعريف: الصنف = الكود. راجع الملف ده للسبب (قاعدة البيانات عليها
  * `UNIQUE(lower(trim(code)))` على جدول products، فالكود هو الهوية).
  */
-export { productIdentityKey, productDedupeKey, makeStableProductId, normalizeProductCodeKey, normalizeVariantCodeKey, deduplicateProductArray, findProductByIdentity } from '../services/productIdentity';
+export { productIdentityKey, productDedupeKey, deduplicateByDedupeKey, isSameCartLine, makeStableProductId, normalizeProductCodeKey, normalizeVariantCodeKey, deduplicateProductArray, findProductByIdentity } from '../services/productIdentity';
 
 export const sanitizeCustomers = (list: Customer[]): Customer[] => {
   if (!Array.isArray(list)) return [];

@@ -153,12 +153,16 @@ export interface AppContextType {
   checkProductAvailability: (productId: string, requestedPieces: number) => { available: boolean; remainingPieces: number; message?: string };
 
   // Invoice / Order Actions & Approval Workflow
-  createOrder: (orderData: Partial<Invoice> & { splitShortagesToBackorder?: boolean }) => {
+  createOrder: (orderData: Partial<Invoice> & { splitShortagesToBackorder?: boolean }) => Promise<{
     success: boolean;
     invoice?: Invoice;
     shortageInvoice?: Invoice;
     message?: string;
-  };
+  }>;
+  /** تبديل عميل طلبية معلّقة لعميل آخر (قبل اعتماد الإدارة والرفع فقط). */
+  reassignInvoiceCustomer: (invoiceId: string, customer: Customer) => { success: boolean; message: string };
+  /** نسخ طلبية معلّقة لعميل آخر برقم جديد (الأصلية لا تتغير). */
+  duplicateInvoiceToCustomer: (invoiceId: string, customer: Customer) => { success: boolean; message: string; invoice?: Invoice };
   approveOrder: (invoiceId: string, notes?: string) => { success: boolean; message: string };
   resendInvoiceEmail: (invoiceId: string) => Promise<{ success: boolean; message: string }>;
   forwardOrderToManager: (invoiceId: string, notes?: string) => { success: boolean; message: string };
@@ -166,6 +170,9 @@ export interface AppContextType {
   editPendingOrder: (invoice: Invoice) => { success: boolean; message: string; customer?: Customer | null };
   /** id الفاتورة المفتوحة للتعديل دلوقتي (null = مش في وضع تعديل). */
   editingInvoiceId: string | null;
+  /** الكميات المحجوزة بطلبيات بعد آخر رفع رصيد (كل المناديب). */
+  stockReservations: import('../services/stockReservation').StockReservations;
+  refreshStockReservations: () => Promise<import('../services/stockReservation').StockReservations | null>;
   /** إلغاء وضع التعديل: يرجّع السلة اللي كانت قبل تحميل أصناف الفاتورة. */
   cancelOrderEditing: () => void;
   cancelPendingOrderByRep: (invoiceId: string, reason?: string) => { success: boolean; message: string };
@@ -200,6 +207,10 @@ export interface AppContextType {
     notes?: string;
   }) => { success: boolean; message: string; returnRecord?: ReturnRecord };
   deleteInvoice: (invoiceId: string) => Promise<void>;
+  /** حذف نهائي مقيّد: إدارة/مشرف فقط، وقبل الرفع لـDynamics فقط. */
+  permanentlyDeleteInvoice: (invoiceId: string) => Promise<{ success: boolean; message: string }>;
+  /** حذف قسري تجريبي للمطور فقط: طلبية مرفوعة فعلًا لـDynamics (تنظيف تجارب). */
+  forceDeleteDispatchedInvoice: (invoiceId: string) => Promise<{ success: boolean; message: string }>;
   syncToAccounting: (invoiceId: string) => Promise<boolean>;
   dispatchOrderToMicrosoft: (invoiceId: string) => Promise<{ success: boolean; message: string }>;
   updateBranchEmails: (branchId: string, email: string, notificationEmails: string[]) => void;
@@ -211,8 +222,6 @@ export interface AppContextType {
   approveUser: (userId: string, supervisorId?: string, branchName?: string, role?: UserRole) => void;
   rejectUser: (userId: string) => void;
   assignSupervisor: (repId: string, supervisorId: string) => void;
-  /** ربط/فك ربط مجموعة مناديب بمشرف واحد في تحديث واحد (بدل نداء assignSupervisor لكل مندوب). */
-  assignSupervisorToReps: (repIds: string[], supervisorId: string, supervisorName?: string, previousSupervisorId?: string) => void;
   authTerminationNotice: string | null;
   clearAuthTerminationNotice: () => void;
 
