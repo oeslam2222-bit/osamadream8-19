@@ -4,6 +4,7 @@ import {
   Wallet, ChevronRight, ChevronLeft
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { canSeeD365OpenSyncUI } from '../../services/d365FeatureFlags';
 
 interface DesktopSidebarProps {
   activeTab: string;
@@ -48,24 +49,26 @@ const sectionBadgeTheme: Record<string, { bg: string; text: string; darkBg: stri
 };
 
 const navItems: Array<{ id: string; label: string; icon: any; roles: string[]; badge?: number; promo?: boolean }> = [
-  { id: 'home', label: 'الرئيسية', icon: Home, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper', 'legal_advisor'] },
-  { id: 'product_sales', label: 'مبيعات الأصناف', icon: Package, roles: ['admin', 'developer', 'branch_manager', 'supervisor'] },
-  { id: 'invoices', label: 'الطلبات', icon: Receipt, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
-  { id: 'catalog', label: 'الكتالوج', icon: Package, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
-  { id: 'customers', label: 'العملاء', icon: Users, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
-  { id: 'reps', label: 'المناديب', icon: Users, roles: ['admin', 'branch_manager', 'supervisor', 'developer'] },
-  { id: 'collection', label: 'تحصيل', icon: Wallet, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
-  { id: 'returns', label: 'المرتجعات', icon: Calendar, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper'] },
-  { id: 'legal_advisor', label: 'القانوني', icon: ShieldCheck, roles: ['admin', 'developer', 'legal_advisor'] },
-  { id: 'offers', label: 'العروض', icon: Wallet, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'], promo: true },
-  { id: 'targets', label: 'التارجت', icon: ShieldCheck, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
-  { id: 'visits', label: 'الزيارات', icon: Calendar, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer'] },
-  { id: 'excel', label: 'الإكسل', icon: Package, roles: ['admin', 'developer'] },
+  { id: 'home', label: 'الرئيسية', icon: Home, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'technical_support', 'warehouse_keeper', 'legal_advisor'] },
+  { id: 'product_sales', label: 'مبيعات الأصناف', icon: Package, roles: ['admin', 'developer', 'technical_support', 'branch_manager', 'supervisor'] },
+  { id: 'invoices', label: 'الطلبات', icon: Receipt, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'technical_support'] },
+  { id: 'catalog', label: 'الكتالوج', icon: Package, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'technical_support'] },
+  { id: 'customers', label: 'العملاء', icon: Users, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'technical_support'] },
+  { id: 'reps', label: 'المناديب', icon: Users, roles: ['admin', 'branch_manager', 'supervisor', 'developer', 'technical_support'] },
+  { id: 'collection', label: 'تحصيل', icon: Wallet, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'technical_support'] },
+  { id: 'returns', label: 'المرتجعات', icon: Calendar, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'technical_support', 'warehouse_keeper'] },
+  { id: 'legal_advisor', label: 'القانوني', icon: ShieldCheck, roles: ['admin', 'developer', 'technical_support', 'legal_advisor'] },
+  { id: 'offers', label: 'العروض', icon: Wallet, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'technical_support'], promo: true },
+  { id: 'targets', label: 'التارجت', icon: ShieldCheck, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'technical_support'] },
+  { id: 'visits', label: 'الزيارات', icon: Calendar, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'technical_support'] },
+  { id: 'excel', label: 'الإكسل', icon: Package, roles: ['admin', 'developer', 'technical_support'] },
   { id: 'guide', label: 'الدليل', icon: Package, roles: [] },
-  { id: 'users', label: 'الفريق', icon: Users, roles: ['admin', 'developer', 'branch_manager', 'supervisor'] },
-  { id: 'permissions', label: 'الصلاحيات', icon: ShieldCheck, roles: ['admin', 'developer'] },
-  { id: 'pending_sync', label: 'المزامنة', icon: Wallet, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'legal_advisor'] },
-  { id: 'settings', label: 'الإعدادات', icon: Settings, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper', 'legal_advisor'] },
+  { id: 'users', label: 'الفريق', icon: Users, roles: ['admin', 'developer', 'technical_support'] },
+  { id: 'permissions', label: 'الصلاحيات', icon: ShieldCheck, roles: ['admin', 'developer', 'technical_support'] },
+  { id: 'd365_audit', label: 'مطابقة Dynamics', icon: ShieldCheck, roles: ['developer', 'technical_support'] },
+  { id: 'd365_open', label: 'متابعة Dynamics', icon: Package, roles: ['admin', 'developer', 'technical_support', 'branch_manager', 'supervisor', 'sales_rep'] },
+  { id: 'pending_sync', label: 'المزامنة', icon: Wallet, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'technical_support', 'legal_advisor'] },
+  { id: 'settings', label: 'الإعدادات', icon: Settings, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'technical_support', 'warehouse_keeper', 'legal_advisor'] },
 ];
 
 const navGroups: Array<{ id: string; label: string; items: string[] }> = [
@@ -73,7 +76,7 @@ const navGroups: Array<{ id: string; label: string; items: string[] }> = [
   { id: 'selling', label: 'البيع والكتالوج', items: ['invoices', 'catalog', 'product_sales', 'offers'] },
   { id: 'field', label: 'العملاء والتحصيل', items: ['customers', 'collection', 'returns', 'visits'] },
   { id: 'reports', label: 'التقارير والأهداف', items: ['targets', 'reps', 'excel'] },
-  { id: 'admin', label: 'الإدارة والنظام', items: ['users', 'permissions', 'pending_sync', 'guide', 'legal_advisor', 'settings'] },
+  { id: 'admin', label: 'الإدارة والنظام', items: ['users', 'permissions', 'd365_audit', 'd365_open', 'pending_sync', 'guide', 'legal_advisor', 'settings'] },
 ];
 
 export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
@@ -96,7 +99,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   const totalPendingCount = (pendingInvoicesCount || 0) + (offlineQueueCount || 0) + (deadLetterCount || 0);
 
   const filteredNavItems = navItems
-    .filter((item) => item.roles.includes(currentUser?.role || ''))
+    .filter((item) => item.roles.includes(currentUser?.role || '') && (item.id !== 'd365_open' || canSeeD365OpenSyncUI(currentUser?.role)))
     .map((item) => (
       item.id === 'pending_sync' && totalPendingCount > 0
         ? { ...item, badge: totalPendingCount }

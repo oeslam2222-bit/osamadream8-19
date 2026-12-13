@@ -1,5 +1,7 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { normalizeArabicText } from '../services/arabicMatchingService';
+import { isBranchMatch, normalizeArabicText } from '../services/arabicMatchingService';
+import { normalizeSectorValue, userMatchesSector } from '../services/sectorResolver';
+import { supabase } from '../services/supabaseService';
 import {
   MapPin,
   Clock,
@@ -136,6 +138,7 @@ export const VisitsDashboard: React.FC = () => {
     cloudinaryConfig,
     getVisibleVisits,
     getVisibleCustomers,
+    invoices,
     canManageSectorGate,
     activeSectorFilter,
     setActiveSectorFilter,
@@ -736,12 +739,14 @@ export const VisitsDashboard: React.FC = () => {
     } else {
       const sectorRepIds = new Set(
         users
-          .filter((u) => u.sector === activeSector)
+          .filter((u) => userMatchesSector(u, activeSector))
           .map((u) => u.id)
       );
-      result = result.filter(
-        (v) => !v.sector || v.sector === activeSector || (v.repId && sectorRepIds.has(v.repId))
-      );
+      result = result.filter((v) => {
+        const vs = normalizeSectorValue((v as any).sector);
+        if (vs === activeSector || vs === 'both' || vs === 'all') return true;
+        return Boolean(v.repId && sectorRepIds.has(v.repId));
+      });
     }
 
     if (geoFilter === 'verified') {
@@ -837,13 +842,13 @@ export const VisitsDashboard: React.FC = () => {
   }, [visits, myCustomers]);
 
   // عملاء لم تتم زيارتهم هذا الشهر — «أولوية زيارات اليوم»: أعلى 10 بترتيب ذكي
-  const [showUnvisited, setShowUnvisited] = useState(true);
+  // مقفول افتراضيًا — بيظهر بس لما المندوب يدوس عليه (تخفيف زحمة الشاشة).
+  const [showUnvisited, setShowUnvisited] = useState(false);
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [unvisitedLimit, setUnvisitedLimit] = useState(10);
   /** أولوية الزيارة: مديونية + مدة بدون زيارة + تصنيف العميل (نفس منطق خطة المنطقة) */
   const TIER_W: Record<string, number> = { 'مميز': 15, 'راقي': 10, 'متوسط': 5 };
   const unvisitedCustomers = useMemo(() => {
-    if (!showUnvisited) return [] as { customer: Customer; days: number | null; score: number; level: 'high' | 'mid' | 'low' }[];
     const monthPrefix = new Date().toISOString().slice(0, 7);
     const visitedIds = new Set<string>();
     const visitedCodes = new Set<string>();
@@ -896,8 +901,22 @@ export const VisitsDashboard: React.FC = () => {
         const level: 'high' | 'mid' | 'low' = score >= 60 ? 'high' : score >= 30 ? 'mid' : 'low';
         return { customer: c, days, score, level };
       })
-      .sort((a, b) => b.score - a.score || (Number(b.customer.balance) || 0) - (Number(a.customer.balance) || 0));
-  }, [showUnvisited, visits, myCustomers, repFilter, deferredSearch]);
+      // المنطقة أولًا (المندوب يمشي منطقة منطقة في خط سير واحد)، وبعدها الأولوية.
+      .sort((a, b) => {
+        const areaA = normalizeArabicText(String(a.customer.governorate || a.customer.region || a.customer.branchName || ''));
+        const areaB = normalizeArabicText(String(b.customer.governorate || b.customer.region || b.customer.branchName || ''));
+        return areaA.localeCompare(areaB, 'ar') || b.score - a.score || (Number(b.customer.balance) || 0) - (Number(a.customer.balance) || 0);
+      });
+  }, [visits, myCustomers, repFilter, deferredSearch]);
+  /** عدد عملاء كل منطقة في قائمة الأولوية — لعنوان مجموعة المنطقة. */
+  const unvisitedAreaCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    unvisitedCustomers.forEach(({ customer: c }) => {
+      const k = normalizeArabicText(String(c.governorate || c.region || c.branchName || 'بدون منطقة'));
+      counts.set(k, (counts.get(k) || 0) + 1);
+    });
+    return counts;
+  }, [unvisitedCustomers]);
   // تغطية المندوبين هذا الشهر: عملاء اتزاروا ÷ عملاء المندوب (الأقل تغطية الأول)
   const [showCoverage, setShowCoverage] = useState(true);
   const repCoverage = useMemo(() => {
@@ -923,6 +942,124 @@ export const VisitsDashboard: React.FC = () => {
       .map((r) => ({ ...r, pct: r.total > 0 ? Math.round((r.visited / r.total) * 100) : 0 }))
       .sort((a, b) => a.pct - b.pct || b.total - a.total);
   }, [showCoverage, visits, myCustomers, currentUser?.role]);
+  // ── بروفايلات المناديب (للمدير): اختيار مندوب من كرته + ملخص اليوم ──
+  const isManagerView = currentUser?.role !== 'sales_rep';
+  const [todayPlans, setTodayPlans] = useState<any[]>([]);
+  useEffect(() => {
+    if (!isManagerView) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const weekday = new Date().getDay();
+        let res: any = await supabase
+          .from('visit_area_plans')
+          .select('*')
+          .or(`recurring.eq.true,plan_date.eq.${todayStr}`);
+        if (res?.error && /recurring|column/i.test(res.error.message || '')) {
+          res = await supabase.from('visit_area_plans').select('*').eq('plan_date', todayStr);
+        }
+        if (cancelled || res?.error) return;
+        const rows = (res.data || []) as any[];
+        setTodayPlans(rows.filter((p) => !p.recurring || (p.weekdays || []).includes(weekday)));
+      } catch {
+        // من غير خطط: بنعرض مناطق عملاء المندوب من بياناتهم المحلية
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [isManagerView, todayStr]);
+
+  const rawVisitsAll = useMemo(() => {
+    const v = getVisibleVisits();
+    return (Array.isArray(v) ? v : []) as CustomerVisit[];
+  }, [getVisibleVisits]);
+
+  const repProfileRows = useMemo(() => {
+    if (!isManagerView) return [] as any[];
+    const role = currentUser?.role || '';
+    const repUsers = (users || []).filter((u: any) => u.role === 'sales_rep');
+    let scopedReps = repUsers;
+    if (role === 'supervisor') {
+      const own = repUsers.filter((u: any) => u.supervisorId === currentUser?.id);
+      scopedReps = own.length
+        ? own
+        : repUsers.filter((u: any) => currentUser?.branchName && isBranchMatch(u.branchName, currentUser.branchName, { allowUnassigned: false }));
+    } else if (role === 'branch_manager') {
+      scopedReps = repUsers.filter(
+        (u: any) => currentUser?.branchName && isBranchMatch(u.branchName, currentUser.branchName, { allowUnassigned: false }),
+      );
+    }
+    // القطاعين منفصلين: مدير منزلي ما يشوفش مناديب كهربا والعكس.
+    // القطاع بييجي من حقل المندوب أو من اسمه («مندوب المنيا منزلي 1» / «كهربا 1»)
+    // والمجهول القطاع ما بيعدّيش — ما فيش ظهور مشترك للقطاعين أبدًا.
+    const wantSector = activeSector === 'home' || activeSector === 'electrical' ? activeSector : null;
+    if (wantSector) {
+      scopedReps = scopedReps.filter((u: any) => userMatchesSector(u, wantSector));
+    }
+    const covByName = new Map(repCoverage.map((r) => [normalizeArabicText(r.name), r.pct]));
+    const matchRep = (v: CustomerVisit, rep: any) =>
+      Boolean((rep.id && v.repId === rep.id) || normalizeArabicText(v.repName || '') === normalizeArabicText(rep.name || ''));
+    const isReturnVisit = (v: CustomerVisit) =>
+      Boolean(v.isReturn || v.type === 'مرتجع' || v.outcome === 'مرتجع لدي العميل' || (v as any).returnStatus);
+    return scopedReps
+      .map((rep: any) => {
+        const today = rawVisitsAll.filter(
+          (v) => String(v.date || '').slice(0, 10) === todayStr && matchRep(v, rep),
+        );
+        const custs = myCustomers.filter(
+          (c) => normalizeArabicText(c.salesRepName || c.repName || '') === normalizeArabicText(rep.name || ''),
+        );
+        const govSet = new Map<string, string>();
+        custs.forEach((c) => {
+          const g = String(c.governorate || c.region || '').trim();
+          if (g) govSet.set(normalizeArabicText(g), g);
+        });
+        const plan = todayPlans.find(
+          (p: any) => p.rep_id === rep.id || normalizeArabicText(p.rep_name || '') === normalizeArabicText(rep.name || ''),
+        );
+        const salesToday = (invoices || []).filter(
+          (inv: any) =>
+            String(inv.date || inv.createdAt || '').slice(0, 10) === todayStr &&
+            ((rep.id && inv.repId === rep.id) || normalizeArabicText(inv.repName || '') === normalizeArabicText(rep.name || '')),
+        ).length;
+        return {
+          rep,
+          name: rep.name,
+          todayCount: today.length,
+          collected: today.reduce((s, v) => s + (Number(v.collectedAmount) || 0), 0),
+          collections: today.filter((v) => Number(v.collectedAmount || 0) > 0).length,
+          followups: today.filter(
+            (v) => !isReturnVisit(v) && !(Number(v.collectedAmount) > 0) && v.completionStatus !== 'failed',
+          ).length,
+          absents: today.filter((v) => v.completionStatus === 'failed').length,
+          returns: today.filter(isReturnVisit).length,
+          sales: salesToday,
+          coveragePct: covByName.get(normalizeArabicText(rep.name)) ?? 0,
+          governorates: Array.from(govSet.values()).slice(0, 3),
+          todayPlanLabel: plan ? `${plan.governorate || ''}${plan.region ? ' — ' + plan.region : ''}`.trim() : '',
+          todayCustomers: today.map((v) => v.customerName || '').filter(Boolean).slice(0, 8),
+        };
+      })
+      .sort((a: any, b: any) => b.todayCount - a.todayCount || b.collected - a.collected);
+  }, [isManagerView, currentUser, users, rawVisitsAll, myCustomers, repCoverage, todayPlans, todayStr, invoices, activeSector]);
+
+  const todaySummary = useMemo(
+    () =>
+      repProfileRows.reduce(
+        (acc: any, r: any) => ({
+          employees: acc.employees + 1,
+          visits: acc.visits + r.todayCount,
+          collections: acc.collections + r.collections,
+          collectedAmount: acc.collectedAmount + r.collected,
+          followups: acc.followups + r.followups,
+          absents: acc.absents + r.absents,
+          returns: acc.returns + r.returns,
+          sales: acc.sales + r.sales,
+        }),
+        { employees: 0, visits: 0, collections: 0, collectedAmount: 0, followups: 0, absents: 0, returns: 0, sales: 0 },
+      ),
+    [repProfileRows],
+  );
+
   const [coverageAll, setCoverageAll] = useState(false);
   const branchOptions = useMemo(() => {
     const set = new Set<string>();
@@ -1084,6 +1221,69 @@ export const VisitsDashboard: React.FC = () => {
       </section>
 
       <VisitAreaPlan todayStr={todayStr} onStart={startPlanVisit} />
+
+      {/* بروفايلات المناديب (للمدير): اختيار مندوب من كرته + ملخص اليوم */}
+      {isManagerView && repProfileRows.length > 0 && (
+        <section className="tg-card p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="tg-cp__section-title mb-0">
+              <Users size={15} className="text-blue-600" />
+              بروفايلات المناديب — دوس على بروفايل لفلترة يومه
+            </div>
+            {repFilter !== 'all' && (
+              <button type="button" onClick={() => setRepFilter('all')} className="ord-btn ord-btn--ghost">
+                عرض الكل
+              </button>
+            )}
+          </div>
+          <div className="vrp-row">
+            {repProfileRows.map((r) => {
+              const active = repFilter === r.name;
+              return (
+                <button key={r.rep.id} type="button" onClick={() => setRepFilter(active ? 'all' : r.name)} className={`vrp-card${active ? ' is-on' : ''}`} aria-pressed={active}>
+                  <span className="vrp-av" aria-hidden="true">{(r.name || 'م').trim().charAt(0)}</span>
+                  <span className="vrp-name">{r.name}</span>
+                  <span className="vrp-meta">{r.rep.branchName || '—'}</span>
+                  <span className="vrp-count"><b>{r.todayCount}</b> زيارة اليوم</span>
+                  <span className="vrp-plan">{r.todayPlanLabel || r.governorates.join(' • ') || 'بدون منطقة محددة'}</span>
+                  <span className="vrp-cov" aria-hidden="true"><span style={{ width: `${Math.min(100, r.coveragePct)}%` }} /></span>
+                  <span className="vrp-covpct">تغطية الشهر {r.coveragePct}%</span>
+                </button>
+              );
+            })}
+          </div>
+          {repFilter !== 'all' && (() => {
+            const sel = repProfileRows.find((r) => r.name === repFilter);
+            if (!sel) return null;
+            return (
+              <div className="vrp-detail">
+                <div className="font-black text-sm">{sel.name} — ملخص اليوم ({todayStr})</div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-bold text-[var(--app-text-muted)]">
+                  <span>منطقة اليوم: <b className="text-[var(--app-text)]">{sel.todayPlanLabel || sel.governorates.join(' • ') || 'غير محددة'}</b></span>
+                  <span>زيارات: <b className="text-[var(--app-text)]">{sel.todayCount}</b></span>
+                  <span>تحصيل: <b className="text-[var(--app-text)]">{sel.collections}</b> ({formatCurrency(sel.collected)})</span>
+                  <span>متابعة: <b className="text-[var(--app-text)]">{sel.followups}</b></span>
+                  <span>مغلق/غياب: <b className="text-[var(--app-text)]">{sel.absents}</b></span>
+                  <span>مرتجع: <b className="text-[var(--app-text)]">{sel.returns}</b></span>
+                  <span>فواتير بيع: <b className="text-[var(--app-text)]">{sel.sales}</b></span>
+                </div>
+                {sel.todayCustomers.length > 0 && (
+                  <div className="text-[11px] font-bold text-[var(--app-text-muted)]">عملاء اليوم: {sel.todayCustomers.join(' • ')}</div>
+                )}
+              </div>
+            );
+          })()}
+          <div className="vrp-summary">
+            <span>الموظفون <b>{todaySummary.employees}</b></span>
+            <span>زيارات اليوم <b>{todaySummary.visits}</b></span>
+            <span>تحصيل <b>{todaySummary.collections}</b> ({formatCurrency(todaySummary.collectedAmount)})</span>
+            <span>متابعات <b>{todaySummary.followups}</b></span>
+            <span>مغلق/غير متواجد <b>{todaySummary.absents}</b></span>
+            <span>مرتجعات <b>{todaySummary.returns}</b></span>
+            <span>فواتير بيع <b>{todaySummary.sales}</b></span>
+          </div>
+        </section>
+      )}
 
       {/* بطاقات المؤشرات — التصميم الجديد (كروت ملونة، أرقام كبيرة) */}
       <div className="grid gap-4 rounded-2xl p-4 md:p-6 grid-cols-2 keep-grid sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-4">
@@ -1403,7 +1603,7 @@ export const VisitsDashboard: React.FC = () => {
         {showUnvisited && (
           <div className="space-y-2">
             <p className="text-[11px] font-bold text-slate-500">
-              مرتبة بالأولوية: المديونية + مدة بدون زيارة + تصنيف العميل — ابدأ من الأول.
+              مرتبة بالمنطقة أولاً ثم الأولوية (المديونية + مدة بدون زيارة + تصنيف العميل) — امشِ منطقة منطقة.
               {repFilter === 'all' ? ' كل المناديب — اختار مندوباً من الفلتر أعلاه.' : ` عملاء المندوب: ${repFilter}`}
               {search ? ' • مفلتر بالبحث' : ''}
             </p>
@@ -1411,8 +1611,22 @@ export const VisitsDashboard: React.FC = () => {
               <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-center text-sm font-extrabold text-emerald-800">كل العملاء اتزاروا بهذا الفلتر ✓</div>
             ) : (
               <div className="space-y-2">
-                {unvisitedCustomers.slice(0, unvisitedLimit).map(({ customer: c, days, score, level }) => (
-                  <div key={c.id} className="vp-prio__row" data-level={level}>
+                {unvisitedCustomers.slice(0, unvisitedLimit).map(({ customer: c, days, score, level }, idx, arr) => {
+                  const area = String(c.governorate || c.region || c.branchName || 'بدون منطقة').trim();
+                  const prevArea = idx > 0
+                    ? String(arr[idx - 1].customer.governorate || arr[idx - 1].customer.region || arr[idx - 1].customer.branchName || 'بدون منطقة').trim()
+                    : '';
+                  const showAreaHeader = normalizeArabicText(area) !== normalizeArabicText(prevArea);
+                  return (
+                  <React.Fragment key={c.id}>
+                    {showAreaHeader && (
+                      <div className="flex items-center gap-1.5 text-[11px] font-black text-slate-500 pt-1">
+                        <MapPin size={12} />
+                        <span>{area}</span>
+                        <span className="font-bold text-slate-400">({unvisitedAreaCounts.get(normalizeArabicText(area)) || 0})</span>
+                      </div>
+                    )}
+                  <div className="vp-prio__row" data-level={level}>
                     <div className="vp-prio__rank" aria-hidden="true">
                       <span>{score >= 60 ? '🔥' : score >= 30 ? '⭐' : '•'}</span>
                     </div>
@@ -1439,7 +1653,9 @@ export const VisitsDashboard: React.FC = () => {
                       سجّل زيارة
                     </button>
                   </div>
-                ))}
+                  </React.Fragment>
+                  );
+                })}
                 {unvisitedLimit < unvisitedCustomers.length && (
                   <button type="button" onClick={() => setUnvisitedLimit((n) => n + 10)} className="w-full py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-black text-slate-800 hover:bg-slate-50 cursor-pointer">
                     عرض المزيد ({(unvisitedCustomers.length - unvisitedLimit).toLocaleString('en-US')} متبقي)

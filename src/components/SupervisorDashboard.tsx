@@ -37,6 +37,7 @@ import { StatGrid } from './ui/StatGrid';
 import { exportElectronicInvoiceToExcel } from '../services/excelService';
 import { formatCurrency } from '../services/invoiceService';
 import { isBranchMatch, isArabicNameMatch } from '../services/arabicMatchingService';
+import { isDispatchedToDynamics } from '../services/orderLifecycle';
 import { Invoice, OrderStatus } from '../types';
 import { CreditAuditModal } from './CreditAuditModal';
 import { CreditStatusBadge } from './CreditStatusBadge';
@@ -1303,13 +1304,17 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                             className="chip-btn p-1.5"
                           />
 
-                          {/* Delete (Admin & Developer only) */}
-                          {(currentUser?.role === 'admin' || currentUser?.role === 'developer') && (
+                          {/* Delete (Admin & Developer only, وغير مرفوعة لـDynamics) */}
+                          {(currentUser?.role === 'admin' || currentUser?.role === 'developer') && !isDispatchedToDynamics(inv) && (
                             <button
                               onClick={async () => {
                                 if (window.confirm(`هل أنت متأكد من حذف الفاتورة رقم ${inv.invoiceNumber} نهائياً من النظام والسيرفر؟`)) {
-                                  await deleteInvoice(inv.id);
-                                  setSuccessToast(`تم حذف الفاتورة رقم ${inv.invoiceNumber} نهائياً بنجاح`);
+                                  try {
+                                    await deleteInvoice(inv.id);
+                                    setSuccessToast(`تم حذف الفاتورة رقم ${inv.invoiceNumber} نهائياً بنجاح`);
+                                  } catch (e: any) {
+                                    setSuccessToast(e?.message || 'تعذر حذف الفاتورة');
+                                  }
                                   setTimeout(() => setSuccessToast(null), 3500);
                                 }
                               }}

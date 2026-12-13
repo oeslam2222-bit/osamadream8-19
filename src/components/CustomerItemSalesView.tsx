@@ -29,6 +29,7 @@ import { useStableList } from '../hooks/useStableList';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { formatCurrency } from '../services/invoiceService';
+import { isBranchMatch } from '../services/arabicMatchingService';
 import {
   buildCustomerGrowthMap,
   buildCustomerInsights,
@@ -86,7 +87,6 @@ import { MonthlyAggregateCard } from './itemSales/MonthlyAggregateCard';
 import { ItemSalesExecutiveCards } from './itemSales/ItemSalesExecutiveCards';
 import { ItemSalesFinalSummaryDashboard } from './itemSales/ItemSalesFinalSummaryDashboard';
 import { CANONICAL_BRANCHES, normalizeBranchName, UNKNOWN_BRANCH } from '../services/branchDirectory';
-import { isAdminLevelRole } from '../services/roleAccess';
 import TotalsAnalysisView from './itemSales/TotalsAnalysisView';
 import { createItemSalesSectorResolver } from '../services/sectorResolver';
 import { DebouncedSearchInput } from './DebouncedSearchInput';
@@ -169,7 +169,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
       // الملخص عام لكل الأجهزة: لازم يتبني من البيانات الكاملة بس. مندوب أو مشرف
       // بيجيب بيانات نطاقه هو، فلو نشر كان هيكتب ملخص ناقص فوق ملخص الشركة.
       const role = currentUser?.role;
-      if (!isAdminLevelRole(role)) return;
+      if (role !== 'admin' && role !== 'developer' && role !== 'technical_support') return;
       // maxCustomers: 0 — مفيش قائمة عملاء في الملخص؛ بيانات العميل مكانها بروفايل العميل.
       void publishItemSalesSummaries(rows, { resolveSector: resolveItemSaleSector, maxCustomers: 0 }).catch(() => {});
     },
@@ -230,8 +230,21 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
       };
     }
 
-    if (role === 'branch_manager' && warehouses.length > 0) {
-      return { warehouses, ...(sectors.length > 0 ? { sectors } : {}) };
+    if (role === 'branch_manager') {
+      // النطاق بمناديب الفرع (عملاء الفرع بأي مخزن بيع) — والفلترة النهائية
+      // بفرع العميل نفسه في filterCustomerItemSalesByRBAC.
+      const branchReps = users.filter(
+        (u: any) => u.role === 'sales_rep' && branch && isBranchMatch(u.branchName, branch, { allowUnassigned: false }),
+      );
+      const repNames = branchReps.flatMap((u: any) => {
+        const fn = cleanName(u.name);
+        const sn = fn.split(' ').filter((t) => t.length > 1).slice(0, 2).join(' ');
+        return [fn, sn];
+      }).filter((n) => n.length >= 3);
+      return {
+        ...(repNames.length > 0 ? { repNames: Array.from(new Set(repNames)) } : warehouses.length > 0 ? { warehouses } : {}),
+        ...(sectors.length > 0 ? { sectors } : {}),
+      };
     }
     return undefined;
   }, [currentUser, users, isAdminOrDev, itemSalesSector, isSectorBlocked]);
@@ -253,7 +266,8 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   const [lastSyncAt] = useState<string | null>(null);
   const [syncSuccessMsg, setSyncSuccessMsg] = useState<string | null>(null);
   const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
-  const [summaryOnlyMode, setSummaryOnlyMode] = useState<boolean>(true);
+  // الأرقام النهائية مثبتة على طول — مفيش وضع تفصيلي خام بيتنزّل من الصفحة دي.
+  const summaryOnlyMode = true;
   const [showDetailedPivots, setShowDetailedPivots] = useState<boolean>(false);
 
   const [showAllSalesOverride, setShowAllSalesOverride] = useState(false);
@@ -318,7 +332,8 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   const excelFileInputRef = useRef<HTMLInputElement>(null);
 
   const compactCacheKey = `${currentUser?.id || 'anon'}::${currentUser?.role || 'guest'}::${itemSalesSector}`;
-  const isSummaryRole = isAdminLevelRole(currentUser?.role);
+  const isSummaryRole =
+    isAdminOrDev || currentUser?.role === 'technical_support';
 
   const loadSalesData = async (options?: {
     /** إعادة التحميل بعد ما التحميل الحالي يخلص — لزرار «التحليل التفصيلي» بس */
@@ -694,16 +709,8 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     };
   }, [directoryResult, salesRecords.length]);
 
-  const handleEnrichAndPersistSales = async () => {
-    if (salesRecords.length === 0) return;
-    const res = enrichCustomerItemSalesWithDirectory(salesRecords, customers, { forceOverwrite: true });
-    await saveCustomerItemSales(res.enriched);
-    setSalesRecords(res.enriched);
-    setSyncSuccessMsg(
-      `تم بنجاح مطابقة كود العميل بقاعدة العملاء لـ (${res.distinctCustomersMatched.toLocaleString('ar-EG-u-nu-latn')} عميل) وتثبيت فروعهم ومناديبهم في (${res.matchedRecordsCount.toLocaleString('ar-EG-u-nu-latn')} حركة مبيعات)!`
-    );
-    setSyncErrorMsg(null);
-  };
+  // الربط ببيانات العملاء تلقائي في كل فتح (directory enrichment) —
+  // مفيش زرار «تثبيت» بيحفظ الخام على الجهاز (ثقل وstale بيانات).
 
   const rbacSales = useMemo(() => {
     if (isSectorBlocked) return [];
@@ -785,6 +792,41 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
         : baseSales.filter((record) => Number(record.month) === dMonth),
     [baseSales, dMonth]
   );
+
+  /**
+   * عدد العملاء اللي ليهم مبيعات + أعلى 10 عملاء بالنطاق الحالي —
+   * محسوب محليًا من الصفوف المحمّلة أصلًا (صفر طلبات سيرفر إضافية).
+   * النطاق = filteredSales (RBAC + فلاتر الصفحة)، ولو مفيش صفوف خام
+   * بناخدها من ملخصات العملاء المخزنة في aggDocs.
+   */
+  const customerSalesStats = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; amount: number }>();
+    const add = (codeRaw: string, nameRaw: string, amount: number) => {
+      const code = String(codeRaw || '').trim();
+      const name = String(nameRaw || '').trim();
+      const id = code || name;
+      if (!id) return;
+      const cur = map.get(id) || { key: code, name: name || code, amount: 0 };
+      cur.amount += Number(amount) || 0;
+      if ((!cur.name || cur.name === cur.key) && (name || code)) {
+        cur.name = name || customerNameByCode.get(code.toLowerCase()) || cur.name;
+      }
+      map.set(id, cur);
+    };
+    if (filteredSales.length > 0) {
+      filteredSales.forEach((r) =>
+        add(String(r.customerAccount || ''), String(r.invoicingName || ''), Number(r.amount) || 0),
+      );
+    } else if (aggDocs.length > 0) {
+      aggDocs.forEach((d) => {
+        if (itemSalesSector !== 'none' && d.sector !== itemSalesSector) return;
+        if (selectedMonth !== 'all' && d.month !== selectedMonth) return;
+        (d.customers || []).forEach((c) => add(c.c, c.n, c.a));
+      });
+    }
+    const all = Array.from(map.values()).sort((a, b) => b.amount - a.amount);
+    return { customersWithSales: map.size, top10: all.slice(0, 10) };
+  }, [filteredSales, aggDocs, itemSalesSector, selectedMonth, customerNameByCode]);
 
   /** وصف مختصر للنطاق الحالي بيظهر فوق جداول تحليل الإجماليات. */
   const analysisSubtitle = [
@@ -1373,22 +1415,13 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
             </button>
 
             {salesRecords.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !summaryOnlyMode;
-                  setSummaryOnlyMode(next);
-                  setShowDetailedPivots(!next);
-                }}
-                className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border font-bold text-[11px] transition cursor-pointer ${
-                  summaryOnlyMode
-                    ? 'border-emerald-300/60 bg-emerald-500/20 text-white'
-                    : 'border-white/20 bg-white/10 hover:bg-white/20 text-white'
-                }`}
+              <span
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-emerald-300/60 bg-emerald-500/20 text-white font-bold text-[11px]"
+                title="الأرقام النهائية مثبتة دائمًا — بدون تحميل الحركات الخام"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>{summaryOnlyMode ? 'وضع الأرقام النهائية ✓' : 'الأرقام النهائية فقط'}</span>
-              </button>
+                <span>الأرقام النهائية ✓</span>
+              </span>
             )}
 
             {canManageData && (
@@ -1408,17 +1441,6 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
 
         {canManageData && toolsOpen && (
           <div className="mt-2 flex flex-col sm:flex-row sm:w-fit flex-wrap gap-1.5 rounded-xl border border-white/15 bg-white/5 p-1.5">
-            {customers.length > 0 && salesRecords.length > 0 && (
-              <button
-                type="button"
-                onClick={() => { setToolsOpen(false); void handleEnrichAndPersistSales(); }}
-                title="مطابقة كود العميل بقاعدة العملاء المركزية وتحديد الفرع والمندوب لكل حركة"
-                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg border border-white/15 bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] transition cursor-pointer"
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                ربط الفروع والمناديب
-              </button>
-            )}
             {canManageData && (
               <button
                 type="button"
@@ -1477,19 +1499,41 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-white/85 mt-0.5">
-                  تم ربط <strong>{customerLinkStats.linkedCustomers.toLocaleString('ar-EG-u-nu-latn')}</strong> عميل وتحديد فروعهم (المخزن) ومناديبهم المعتمدين تلقائياً عبر مطابقة كود العميل (Customer Account).
+                  عدد العملاء اللي ليهم مبيعات: <strong>{customerSalesStats.customersWithSales.toLocaleString('ar-EG-u-nu-latn')}</strong>
+                  {' '}— وتم ربط <strong>{customerLinkStats.linkedCustomers.toLocaleString('ar-EG-u-nu-latn')}</strong> منهم تلقائيًا ببيانات العملاء (الفرع والمندوب) عبر كود العميل.
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleEnrichAndPersistSales}
-              className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 h-9 sm:h-8 px-3 bg-[var(--app-ok)] hover:bg-[var(--app-ok)] text-white font-black rounded-xl text-[11px] shadow-2xs transition cursor-pointer shrink-0"
-            >
-              <RefreshCw className="w-3 h-3" />
-              <span>تثبيت الربط ببيانات العملاء</span>
-            </button>
           </div>
+        )}
+
+        {/* أعلى 10 عملاء بالنطاق الحالي — من البيانات المحمّلة، من غير طلبات زيادة */}
+        {customerSalesStats.top10.length > 0 && (
+          <section className="mt-4 tg-card p-4">
+            <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
+              <h3 className="font-black text-sm flex items-center gap-2">
+                <UserRound size={16} className="text-blue-600" />
+                أعلى 10 عملاء بالمبيعات
+              </h3>
+              <span className="text-[11px] font-black px-2.5 py-1 rounded-lg bg-[var(--app-ok-tint)] text-[var(--app-ok-text)] border border-[var(--app-ok-line)]">
+                عملاء لهم مبيعات: {customerSalesStats.customersWithSales.toLocaleString('ar-EG-u-nu-latn')}
+              </span>
+            </div>
+            <ol className="divide-y divide-[var(--app-border)]">
+              {customerSalesStats.top10.map((c, i) => (
+                <li key={c.key || c.name} className="flex items-center gap-3 py-2">
+                  <span className="w-6 h-6 rounded-full bg-[var(--app-primary-tint)] text-[var(--app-primary-text)] text-[11px] font-black grid place-items-center shrink-0">
+                    {i + 1}
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-xs font-black truncate">{c.name}</span>
+                    {c.key && <span className="block text-[10px] font-bold text-[var(--app-text-muted)]" dir="ltr">{c.key}</span>}
+                  </span>
+                  <span className="text-xs font-black tabular-nums shrink-0">{formatCurrency(c.amount)}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
         )}
 
         {syncSuccessMsg && (
@@ -2337,17 +2381,10 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
                   معروض حالياً الأرقام النهائية والكروت الأساسية فقط عشان الصفحة تفتح بسرعة وماتهنجش الجهاز.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setSummaryOnlyMode(false);
-                  setShowDetailedPivots(true);
-                }}
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl bg-[#102b4e] hover:bg-[#0b1f39] text-white text-[11px] font-black transition cursor-pointer shrink-0"
-              >
-                <BarChart3 className="w-3.5 h-3.5" />
-                إظهار الجداول التفصيلية بالشهور
-              </button>
+              <span className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-emerald-600/15 border border-emerald-500/40 text-[11px] font-black shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                الأرقام النهائية فقط ✓
+              </span>
             </section>
           ) : (
           <div className="grid grid-cols-1 gap-4">

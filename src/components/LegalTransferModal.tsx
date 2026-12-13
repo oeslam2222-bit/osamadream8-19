@@ -35,6 +35,8 @@ export const LegalTransferModal: React.FC<LegalTransferModalProps> = ({
   onConfirm,
 }) => {
   const [selected, setSelected] = useState<LegalTransferOption>(LEGAL_TRANSFER_OPTIONS[1]);
+  // خطوة تأكيد ثانية قبل التنفيذ — الإحالة قرار قانوني، ضغطة واحدة ما تنفعش.
+  const [confirming, setConfirming] = useState(false);
   const debt = customer.currentBalance ?? customer.balance ?? 0;
   const overdue = customer.totalOverdueAndDue ?? customer.overdueBalance ?? debt;
 
@@ -79,7 +81,7 @@ export const LegalTransferModal: React.FC<LegalTransferModalProps> = ({
                     type="button"
                     role="radio"
                     aria-checked={isActive}
-                    onClick={() => setSelected(opt)}
+                    onClick={() => { setSelected(opt); setConfirming(false); }}
                     className={`lg-opt lg-opt--${OPTION_TONES[i] || 'warn'} ${isActive ? 'is-on' : ''}`}
                   >
                     <span className="lg-opt__emoji" aria-hidden="true">{opt.emoji}</span>
@@ -99,15 +101,39 @@ export const LegalTransferModal: React.FC<LegalTransferModalProps> = ({
             <span>بالإحالة للشؤون القانونية يبدأ مسار قانوني رسمي: إنذار، ضمانات، أوامر أداء، وإجراءات قضائية.</span>
           </div>
 
+          {confirming && (
+            <div className="lg-confirm" role="alert">
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <span>
+                هل أنت متأكد من إحالة العميل <strong>{customer.name}</strong> للشؤون القانونية بسبب
+                «{selected.label}» والمديونية <strong>{formatCurrency(debt)}</strong>؟ هذا الإجراء يبدأ مسارًا قانونيًا رسميًا.
+              </span>
+            </div>
+          )}
+
           <div className="lg-ft">
-            <button type="button" onClick={() => onConfirm(selected.reason, selected.emoji)} className="lg-btn lg-btn--primary">
-              <Gavel className="w-4 h-4" />
-              <span>تأكيد الإحالة القانونية</span>
-            </button>
-            <button type="button" onClick={onClose} className="lg-btn lg-btn--ghost">
-              <X className="w-4 h-4" />
-              <span>إلغاء</span>
-            </button>
+            {confirming ? (
+              <>
+                <button type="button" onClick={() => onConfirm(selected.reason, selected.emoji)} className="lg-btn lg-btn--primary">
+                  <Gavel className="w-4 h-4" />
+                  <span>نعم، تأكيد الإحالة</span>
+                </button>
+                <button type="button" onClick={() => setConfirming(false)} className="lg-btn lg-btn--ghost">
+                  <span>رجوع</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={() => setConfirming(true)} className="lg-btn lg-btn--primary">
+                  <Gavel className="w-4 h-4" />
+                  <span>تأكيد الإحالة القانونية</span>
+                </button>
+                <button type="button" onClick={onClose} className="lg-btn lg-btn--ghost">
+                  <X className="w-4 h-4" />
+                  <span>إلغاء</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>

@@ -37,7 +37,6 @@ import { useApp } from '../context/AppContext';
 import { exportProductsToExcel } from '../services/excelService';
 import { formatCurrency } from '../services/invoiceService';
 import { getBranchStockForProduct } from '../services/arabicMatchingService';
-import { isAdminLevelRole } from '../services/roleAccess';
 import { ItemStatus, Product, SalesPriority } from '../types';
 import { getDepartmentMeta } from '../data/departmentMeta';
 import { EmptyState } from './ui/EmptyState';
@@ -117,11 +116,10 @@ export const InventoryStockView: React.FC = () => {
     return ['الكل', ...Array.from(set)];
   }, [visibleProducts]);
 
-  // Active branch context for stock resolution: own branch for every non-admin-level role,
-  // or the global branch filter for الإدارة العليا (admin | developer | technical_support).
+  // Active branch context for stock resolution: specific user's branch for reps/supervisors/managers, or global filter for admin
   const currentActiveBranch = useMemo(() => {
-    if (!isAdminLevelRole(currentUser?.role)) {
-      return currentUser?.branchName || 'فرع أكتوبر (الفرع الرئيسي والمخزن المركزي)';
+    if (currentUser?.role === 'sales_rep' || currentUser?.role === 'supervisor' || currentUser?.role === 'branch_manager') {
+      return currentUser.branchName || 'فرع أكتوبر (الفرع الرئيسي والمخزن المركزي)';
     }
     return selectedBranchFilter !== 'الكل' ? selectedBranchFilter : (currentUser?.branchName || '');
   }, [currentUser, selectedBranchFilter]);
@@ -157,7 +155,7 @@ export const InventoryStockView: React.FC = () => {
   }, [canManageSectorGate, products, visibleProducts]);
 
   // Filtered Products Matrix
-  const visibleBranch = currentUser && !isAdminLevelRole(currentUser.role)
+  const visibleBranch = currentUser && currentUser.role !== 'admin' && currentUser.role !== 'developer'
     ? currentUser.branchName
     : selectedBranchFilter;
 
@@ -578,7 +576,7 @@ export const InventoryStockView: React.FC = () => {
                 <Building className="h-4 w-4 text-[var(--app-warn-text)]" />
                 <span>المخزون المعروض</span>
               </div>
-              {isAdminLevelRole(currentUser?.role) ? (
+              {currentUser?.role === 'admin' || currentUser?.role === 'developer' ? (
                 <select
                   value={selectedBranchFilter}
                   onChange={(event) => setSelectedBranchFilter(event.target.value)}
@@ -1436,7 +1434,7 @@ export const InventoryStockView: React.FC = () => {
                     <option value="طقم">طقم</option>
                   </select>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    سعر القطعة × الشدة = سعر {formData.saleUnit || 'كرتونة'}
+                    سعر الوحدة × الشدة = سعر {formData.saleUnit || 'كرتونة'}
                   </p>
                 </div>
 

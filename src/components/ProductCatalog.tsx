@@ -42,7 +42,8 @@ import {
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
-import { shouldBlockByStock, shouldEnforceStockAvailability } from '../services/stockPolicy';
+import { shouldEnforceReservations } from '../services/stockPolicy';
+import { adjustedAvailability, type StockReservations } from '../services/stockReservation';
 import { sanitizeStoredImageUrl } from '../context/appContextHelpers';
 import { useTheme } from '../context/themeContext';
 import { ProductImage } from './ProductImage';
@@ -55,15 +56,6 @@ import {
 import { formatCurrency } from '../services/invoiceService';
 import { resolveDisplayPrice, stripPlaceholderText } from '../services/productPricing';
 import { isProductOrderable } from '../services/barcodeGuard';
-import { BarcodeVariantSelector } from './BarcodeVariantSelector';
-import { useBarcodeVariants } from '../hooks/useBarcodeVariants';
-import {
-  isSelectionComplete,
-  productSaleUnits,
-  reconcileVariantSelection,
-  variantsForCode,
-  type VariantSelection,
-} from '../services/variantSelection';
 import { SalesOrderSystemNotice } from './SalesOrderSystemNotice';
 import { describeCartQty } from '../context/appContextHelpers';
 import { filterPromotionsForUser, resolveProductPromotion, buildPromotionMatcher } from '../services/promotionService';
@@ -73,8 +65,7 @@ import { parseExcelProducts, fetchAndParseGoogleSheet } from '../services/excelS
 // نوع فقط: لا نسحب jsPDF/html2canvas لحزمة الكتالوج. الدالة بتتحمّل عند الضغط.
 import { CatalogPdfModal } from './CatalogPdfModal';
 import { Customer, Product } from '../types';
-import { getBranchStockForProduct } from '../services/arabicMatchingService';
-import { isAdminLevelRole } from '../services/roleAccess';
+import { getBranchStockForProduct, isBranchMatch } from '../services/arabicMatchingService';
 import { COMPANY_WAREHOUSES } from './catalog/warehouses';
 import '../styles/catalog-search.css';
 import '../styles/catalog-mobile.css';
@@ -120,6 +111,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     setActiveSectorFilter,
     canManageSectorGate,
     effectiveSectorFilter,
+    stockReservations,
   } = useApp();
   const { addToCart, cart, getCartSummary } = useCart();
 
@@ -152,12 +144,20 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
   // فلتر السعر (من/إلى) — مثال: من 0 إلى 100000
   const [minPrice, setMinPrice] = useState<string>('');
   const [maxPrice, setMaxPrice] = useState<string>('');
-  // عرض كل الأصناف افتراضياً (عدم إخفاء الأصناف الصفرية لأن تحديث الرصيد اليومي معطل)
-  const [onlyInStock, setOnlyInStock] = useState<boolean>(false);
+  // الأصناف الصفرية (رصيد الفرع = 0 ومخزن أكتوبر = 0) تتخفي افتراضيًا عن المندوب
+  // والمشرف ومدير الفرع؛ الإدارة (admin/developer/technical_support) تشوف الكل.
+  // الفلتر ده مش بيتحفظ في localStorage — قيمة قديمة متخزنة ما ترجعش تطبق نفسها.
+  const isAdminLevelRole =
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'developer' ||
+    currentUser?.role === 'technical_support';
+  const [onlyInStock, setOnlyInStock] = useState<boolean>(() => !isAdminLevelRole);
   // فلتر عرض الأصناف التي عليها عروض خصم خاص فقط
   const [onlyPromos, setOnlyPromos] = useState<boolean>(false);
   // عرض أرصدة كافة المخازن الـ 8 تفصيلياً (7 فروع + مخزن أكتوبر)
   const [showAllWarehouses, setShowAllWarehouses] = useState<boolean>(false);
+  // عرض كل المخازن للإدارة بس — باقي الأدوار بتشوف رصيد فرعها + مخزن أكتوبر فقط.
+  const effectiveShowAllWarehouses = showAllWarehouses && isAdminLevelRole;
   // لوحة "المزيد من الفلتر" — مطوية افتراضياً عشان الشريط يفضل زي التصميم
   const [showAdvancedFilters, setShowAdvancedFilters] = useState<boolean>(false);
   // طريقة عرض الكتالوج: كروت (زي المرجع) أو جدول ERP — بيتم الحفظ محلياً
@@ -238,7 +238,6 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
         if (parsed.selectedDept !== undefined) setSelectedDept(parsed.selectedDept);
         if (parsed.selectedBrand !== undefined) setSelectedBrand(parsed.selectedBrand);
         if (parsed.selectedStatus !== undefined) setSelectedStatus(parsed.selectedStatus);
-        if (typeof parsed.onlyInStock === 'boolean') setOnlyInStock(parsed.onlyInStock);
         if (parsed.sortBy !== undefined) setSortBy(parsed.sortBy);
         if (parsed.activeSectorFilter !== undefined) {
           // القيمة القديمة 'all' غير مدعومة بعد إزالة خيار "الكل" — تُحوّل للقطاع الافتراضي.
@@ -260,7 +259,6 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
         selectedDept,
         selectedBrand,
         selectedStatus,
-        onlyInStock,
         sortBy,
         activeSectorFilter,
         minPrice,
@@ -322,26 +320,49 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
 
   // كاش رصيد الفرع: حساب رصيد الصنف (مطابقة عربية) كان بيتكرر 3–4 مرات
   // لكل صنف في الفلترة والترتيب والمؤشرات وتصدير الـ PDF — ده كان تقل الصفحة.
-  const branchStockCacheRef = useRef<{ branch: string; map: Map<string, number> }>({
+  const branchStockCacheRef = useRef<{ branch: string; res: StockReservations | null; map: Map<string, number> }>({
     branch: '',
+    res: null,
     map: new Map(),
   });
 
+  const branchMatchLoose = (a: string, b: string) => isBranchMatch(a, b, { allowUnassigned: false });
+
+  // رصيد الفرع المتاح فعليًا للطلب = الفعلي ناقص حجوزات الطلبيات المعلقة.
   const getProductBranchStock = useCallback(
     (p: Product) => {
       const cache = branchStockCacheRef.current;
-      if (cache.branch !== currentActiveBranch) {
+      if (cache.branch !== currentActiveBranch || cache.res !== stockReservations) {
         cache.branch = currentActiveBranch;
+        cache.res = stockReservations;
         cache.map.clear();
       }
       const key = p.id || p.code || p.name;
       const cached = cache.map.get(key);
       if (cached !== undefined) return cached;
-      const value = getBranchStockForProduct(p, currentActiveBranch);
+      const rawBranch = getBranchStockForProduct(p, currentActiveBranch);
+      const value = adjustedAvailability(
+        stockReservations, p,
+        Math.max(0, Number(rawBranch) || 0),
+        Math.max(0, Number(p.mainWarehouseActual) || 0),
+        currentActiveBranch, branchMatchLoose,
+      ).branchAvailable;
       cache.map.set(key, value);
       return value;
     },
-    [currentActiveBranch]
+    [currentActiveBranch, stockReservations]
+  );
+
+  // متاح مخزن أكتوبر بعد خصم ما اتحجز منه في الطلبيات المعلقة.
+  const getAdjustedOctoberStock = useCallback(
+    (p: Product) =>
+      adjustedAvailability(
+        stockReservations, p,
+        Math.max(0, Number(getBranchStockForProduct(p, currentActiveBranch)) || 0),
+        Math.max(0, Number(p.mainWarehouseActual) || 0),
+        currentActiveBranch, branchMatchLoose,
+      ).mainAvailable,
+    [currentActiveBranch, stockReservations]
   );
 
   const getWarehouseStock = useCallback((p: Product, warehouseKey: string): number => {
@@ -454,7 +475,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       if (!fam || fam === 'عام' || fam === 'فئة A' || fam.toLowerCase().includes('blank')) return;
       const cur = counts.get(fam) || { name: fam, count: 0, stock: 0 };
       cur.count += 1;
-      cur.stock += Math.max(0, getProductBranchStock(p)) + Math.max(0, p.mainWarehouseActual || 0);
+      cur.stock += Math.max(0, getProductBranchStock(p)) + Math.max(0, getAdjustedOctoberStock(p));
       counts.set(fam, cur);
     });
     return Array.from(counts.values())
@@ -497,9 +518,13 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       if (effectiveSectorFilter === 'electrical' && !isElec) return false;
       if (effectiveSectorFilter === 'home' && isElec && p.sector !== 'both' && p.sector !== 'all') return false;
 
+      // 1ب. المندوب مايشوفش أي صنف من غير باركود مسجّل أصلًا — مش قابل للطلب
+      //     ومالوش لازمة في كتالوجه (الإدارة بتشوف الكل دائمًا).
+      if (currentUser?.role === 'sales_rep' && p.hasBarcode !== true) return false;
+
       // 2. Hide products with 0 stock in both main warehouse and rep's branch
       const branchStock = getProductBranchStock(p);
-      const octoberStock = p.mainWarehouseActual || 0;
+      const octoberStock = getAdjustedOctoberStock(p);
       if (onlyInStock && branchStock <= 0 && octoberStock <= 0) {
         return false;
       }
@@ -625,8 +650,10 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     const secondaryMatches: Product[] = [];
 
     for (const p of pool) {
+      // المندوب: من غير باركود مسجّل ما يظهرش في الاقتراحات زي الكتالوج بالظبط.
+      if (currentUser?.role === 'sales_rep' && p.hasBarcode !== true) continue;
       // اقتراحات البحث: المتوفر بالفرع أو مخزن أكتوبر فقط
-      if (onlyInStock && getProductBranchStock(p) <= 0 && (p.mainWarehouseActual || 0) <= 0) continue;
+      if (onlyInStock && getProductBranchStock(p) <= 0 && getAdjustedOctoberStock(p) <= 0) continue;
       const idx = searchIndex.get(p.id || p.code || p.name);
       if (!idx) continue;
       const name = idx.name;
@@ -652,14 +679,13 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     return [...priorityMatches, ...secondaryMatches].slice(0, 8);
   }, [searchTerm, getVisibleProducts, searchIndex, onlyInStock, getProductBranchStock]);
 
-  // كشف أرصدة المخازن الـ 8 (وزرار التبديل) ميزة إدارة عليا فقط.
-  const canViewAllWarehouses = isAdminLevelRole(currentUser?.role);
-  const isAllBranchesView = canViewAllWarehouses && selectedBranchFilter === 'الكل';
-
-  // لو الدور اتغيّر في نفس الجلسة (loginAs) نطفي العرض التفصيلي فورًا
-  useEffect(() => {
-    if (!canViewAllWarehouses) setShowAllWarehouses(false);
-  }, [canViewAllWarehouses]);
+  const isAllBranchesView = useMemo(() => {
+    const isAdminLevel =
+      currentUser?.role === 'admin' ||
+      currentUser?.role === 'developer' ||
+      currentUser?.role === 'technical_support';
+    return isAdminLevel && selectedBranchFilter === 'الكل';
+  }, [currentUser?.role, selectedBranchFilter]);
 
   // Focused Inventory Stock Metrics
   const stats = useMemo(() => {
@@ -682,7 +708,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
 
     filteredProducts.forEach((p) => {
       const bStock = isAllBranchesView ? getRegionalBranchesStock(p) : getProductBranchStock(p);
-      const oStock = p.mainWarehouseActual || 0;
+      const oStock = getAdjustedOctoberStock(p);
       if (bStock > 0 || oStock > 0) {
         availableItemsCount += 1;
       }
@@ -723,45 +749,18 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     return products.slice(start, start + itemsPerPage);
   }, [filteredProducts, currentPage, itemsPerPage, showFavoritesOnly, favorites]);
 
-  const barcodeVariants = useBarcodeVariants();
-  const modalVariantList = useMemo(
-    () => variantsForCode(barcodeVariants, selectedProductForModal?.code || ''),
-    [barcodeVariants, selectedProductForModal?.code],
-  );
-  const [modalSelection, setModalSelection] = useState<VariantSelection>({});
-  const modalBaseUnits = useMemo(
-    () => (modalVariantList.length > 0 || !selectedProductForModal
-      ? []
-      : productSaleUnits({
-          saleUnit: selectedProductForModal.saleUnit,
-          smallUnit: selectedProductForModal.smallUnit,
-          cartonQuantity: selectedProductForModal.cartonQuantity,
-          factor: selectedProductForModal.factor,
-        })),
-    [modalVariantList.length, selectedProductForModal],
-  );
-  // سعر الصنف المفتوح في المودال — يستجيب للوحدة المختارة وsmallUnit.
-  const modalEffectiveUnit = modalSelection.saleUnit ?? selectedProductForModal?.saleUnit;
+  // سعر الصنف المفتوح في المودال — نفس القاعدة المستخدمة في الكارت.
   const modalPricing = selectedProductForModal
     ? resolveDisplayPrice({
         piecePrice: selectedProductForModal.piecePrice ?? selectedProductForModal.salesPrice,
         cartonPrice: selectedProductForModal.cartonPrice,
         factor: selectedProductForModal.cartonQuantity ?? selectedProductForModal.factor,
-        saleUnit: modalEffectiveUnit,
-        smallUnit: selectedProductForModal.smallUnit,
+        saleUnit: selectedProductForModal.saleUnit,
       })
     : null;
   const modalPromoInfo = selectedProductForModal
-    ? resolveProductPromotion({ ...selectedProductForModal, saleUnit: modalEffectiveUnit }, promotions)
+    ? resolveProductPromotion(selectedProductForModal, promotions)
     : null;
-  const modalCartonFactor = Number(selectedProductForModal?.cartonQuantity ?? selectedProductForModal?.factor ?? 1) || 1;
-  useEffect(() => {
-    setModalSelection(modalVariantList.length ? reconcileVariantSelection(modalVariantList, {}) : (modalBaseUnits.length === 1 ? { saleUnit: modalBaseUnits[0] } : {}));
-  }, [modalVariantList, modalBaseUnits]);
-  const modalSelectionReady = modalVariantList.length > 0
-    ? isSelectionComplete(modalVariantList, modalSelection)
-    : (modalBaseUnits.length <= 1 || Boolean(modalSelection.saleUnit && modalBaseUnits.includes(modalSelection.saleUnit)));
-
   const modalVariants = useMemo(() => {
     if (!selectedProductForModal) return [];
     const clean = (v?: string | null) => String(v || '').trim().replace(/^#/, '').toLowerCase();
@@ -788,19 +787,15 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     currentUser?.role === 'sales_rep' && !!p && !isProductOrderable(p).orderable;
 
   // Add item to cart with quantity (ذكي: لو الشدة = 1 يضاف كقطع، ولو أكبر يضاف ككرتونة)
-  const handleAddToCart = useCallback((product: Product, selection?: VariantSelection) => {
+  const handleAddToCart = useCallback((product: Product) => {
     const factor = product.cartonQuantity ?? product.factor ?? 1;
     const isSingle = factor <= 1;
-    // الوحدة المختارة على الكارت هي اللي تحدد نوع الطلب؛ لو مفيش اختيار نخلي السلوك القديم.
-    const selectedUnit = selection?.saleUnit;
-    const type = selectedUnit
-      ? (selectedUnit === 'قطعة' ? 'piece' : 'carton')
-      : (isSingle ? 'piece' : (cardOrderTypes[product.id] || 'carton'));
+    const type = isSingle ? 'piece' : (cardOrderTypes[product.id] || 'carton');
     const qty = cardQuantities[product.id] || 1;
 
-    if (shouldEnforceStockAvailability()) {
+    if (shouldEnforceReservations()) {
       const branchStock = getProductBranchStock(product);
-      const octoberStock = product.mainWarehouseActual || 0;
+      const octoberStock = getAdjustedOctoberStock(product);
       const totalAvail = branchStock + octoberStock;
 
       if (totalAvail <= 0) {
@@ -810,7 +805,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       }
     }
 
-    const res = addToCart(product, type, qty, 0, selection);
+    const res = addToCart(product, type, qty, 0);
     if (!res.success) {
       setStockErrorToast(res.message || 'تعذر إضافة الصنف للمخزون.');
       setTimeout(() => setStockErrorToast(null), 3500);
@@ -823,8 +818,8 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       // "1 قطعة" توست مُضلّل لصنف اتضافتله كرتونة كاملة.
       count:
         type === 'carton'
-          ? describeCartQty(qty, 0, selectedUnit || product.saleUnit)
-          : `${qty} ${selectedUnit || 'قطعة'}`,
+          ? describeCartQty(qty, 0, product.saleUnit, product.smallUnit)
+          : `${qty} قطعة`,
     });
     setTimeout(() => setAddedItemToast(null), 3000);
   }, [addToCart, cardQuantities, cardOrderTypes, getProductBranchStock, stripPlaceholderText, setStockErrorToast, setAddedItemToast]);
@@ -870,7 +865,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     setSelectedDept('الكل');
     setSelectedBrand('الكل');
     setSelectedStatus('الكل');
-    setOnlyInStock(false);
+    setOnlyInStock(!isAdminLevelRole);
     setOnlyPromos(false);
     setSortBy('default');
     setActiveSectorFilter(defaultSector);
@@ -937,7 +932,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
               {searchSuggestions.length > 0 ? (
                 searchSuggestions.map((prod) => {
                   const bStock = getProductBranchStock(prod);
-                  const oStock = prod.mainWarehouseActual || 0;
+                  const oStock = getAdjustedOctoberStock(prod);
                   const isAvailable = bStock > 0 || oStock > 0;
                   const promoInfo = resolveProductPromotion(prod, promotions);
 
@@ -1170,21 +1165,21 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
           </div>
           )}
 
-          {/* زر التبديل لعرض تفاصيل الـ 8 مخازن (7 فروع + مخزن أكتوبر المركزي) — إدارة عليا فقط */}
-          {canViewAllWarehouses && (
-            <button
-              type="button"
-              onClick={() => setShowAllWarehouses((v) => !v)}
-              className={`cat-fbtn cat-fbtn--wh ${showAllWarehouses ? 'is-on' : ''} flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer whitespace-nowrap shrink-0 ${
-                showAllWarehouses
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
-              }`}
-              title="عرض كشف أرصدة المخازن الـ 8 لكل صنف"
-            >
-              <Building className="w-4 h-4" />
-              <span>{showAllWarehouses ? 'عرض مختصر (فرعك + أكتوبر)' : 'عرض أرصدة الـ 8 مخازن'}</span>
-            </button>
+          {/* زر التبديل: العرض المختصر (رصيد الفرع + مخزن أكتوبر) / تفاصيل المخازن — للإدارة بس */}
+          {isAdminLevelRole && (
+          <button
+            type="button"
+            onClick={() => setShowAllWarehouses((v) => !v)}
+            className={`cat-fbtn cat-fbtn--wh ${showAllWarehouses ? 'is-on' : ''} flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer whitespace-nowrap shrink-0 ${
+              showAllWarehouses
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+            title="أرصدة الفرع ومخزن أكتوبر المركزي — اضغط لعرض التفاصيل"
+          >
+            <Building className="w-4 h-4" />
+            <span>{showAllWarehouses ? 'عرض مختصر (فرعك + أكتوبر)' : 'رصيد الفرع ومخزن أكتوبر'}</span>
+          </button>
           )}
 
           {/* زر فلترة أصناف عروض دريم طنطاوي (خصم خاص) */}
@@ -1295,7 +1290,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
 
           {/* فلتر السعر: من / إلى */}
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-black w-full sm:w-auto cat-price-filter">
-            <span className="text-muted">سعر القطعة:</span>
+            <span className="text-muted">سعر الكرتونة:</span>
             <span className="text-muted mx-1">من</span>
             <input
               type="number"
@@ -1445,6 +1440,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
         sector={effectiveSectorFilter === 'electrical' ? 'electrical' : effectiveSectorFilter === 'home' ? 'home' : 'all'}
         branchName={currentActiveBranch}
         getBranchStock={getProductBranchStock}
+        getOctoberStock={getAdjustedOctoberStock}
         getImageUrl={pdfImageUrl}
         normalize={pdfNormalize}
         contactLine={currentUser?.name ? `مندوب المبيعات: ${currentUser.name}` : undefined}
@@ -1581,10 +1577,10 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
               <th className="p-3 text-right font-black w-32">الصنف بالعائلة</th>
               <th className="p-3 text-right font-black w-32">المجموعة</th>
               <th className="p-3 text-center font-black w-24">القطاع</th>
-              <th className="p-3 text-right font-black w-24">سعر القطعة</th>
+              <th className="p-3 text-right font-black w-24">سعر الوحدة</th>
               <th className="p-3 text-right font-black w-24">سعر الكرتونة</th>
               <th className="p-3 text-center font-black w-20">الشدة</th>
-              {showAllWarehouses ? (
+              {effectiveShowAllWarehouses ? (
                 <>
                   {COMPANY_WAREHOUSES.map((wh) => (
                     <th
@@ -1609,7 +1605,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-semibold">
             {paginatedProducts.map((p, rowIdx) => {
               const branchStock = getProductBranchStock(p);
-              const octoberStock = p.mainWarehouseActual || 0;
+              const octoberStock = getAdjustedOctoberStock(p);
               const isElec = isProductElectrical(p);
               const priceInfo = resolveDisplayPrice({
                 piecePrice: p.piecePrice ?? p.salesPrice,
@@ -1716,7 +1712,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                     ) : (
                       <span className="text-slate-400 text-xs font-normal">فردي</span>
                     )}
-                    <span className="text-[10px] text-slate-400 block font-normal">/{p.saleUnit === 'طقم' ? 'طقم' : 'كرتونة'}</span>
+                    <span className="text-[10px] text-slate-400 block font-normal">/كرتونة</span>
                   </td>
                   <td className="p-3 text-center font-mono">
                     {priceInfo.factor > 1 ? (
@@ -1729,7 +1725,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                       </span>
                     )}
                   </td>
-                  {showAllWarehouses ? (
+                  {effectiveShowAllWarehouses ? (
                     <>
                       {COMPANY_WAREHOUSES.map((wh) => {
                         const stock = getWarehouseStock(p, wh.key);
@@ -1783,7 +1779,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                     </button>
                   </td>
                   <td className="p-3 text-center">
-                    {shouldEnforceStockAvailability() && isOutOfStock ? (
+                    {shouldEnforceReservations() && isOutOfStock ? (
                       <span className="inline-block py-1 px-2 rounded-xl text-[10px] font-extrabold text-slate-400 bg-slate-100 dark:bg-slate-800 dark:text-slate-500 border border-slate-200 dark:border-slate-700 text-center">
                         نفد الرصيد
                       </span>
@@ -1797,20 +1793,11 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => {
-                          // الصنف اللي له وحدات/ألوان/مقاسات مسجّلة: اختيار صريح أولاً
-                          // (نفس اختيار كارت الصنف) بدل إضافة بصمت بأول وحدة.
-                          if (variantsForCode(barcodeVariants, p.code).length > 0) {
-                            handleSelectProduct(p);
-                          } else {
-                            handleAddToCart(p);
-                          }
-                        }}
-                        title={variantsForCode(barcodeVariants, p.code).length > 0 ? 'اختر الوحدة/اللون/المقاس ثم أضف' : 'إضافة للسلة'}
+                        onClick={() => handleAddToCart(p)}
                         className="w-full py-2 px-2.5 rounded-xl text-[10px] font-extrabold transition-all bg-[#0f2b38] hover:bg-[#00827a] text-white shadow-xs active:scale-95 cursor-pointer flex items-center justify-center gap-1.5"
                       >
                         <ShoppingCart className="w-3.5 h-3.5 shrink-0 text-[#7fc0ff]" />
-                        <span>{variantsForCode(barcodeVariants, p.code).length > 0 ? 'اختيار وإضافة' : 'إضافة'}</span>
+                        <span>إضافة</span>
                       </button>
                     )}
                   </td>
@@ -1819,7 +1806,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
             })}
             {paginatedProducts.length === 0 && (
               <tr>
-                <td colSpan={showAllWarehouses ? COMPANY_WAREHOUSES.length + 13 : 15} className="p-8 text-center text-slate-500 font-bold">
+                <td colSpan={effectiveShowAllWarehouses ? COMPANY_WAREHOUSES.length + 13 : 15} className="p-8 text-center text-slate-500 font-bold">
                   <Package className="w-8 h-8 mx-auto text-slate-400 mb-2" />
                   <p className="text-slate-600 dark:text-slate-400">لم يتم العثور على أصناف مطابقة للبحث أو الفلاتر المحددة</p>
                 </td>
@@ -1844,9 +1831,11 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
             onAddToCart={handleAddToCart}
             onSelectProduct={handleSelectProduct}
             currentActiveBranch={currentActiveBranch}
-            showAllWarehouses={showAllWarehouses}
+            showAllWarehouses={effectiveShowAllWarehouses}
             setShowAllWarehouses={setShowAllWarehouses}
             addBlockedReason={repBarcodeBlocked(p) ? isProductOrderable(p).reason : null}
+            branchStock={getProductBranchStock(p)}
+            octoberStock={getAdjustedOctoberStock(p)}
           />
         ))}
 
@@ -2050,8 +2039,6 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
             <ProductVariantPicker
               product={selectedProductForModal}
               allProducts={products}
-              canViewAllBranches={canViewAllWarehouses}
-              ownBranch={currentActiveBranch}
               onSelect={(variant) => setSelectedProductForModal(variant)}
             />
 
@@ -2085,21 +2072,6 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                 </span>
               </div>
               <div className="p-3 bg-slate-50 rounded-xl">
-                <span className="text-[10px] text-light block font-bold">وحدة البيع</span>
-                <span className="font-black text-blue-700">
-                  {selectedProductForModal.smallUnit
-                    ? `${selectedProductForModal.saleUnit || 'كرتونة'} + ${selectedProductForModal.smallUnit}`
-                    : selectedProductForModal.saleUnit || 'كرتونة'}
-                </span>
-                <span className="block text-[10px] text-light font-bold mt-1">
-                  {selectedProductForModal.smallUnit === 'طقم'
-                    ? 'سعر الطقم مكتوب • الكرتونة = الطقم × الشدة'
-                    : modalPricing?.isSinglePiece
-                      ? 'يُباع بالقطعة مباشرة'
-                      : `سعر القطعة × الشدة = سعر ${selectedProductForModal.saleUnit || 'كرتونة'}`}
-                </span>
-              </div>
-              <div className="p-3 bg-slate-50 rounded-xl">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[10px] text-light block font-bold">
                     سعر {modalPricing?.unitLabel}
@@ -2124,35 +2096,8 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                     {formatCurrency(modalPricing?.displayPrice || 0)}
                   </span>
                 )}
-                <span className="block text-[10px] text-light font-bold mt-1">
-                  {selectedProductForModal.smallUnit === 'طقم' && modalPricing?.unit === 'set'
-                    ? `يُباع بالطقم (سعر الطقم مباشرة • شدة الكرتونة ${modalPricing.factor})`
-                    : modalPricing && !modalPricing.isSinglePiece
-                      ? `${selectedProductForModal.smallUnit === 'طقم' ? 'الطقم' : 'القطعة'}: ${formatCurrency(modalPromoInfo?.hasPromo ? modalPromoInfo.promoPiecePrice : modalPricing.piecePrice)} • الشدة: ${modalPricing.factor} ${selectedProductForModal.smallUnit === 'طقم' ? 'طقم/ك' : 'ق/ك'}`
-                      : 'يُباع بالقطعة (الشدة 1)'}
-                </span>
               </div>
             </div>
-
-            {modalVariantList.length > 0 && !repBarcodeBlocked(selectedProductForModal) && (
-              <BarcodeVariantSelector
-                variants={barcodeVariants}
-                code={selectedProductForModal.code}
-                value={modalSelection}
-                onChange={setModalSelection}
-              />
-            )}
-
-            {modalVariantList.length === 0 && modalBaseUnits.length > 0 && !repBarcodeBlocked(selectedProductForModal) && (
-              <BarcodeVariantSelector
-                variants={barcodeVariants}
-                code={selectedProductForModal.code}
-                value={modalSelection}
-                onChange={setModalSelection}
-                productUnits={modalBaseUnits}
-                factor={modalCartonFactor}
-              />
-            )}
 
             {repBarcodeBlocked(selectedProductForModal) ? (
               <div className="w-full bg-amber-50 border border-amber-300 text-amber-800 font-black py-2.5 rounded-xl text-center text-xs leading-relaxed dark:bg-amber-500/10 dark:border-amber-400/40 dark:text-amber-200">
@@ -2162,15 +2107,14 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
             ) : (
               <button
                 type="button"
-                disabled={!modalSelectionReady}
                 onClick={() => {
-                  handleAddToCart(selectedProductForModal, modalSelectionReady ? modalSelection : undefined);
+                  handleAddToCart(selectedProductForModal);
                   setSelectedProductForModal(null);
                 }}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-2.5 rounded-xl flex items-center justify-center gap-2 text-xs shadow-md transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-2.5 rounded-xl flex items-center justify-center gap-2 text-xs shadow-md transition cursor-pointer"
               >
                 <ShoppingCart className="w-4 h-4" />
-                <span>{modalSelectionReady ? 'إضافة الصنف إلى الفاتورة' : 'اختر الوحدة أولاً'}</span>
+                <span>إضافة الصنف إلى الفاتورة</span>
               </button>
             )}
           </div>

@@ -52,6 +52,7 @@ import {
 import '../styles/navbar-menu-polish.css';
 import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { canSeeD365OpenSyncUI } from '../services/d365FeatureFlags';
 import { useCart } from '../context/cartContext';
 import { useTheme } from '../context/themeContext';
 import { formatCurrency } from '../services/invoiceService';
@@ -240,6 +241,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'guide', label: 'الدليل', icon: BookOpen, roles: isFieldRole ? [] : ['admin', 'branch_manager', 'developer', 'warehouse_keeper'] },
     { id: 'users', label: 'الفريق', icon: UserCheck, roles: ['admin', 'developer', 'technical_support'], badge: pendingApprovalsCount },
     { id: 'permissions', label: 'الصلاحيات', icon: ShieldCheck, roles: ['admin', 'developer'] },
+    { id: 'd365_audit', label: 'مطابقة Dynamics', icon: ShieldCheck, roles: ['developer', 'technical_support'] },
+    { id: 'd365_open', label: 'متابعة Dynamics', icon: Boxes, roles: ['admin', 'developer', 'technical_support', 'branch_manager', 'supervisor', 'sales_rep'] },
     { id: 'pending_sync', label: 'المزامنة', icon: UploadCloud, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'legal_advisor'], badge: (pendingInvoicesCount || 0) + (offlineQueueCount || 0) + (deadLetterCount || 0) },
     { id: 'settings', label: 'الإعدادات', icon: Settings, roles: ['admin', 'branch_manager', 'supervisor', 'sales_rep', 'developer', 'warehouse_keeper', 'legal_advisor'] },
 
@@ -250,10 +253,10 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'selling', label: 'البيع والكتالوج', items: ['invoices', 'catalog', 'product_sales', 'offers'] },
     { id: 'field', label: 'العملاء والتحصيل', items: ['customers', 'collection', 'returns', 'visits'] },
     { id: 'reports', label: 'التقارير والأهداف', items: ['targets', 'reps', 'excel'] },
-    { id: 'admin', label: 'الإدارة والنظام', items: ['users', 'permissions', 'pending_sync', 'guide', 'legal_advisor', 'settings'] },
+    { id: 'admin', label: 'الإدارة والنظام', items: ['users', 'permissions', 'd365_audit', 'd365_open', 'pending_sync', 'guide', 'legal_advisor', 'settings'] },
   ];
 
-  const filteredNavItems = navItems.filter((item) => item.roles.includes(currentUser.role));
+  const filteredNavItems = navItems.filter((item) => item.roles.includes(currentUser.role) && (item.id !== 'd365_open' || canSeeD365OpenSyncUI(currentUser.role)));
 
   const groupedNav = navGroups
     .map((group) => ({
@@ -720,7 +723,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {canManageSectorGate && (
-              <div className="ds-drawer__sector px-4 py-2.5" style={{ borderBottom: '1px solid rgba(255,255,255,0.10)' }}>
+              <div className="px-4 py-2.5" style={{ borderBottom: '1px solid rgba(255,255,255,0.10)' }}>
                 <div className="text-[10px] font-black mb-1.5" style={{ color: '#9fbdd8', letterSpacing: '0.2px' }}>
                   القطاع المعروض
                 </div>

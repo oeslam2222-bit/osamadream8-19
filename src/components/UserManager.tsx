@@ -49,21 +49,12 @@ import {
   sanitizeAndDeduplicateUsers,
 } from '../services/arabicMatchingService';
 import { formatCurrency } from '../services/invoiceService';
-import { fetchUsersFromSupabase } from '../services/supabaseService';
 import {
   ADMIN_PASSWORD_RESET_SQL_SNIPPET,
   adminResetUserPassword,
   createFullUser,
 } from '../services/authService';
 import { User, UserApprovalStatus, UserRole } from '../types';
-
-/** حساب موجود فعلًا في جدول users لكن مخفي من القائمة لأن التطبيق بيدمج المكرر. */
-type HiddenAccountEntry = {
-  user: User;
-  keptName: string;
-  keptBranch: string;
-  reason: string;
-};
 
 export const UserManager: React.FC = () => {
   const {
@@ -77,7 +68,6 @@ export const UserManager: React.FC = () => {
     approveUser,
     rejectUser,
     assignSupervisor,
-    assignSupervisorToReps,
     getSupervisorsInBranch,
     loginAs,
     refreshCustomerRepLinks,
@@ -110,9 +100,6 @@ export const UserManager: React.FC = () => {
   const [syncModalData, setSyncModalData] = useState<{ open: boolean; result?: any } | null>(null);
   const [isMergingDuplicates, setIsMergingDuplicates] = useState<boolean>(false);
   const [mergeModalData, setMergeModalData] = useState<{ open: boolean; message: string; details: string[] } | null>(null);
-  // حسابات قاعدة البيانات المخفية بعد الدمج التلقائي — عشان المستخدم يعرفها قبل ما يحاول يضيف نفس البيانات وياخد 409.
-  const [hiddenAccounts, setHiddenAccounts] = useState<HiddenAccountEntry[]>([]);
-  const [hiddenAccountsStatus, setHiddenAccountsStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [viewingRepUser, setViewingRepUser] = useState<User | null>(null);
   const [repCustomerSearchTerm, setRepCustomerSearchTerm] = useState<string>('');
   const [autoCreateFeedback, setAutoCreateFeedback] = useState<string | null>(null);
@@ -131,7 +118,10 @@ export const UserManager: React.FC = () => {
   // تحميل تدريجي — تجنّب رندر كل الفريق مرة واحدة.
   const USERS_PER_PAGE = 10;
 
-  const isSuperAdminOrDev = currentUser?.role === 'admin' || currentUser?.role === 'developer';
+  // المطور والدعم الفني دور واحد مدمج — نفس الصلاحيات والبوابات.
+  const isSuperAdminOrDev =
+    currentUser?.role === 'admin' || currentUser?.role === 'developer' || currentUser?.role === 'technical_support';
+  const mergedRoleKey = (r?: string): string => (r === 'technical_support' ? 'developer' : (r || ''));
 
   // Role metadata with updated clean titles requested by the user
   const roleConfigs: Record<UserRole, {
@@ -155,8 +145,8 @@ export const UserManager: React.FC = () => {
       desc: 'صلاحيات الإدارة والرقابة الشاملة الكاملة: حذف وتعديل أي فواتير نهائياً، تعديل وحذف الأصناف والعملاء، إدارة الموظفين، والتحكم بالفروع والمخازن.'
     },
     developer: {
-      label: 'المطور (الدعم التقني)',
-      shortLabel: 'المطور',
+      label: 'المطور / الدعم الفني',
+      shortLabel: 'مطور / دعم فني',
       bg: 'tint-navy',
       border: 'border-[rgba(16,43,78,.22)]',
       text: 'text-[var(--app-navy)]',
@@ -214,15 +204,17 @@ export const UserManager: React.FC = () => {
       icon: Scale,
       desc: 'الإدارة القانونية والتحصيل القضائي: كشوفات العملاء المتعثرين، صياغة ومتابعة الإنذارات الرسمية، تسويات وجدولة الديون، وإدارة محفظة الشيكات وإيصالات الأمانة.'
     },
+    // حساب قديم (technical_support) بيظهر بنفس دور المطور/الدعم الفني المدمج —
+    // مش بيظهر كخيار مستقل في الاختيار ولا في كروت الأدوار.
     technical_support: {
-      label: 'الدعم الفني',
-      shortLabel: 'دعم فني',
-      bg: 'tint-accent',
-      border: 'border-[rgba(56,189,248,.22)]',
-      text: 'text-[var(--app-blue)]',
-      activeRing: 'border-[var(--app-blue)] bg-[rgba(56,189,248,.06)]',
-      icon: Headset,
-      desc: 'دعم تقني: مراجعة البيانات، تشغيل المزامنة التراكمية للعملاء والأهداف والأصناف ومبيعات الأصناف، ومتابعة تحميل البيانات من السيرفر.'
+      label: 'المطور / الدعم الفني',
+      shortLabel: 'مطور / دعم فني',
+      bg: 'tint-navy',
+      border: 'border-[rgba(16,43,78,.22)]',
+      text: 'text-[var(--app-navy)]',
+      activeRing: 'border-[var(--app-navy)] bg-[rgba(16,43,78,.06)]',
+      icon: Code,
+      desc: 'صلاحيات برمجية وإدارية شاملة (مطابقة للآدمن): حذف وتعديل أي فواتير أو أصناف نهائياً، الربط السحابي، فحص وتطوير المنظومة بالكامل.'
     }
   };
 
@@ -365,16 +357,10 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
   }, [showAddUserModal, deferredForm.name, deferredForm.username, deferredForm.email, deferredForm.phone, deferredForm.branchName, deferredForm.role, deferredForm.sector, editingUser, customers]);
 
   // Approval modal state
-  // المناديب المختارين ليكونوا تابعين للمشرف اللي بنضيفه/بنعدّله
-  const [linkedRepIds, setLinkedRepIds] = useState<string[]>([]);
-
-  // Approval modal state
   const [approvingUser, setApprovingUser] = useState<User | null>(null);
   const [approvalSupervisorId, setApprovalSupervisorId] = useState<string>('');
   const [approvalBranchName, setApprovalBranchName] = useState<string>('');
   const [approvalRole, setApprovalRole] = useState<UserRole>('sales_rep');
-  // المناديب المختارين ليكونوا تابعين للمشرف وقت اعتماد حسابه
-  const [approvalLinkedRepIds, setApprovalLinkedRepIds] = useState<string[]>([]);
 
   // Pending users waiting for approval (Memoized)
   const pendingUsers = useMemo(() => users.filter((u) => {
@@ -395,7 +381,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
       if (selectedBranchFilter !== 'الكل' && u.branchName !== selectedBranchFilter) return false;
     }
 
-    if (selectedRoleFilter !== 'الكل' && u.role !== selectedRoleFilter) return false;
+    if (selectedRoleFilter !== 'الكل' && mergedRoleKey(u.role) !== mergedRoleKey(selectedRoleFilter)) return false;
     if (selectedSectorFilter !== 'all') {
       const uSec = u.sector === 'electrical' ? 'electrical' : 'home';
       if (uSec !== selectedSectorFilter) return false;
@@ -473,46 +459,6 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
     return sanitizeAndDeduplicateUsers(users);
   }, [users]);
 
-  // بيقرأ جدول users من السيرفر قبل الدمج، وبيعرض الصفوف اللي بتختفي من القائمة.
-  // من غير ده، الحساب القديم بيبان بس لما السيرفر يرد 409 عند الإضافة.
-  const loadHiddenAccounts = async () => {
-    if (!isSuperAdminOrDev) return;
-    setHiddenAccountsStatus('loading');
-    try {
-      const res = await fetchUsersFromSupabase(true, { includeCredentials: true });
-      if (!res.success || !res.users || res.users.length === 0) {
-        setHiddenAccountsStatus('error');
-        return;
-      }
-      const dedup = sanitizeAndDeduplicateUsers(res.users);
-      const shownIds = new Set(users.map((u) => u.id));
-      const shownKeys = new Set(
-        users.map((u) => `${(u.email || '').trim().toLowerCase()}|${(u.username || '').trim().toLowerCase()}`)
-      );
-      const hidden = dedup.mergedPairs
-        .filter((p) => {
-          if (shownIds.has(p.removedId)) return false;
-          const key = `${(p.removedUser.email || '').trim().toLowerCase()}|${(p.removedUser.username || '').trim().toLowerCase()}`;
-          return !shownKeys.has(key);
-        })
-        .map((p) => ({
-          user: p.removedUser,
-          keptName: p.keptUser.name,
-          keptBranch: p.keptUser.branchName || 'العام',
-          reason: p.reason,
-        }));
-      setHiddenAccounts(hidden);
-      setHiddenAccountsStatus('ready');
-    } catch {
-      setHiddenAccountsStatus('error');
-    }
-  };
-
-  useEffect(() => {
-    void loadHiddenAccounts();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSuperAdminOrDev]);
-
   const handleMergeDuplicates = async () => {
     try {
       setIsMergingDuplicates(true);
@@ -549,63 +495,6 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
     return map;
   }, [users]);
 
-  // مناديب الفرع اللي يمكن ربطهم بالمشرف المختار في الفورم
-  const supervisorRepCandidates = useMemo(() => {
-    if (formData.role !== 'supervisor') return [];
-    const branch = formData.branchName || '';
-    return users
-      .filter((u) => u.role === 'sales_rep' && u.approvalStatus !== 'pending_approval' && u.id !== editingUser?.id)
-      .filter((u) => !branch || u.branchName === branch)
-      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-  }, [users, formData.role, formData.branchName, editingUser?.id]);
-
-  const toggleLinkedRep = (repId: string) => {
-    setLinkedRepIds((prev) => (prev.includes(repId) ? prev.filter((id) => id !== repId) : [...prev, repId]));
-  };
-
-  // عند اختيار دور «مشرف» بنحدّد المناديب غير المسندين في الفرع كبداية (المستخدم يقدر يشيل أي واحد).
-  const handleSelectRole = (nextRole: UserRole) => {
-    setFormData((prev) => ({ ...prev, role: nextRole, ...(nextRole === 'sales_rep' ? {} : { supervisorId: '' }) }));
-    if (nextRole !== 'supervisor') {
-      setLinkedRepIds([]);
-      return;
-    }
-    if (editingUser?.role === 'supervisor') return; // المحدّدين اتحمّلوا من التعيينات الحالية
-    setLinkedRepIds(
-      users
-        .filter((u) => u.role === 'sales_rep' && !u.supervisorId && u.branchName === formData.branchName)
-        .map((u) => u.id)
-    );
-  };
-
-  // مناديب فرع الحساب المعلّق لما يتعيّن «مشرف» من مودال الاعتماد
-  const approvalRepCandidates = useMemo(() => {
-    if (!approvingUser || approvalRole !== 'supervisor') return [];
-    const branch = approvalBranchName || '';
-    return users
-      .filter((u) => u.role === 'sales_rep' && u.approvalStatus !== 'pending_approval' && u.id !== approvingUser.id)
-      .filter((u) => !branch || u.branchName === branch)
-      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-  }, [users, approvingUser, approvalRole, approvalBranchName]);
-
-  const toggleApprovalLinkedRep = (repId: string) => {
-    setApprovalLinkedRepIds((prev) => (prev.includes(repId) ? prev.filter((id) => id !== repId) : [...prev, repId]));
-  };
-
-  const handleSelectApprovalRole = (nextRole: UserRole) => {
-    setApprovalRole(nextRole);
-    if (nextRole !== 'supervisor') {
-      setApprovalLinkedRepIds([]);
-      return;
-    }
-    if (approvingUser?.role === 'supervisor') return; // المحدّدين اتحمّلوا من تعييناته الحالية
-    setApprovalLinkedRepIds(
-      users
-        .filter((u) => u.role === 'sales_rep' && !u.supervisorId && u.branchName === approvalBranchName)
-        .map((u) => u.id)
-    );
-  };
-
   // Fast memoized count of reps under each supervisor
   const supervisorRepCountMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -622,7 +511,8 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
     const counts: Record<string, number> = {};
     for (const u of users) {
       if (u.approvalStatus === 'active') {
-        counts[u.role] = (counts[u.role] || 0) + 1;
+        const k = mergedRoleKey(u.role);
+        counts[k] = (counts[k] || 0) + 1;
       }
     }
     return counts;
@@ -674,35 +564,16 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
     setApprovalBranchName(user.branchName || branches[0]?.name || 'الفرع الرئيسي (المخزن المركزي - 6 أكتوبر)');
     setApprovalRole(user.role || 'sales_rep');
     setApprovalSupervisorId(user.supervisorId || '');
-    // لو الحساب معلّق كمشرف: نعرض مناديبه الحاليين محدّدين.
-    setApprovalLinkedRepIds(
-      user.role === 'supervisor'
-        ? users.filter((u) => u.role === 'sales_rep' && u.supervisorId === user.id).map((u) => u.id)
-        : []
-    );
   };
 
   const handleConfirmApproval = () => {
     if (!approvingUser || !isSuperAdminOrDev) return;
-    const approvedUserId = approvingUser.id;
-    // تعديل مشرف معلّق: مناديبه السابقين اللي اتشالوا من الاختيار بيتفكّ ربطهم.
-    const previousSupervisorId = approvingUser.role === 'supervisor' ? approvedUserId : undefined;
-    approveUser(
-      approvedUserId,
-      approvalRole === 'sales_rep' ? approvalSupervisorId || undefined : undefined,
-      approvalBranchName,
-      approvalRole
-    );
-    if (approvalRole === 'supervisor') {
-      assignSupervisorToReps(approvalLinkedRepIds, approvedUserId, approvingUser.name, previousSupervisorId);
-    }
+    approveUser(approvingUser.id, approvalSupervisorId || undefined, approvalBranchName, approvalRole);
     setApprovingUser(null);
-    setApprovalLinkedRepIds([]);
   };
 
   const handleOpenAddModal = () => {
     setEditingUser(null);
-    setLinkedRepIds([]);
     setFormData({
       name: '',
       username: '',
@@ -725,12 +596,6 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
 
   const handleOpenEditModal = (user: User) => {
     setEditingUser(user);
-    // لو بنعدّل مشرف: نعرض المناديب التابعين له حاليًا محدّدين.
-    setLinkedRepIds(
-      user.role === 'supervisor'
-        ? users.filter((u) => u.role === 'sales_rep' && u.supervisorId === user.id).map((u) => u.id)
-        : []
-    );
     setFormData({
       ...user,
       commissionRate: user.commissionRate || 2.5,
@@ -816,9 +681,6 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
         editingUser.username !== cleanUsername ||
         editingUser.branchName !== assignedBranch);
 
-    let savedSupervisorId: string | undefined;
-    const previousSupervisorId = editingUser?.role === 'supervisor' ? editingUser.id : undefined;
-
     if (editingUser) {
       updateUser({
         ...editingUser,
@@ -828,7 +690,6 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
         username: cleanUsername,
         branchName: assignedBranch,
       } as User);
-      savedSupervisorId = editingUser.id;
       setEditingUser(null);
     } else {
       // إنشاء كامل: Auth + users مع بعض عبر Edge Function (service_role على السيرفر فقط)
@@ -855,17 +716,6 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
         return;
       }
       setCreatedCredentials(`تم إنشاء المستخدم ${cleanEmail} — كلمة المرور المؤقتة: ${pass}. احفظها وأرسلها للموظف.`);
-      savedSupervisorId = result.user?.id;
-    }
-
-    // ربط المناديب المختارين بالمشرف (وفك ربط اللي اتشال في التعديل)
-    if (formData.role === 'supervisor' && savedSupervisorId) {
-      assignSupervisorToReps(
-        linkedRepIds,
-        savedSupervisorId,
-        formData.name.trim(),
-        previousSupervisorId
-      );
     }
 
     // ربط العملاء بالمندوب: بعد قفل النافذة بشوية (عشان الواجهة ما تتجمدش) وبشرط
@@ -999,84 +849,6 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
         </div>
       </section>
 
-      {/* ========================================================================= */}
-      {/* حسابات موجودة في قاعدة البيانات ومخفية من القائمة بسبب الدمج التلقائي   */}
-      {/* ========================================================================= */}
-      {isSuperAdminOrDev && (hiddenAccountsStatus !== 'idle') && (
-        <section className="bg-white rounded-3xl border border-amber-200 p-4 sm:p-5 space-y-3 shadow-sm">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center shrink-0 text-amber-700">
-                <EyeOff className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-sm font-black text-slate-900 flex items-center gap-2 flex-wrap">
-                  <span>حسابات موجودة في قاعدة البيانات ومخفية من القائمة</span>
-                  <span className="tint-warn text-[11px] font-black px-2 py-0.5 rounded-full border border-[rgba(155,112,39,.25)] app-num">
-                    {hiddenAccounts.length}
-                  </span>
-                </p>
-                <p className="text-xs text-slate-600 mt-0.5 font-medium">
-                  دي حسابات حقيقية في جدول <span className="font-mono">users</span> مش ظاهرة في الجدول تحت لأن التطبيق بيدمج المكرر بنفس الاسم/الفرع.
-                  لو حاولت تضيف حسابًا جديدًا بنفس البريد أو اسم المستخدم هيترفض (409) — استخدم بيانات مختلفة أو عدّل الحساب القديم.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => void loadHiddenAccounts()}
-              disabled={hiddenAccountsStatus === 'loading'}
-              className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-3 py-2 rounded-xl transition flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50 shrink-0 text-xs"
-              title="إعادة قراءة جدول المستخدمين من السيرفر"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${hiddenAccountsStatus === 'loading' ? 'animate-spin' : ''}`} />
-              <span>{hiddenAccountsStatus === 'loading' ? 'جاري الفحص...' : 'إعادة الفحص'}</span>
-            </button>
-          </div>
-
-          {hiddenAccountsStatus === 'error' && (
-            <p className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
-              تعذّر قراءة قائمة المستخدمين من السيرفر — الحسابات المخفية مش معروفة دلوقتي.
-            </p>
-          )}
-
-          {hiddenAccounts.length > 0 && (
-            <div className="space-y-2">
-              {hiddenAccounts.map((entry) => (
-                <div
-                  key={entry.user.id}
-                  className="border border-amber-200 bg-amber-50/60 rounded-2xl px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-black text-sm text-slate-900 truncate">{entry.user.name || 'دون اسم'}</span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900 border border-amber-300">
-                        مخفي
-                      </span>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full app-badge ${entry.user.isActive === false ? 'tint-risk' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'}`}>
-                        {entry.user.isActive === false ? 'موقوف' : 'نشط'}
-                      </span>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full app-badge ${roleConfigs[entry.user.role]?.bg || 'bg-slate-light'} ${roleConfigs[entry.user.role]?.border || 'border-[var(--app-line)]'} ${roleConfigs[entry.user.role]?.text || 'text-slate'}`}>
-                        {roleConfigs[entry.user.role]?.shortLabel || entry.user.role}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-600 font-mono mt-1 break-all">
-                      {entry.user.username ? `@${entry.user.username}` : 'بدون اسم مستخدم'}
-                      {entry.user.email ? ` • ${entry.user.email}` : ' • بدون بريد'}
-                    </div>
-                    <div className="text-[11px] text-slate-600 mt-0.5">
-                      الفرع: <span className="font-bold text-slate-800">{entry.user.branchName || 'العام'}</span>
-                      {' · '}مدموج داخل: <span className="font-bold text-slate-800">{entry.keptName}</span> ({entry.keptBranch})
-                    </div>
-                  </div>
-                  <span className="text-[10px] font-bold text-amber-800/80 shrink-0">{entry.reason}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
       {/* PENDING APPROVALS SECTION (Requests from register page) */}
       {pendingUsers.length > 0 && (
         <div className="panel-warn rounded-3xl border p-5 shadow-xs space-y-3">
@@ -1148,7 +920,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
 
       {/* 5 Official Roles Matrix Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        {(Object.keys(roleConfigs) as UserRole[]).map((roleKey) => {
+        {(Object.keys(roleConfigs) as UserRole[]).filter((k) => k !== 'technical_support').map((roleKey) => {
           const cfg = roleConfigs[roleKey];
           const count = roleCountsMap[roleKey] || 0;
           const RoleIcon = cfg.icon;
@@ -1227,7 +999,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                 >
                   <option value="الكل">كل الصلاحيات</option>
                   <option value="admin">الآدمن (الإدارة العامة)</option>
-                  <option value="developer">المطور (الدعم التقني)</option>
+                  <option value="developer">المطور / الدعم الفني</option>
                   <option value="branch_manager">مدير الفرع</option>
                   <option value="supervisor">مشرف المناديب</option>
                   <option value="sales_rep">المندوب</option>
@@ -1632,11 +1404,6 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                   {userFormError}
                 </div>
               )}
-              {!editingUser && hiddenAccounts.length > 0 && (
-                <div className="tint-warn rounded-xl px-3 py-2.5 font-bold text-xs">
-                  تنبيه: فيه <span className="app-num">{hiddenAccounts.length}</span> حساب مخفي/مكرر في قاعدة البيانات (شوف قسم «حسابات موجودة في قاعدة البيانات ومخفية من القائمة»). لو هتستخدم بريدًا أو اسم مستخدم منهم، الطلب هيترفض بـ 409.
-                </div>
-              )}
               {createdCredentials && (
                 <div className="rounded-xl px-3 py-2.5 font-bold text-xs bg-emerald-50 text-emerald-800 border border-emerald-200">
                   {createdCredentials}
@@ -1649,7 +1416,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                   1. اختر الدور والصلاحية الرسمية *
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {(Object.keys(roleConfigs) as UserRole[]).map((rKey) => {
+                  {(Object.keys(roleConfigs) as UserRole[]).filter((k) => k !== 'technical_support').map((rKey) => {
                     const cfg = roleConfigs[rKey];
                     const isSelected = formData.role === rKey;
                     const RoleIcon = cfg.icon;
@@ -1658,7 +1425,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                       <button
                         type="button"
                         key={rKey}
-                        onClick={() => handleSelectRole(rKey)}
+                        onClick={() => setFormData((prev) => ({ ...prev, role: rKey }))}
                         aria-pressed={isSelected}
                         className={`tm-pick tm-role--${rKey} ${isSelected ? 'is-on' : ''} p-3 rounded-2xl text-right transition-all flex flex-col justify-between cursor-pointer`}
                       >
@@ -1892,10 +1659,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                     ) : (
                       <select
                         value={formData.branchName}
-                        onChange={(e) => {
-                          setFormData({ ...formData, branchName: e.target.value, supervisorId: '' });
-                          setLinkedRepIds([]);
-                        }}
+                        onChange={(e) => setFormData({ ...formData, branchName: e.target.value, supervisorId: '' })}
                         disabled={!isSuperAdminOrDev}
                         className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-xs cursor-pointer disabled:opacity-70 disabled:bg-slate-100"
                       >
@@ -1930,84 +1694,6 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                   )}
                 </div>
               </div>
-
-              {/* SUPERVISOR → REPS LINKING */}
-              {formData.role === 'supervisor' && (
-                <div className="pt-2 border-t border-slate-100 space-y-2">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <label className="block font-black text-slate-800 text-xs sm:text-sm">
-                      مناديب هذا المشرف في فرع ({formData.branchName || '—'})
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-slate-100 text-slate-700 app-num">
-                        {linkedRepIds.length} محدد من {supervisorRepCandidates.length}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setLinkedRepIds(supervisorRepCandidates.map((r) => r.id))}
-                        className="app-pill px-2.5 py-1 text-[10px] font-bold"
-                      >
-                        تحديد الكل
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLinkedRepIds([])}
-                        className="app-pill px-2.5 py-1 text-[10px] font-bold"
-                      >
-                        إلغاء الكل
-                      </button>
-                    </div>
-                  </div>
-
-                  {supervisorRepCandidates.length === 0 ? (
-                    <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">
-                      مفيش مناديب مسجّلين في الفرع ده. غيّر الفرع من فوق أو أضف المناديب الأول.
-                    </p>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-64 overflow-y-auto p-1">
-                      {supervisorRepCandidates.map((rep) => {
-                        const checked = linkedRepIds.includes(rep.id);
-                        const currentSupervisor =
-                          rep.role === 'sales_rep' && rep.supervisorId && rep.supervisorId !== editingUser?.id
-                            ? users.find((u) => u.id === rep.supervisorId)?.name || rep.supervisorName
-                            : '';
-                        return (
-                          <label
-                            key={rep.id}
-                            className={`flex items-start gap-2 p-2 rounded-xl border text-xs cursor-pointer transition ${
-                              checked ? 'panel-ok border' : 'bg-slate-50 border-slate-200'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleLinkedRep(rep.id)}
-                              className="mt-0.5 w-3.5 h-3.5 accent-[var(--app-ok)] shrink-0"
-                            />
-                            <span className="min-w-0">
-                              <span className="block font-bold text-slate-800 truncate">{rep.name}</span>
-                              <span className="block text-[10px] text-slate-500 font-mono truncate">@{rep.username}</span>
-                              {currentSupervisor && (
-                                <span className="block text-[10px] text-amber-700 font-bold truncate">
-                                  مشرف حالي: {currentSupervisor} — هيتم نقله
-                                </span>
-                              )}
-                              {!currentSupervisor && !checked && (
-                                <span className="block text-[10px] text-slate-400">بدون مشرف مباشر</span>
-                              )}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <p className="text-[10px] text-slate-500 leading-relaxed">
-                    المندوب المختار بيتحدّد مشرفه المباشر فورًا بعد الحفظ (ومن هنا يظهر له عملاءه وتقاريره)، وأي مندوب تشيل علامته بيتفكّ ربطه بالمشرف ده.
-                    مدير الفرع مش محتاج ربط: بيشوف الفرع كله تلقائيًا.
-                  </p>
-                </div>
-              )}
 
               {/* 4. LIVE EMPLOYEE BADGE & MATCHED CUSTOMER PREVIEW */}
               <div className="pt-2 border-t border-slate-100 space-y-2">
@@ -2093,10 +1779,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                 <label className="block font-bold text-slate-700 mb-1">الفرع المخصص</label>
                 <select
                   value={approvalBranchName}
-                  onChange={(e) => {
-                    setApprovalBranchName(e.target.value);
-                    setApprovalLinkedRepIds([]);
-                  }}
+                  onChange={(e) => setApprovalBranchName(e.target.value)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold"
                 >
                   {branches.filter((b) => !b.isMainWarehouse).map((b) => (
@@ -2110,14 +1793,14 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                 <label className="block font-bold text-slate-700 mb-1">الدور والصلاحية</label>
                 <select
                   value={approvalRole}
-                  onChange={(e) => handleSelectApprovalRole(e.target.value as UserRole)}
+                  onChange={(e) => setApprovalRole(e.target.value as UserRole)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold"
                 >
                   <option value="sales_rep">المندوب (مندوب مبيعات وتوزيع)</option>
                   <option value="supervisor">مشرف المناديب</option>
                   <option value="branch_manager">مدير الفرع</option>
                   <option value="legal_advisor">المستشار القانوني (الإدارة القانونية)</option>
-                  <option value="developer">المطور (الدعم التقني)</option>
+                  <option value="developer">المطور / الدعم الفني</option>
                   <option value="admin">الآدمن (الإدارة العامة)</option>
                 </select>
               </div>
@@ -2140,83 +1823,6 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
                       </option>
                     ))}
                   </select>
-                </div>
-              )}
-
-              {/* مناديب المشرف وقت اعتماد حسابه */}
-              {approvalRole === 'supervisor' && (
-                <div className="pt-2 border-t border-slate-100 space-y-2">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <label className="block font-bold text-slate-700 mb-1">
-                      مناديب هذا المشرف في فرع ({approvalBranchName || '—'})
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-slate-100 text-slate-700 app-num">
-                        {approvalLinkedRepIds.length} محدد من {approvalRepCandidates.length}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setApprovalLinkedRepIds(approvalRepCandidates.map((r) => r.id))}
-                        className="app-pill px-2.5 py-1 text-[10px] font-bold"
-                      >
-                        تحديد الكل
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setApprovalLinkedRepIds([])}
-                        className="app-pill px-2.5 py-1 text-[10px] font-bold"
-                      >
-                        إلغاء الكل
-                      </button>
-                    </div>
-                  </div>
-
-                  {approvalRepCandidates.length === 0 ? (
-                    <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">
-                      مفيش مناديب مسجّلين في الفرع ده. غيّر الفرع من فوق أو اعتمد المناديب الأول.
-                    </p>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto p-1">
-                      {approvalRepCandidates.map((rep) => {
-                        const checked = approvalLinkedRepIds.includes(rep.id);
-                        const currentSupervisor =
-                          rep.supervisorId && rep.supervisorId !== approvingUser.id
-                            ? users.find((u) => u.id === rep.supervisorId)?.name || rep.supervisorName
-                            : '';
-                        return (
-                          <label
-                            key={rep.id}
-                            className={`flex items-start gap-2 p-2 rounded-xl border text-xs cursor-pointer transition ${
-                              checked ? 'panel-ok border' : 'bg-slate-50 border-slate-200'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleApprovalLinkedRep(rep.id)}
-                              className="mt-0.5 w-3.5 h-3.5 accent-[var(--app-ok)] shrink-0"
-                            />
-                            <span className="min-w-0">
-                              <span className="block font-bold text-slate-800 truncate">{rep.name}</span>
-                              <span className="block text-[10px] text-slate-500 font-mono truncate">@{rep.username}</span>
-                              {currentSupervisor && (
-                                <span className="block text-[10px] text-amber-700 font-bold truncate">
-                                  مشرف حالي: {currentSupervisor} — هيتم نقله
-                                </span>
-                              )}
-                              {!currentSupervisor && !checked && (
-                                <span className="block text-[10px] text-slate-400">بدون مشرف مباشر</span>
-                              )}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <p className="text-[10px] text-slate-500 leading-relaxed">
-                    الربط بيتحفظ مع الاعتماد في كتابة واحدة للمناديب اللي اتغيّر ربطهم بس، وأي مندوب تشيل علامته بيتفكّ ربطه بالمشرف ده. مدير الفرع بيشوف الفرع كله تلقائيًا ومش محتاج ربط.
-                  </p>
                 </div>
               )}
             </div>

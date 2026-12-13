@@ -9,7 +9,7 @@ import {
   MONTH_NAMES_MAP,
   normalizeCustomerLookupCode
 } from '../../services/customerItemSalesService';
-import { formatCurrency } from '../../services/invoiceService';
+import { formatCompactCurrency, formatCurrency } from '../../services/invoiceService';
 import type { CustomerItemSaleRecord } from '../../types';
 
 const PALETTE = ['#0D9488', '#2563EB', '#7C3AED', '#D97706', '#DC2626', '#0F766E', '#0284C7'];
@@ -263,8 +263,11 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
             {subtitle || `${scoped.length.toLocaleString('ar-EG-u-nu-latn')} حركة من شيت مبيعات الأصناف`}
           </p>
         </div>
-        <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-[var(--app-primary-tint)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]">
-          {formatCurrency(summary.amount)}
+        <span
+          className="text-[10px] font-black px-2 py-1 rounded-lg bg-[var(--app-primary-tint)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]"
+          title={formatCurrency(summary.amount)}
+        >
+          {formatCompactCurrency(summary.amount)}
         </span>
       </header>
 
@@ -273,8 +276,8 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
           <div className="text-[9.5px] font-bold text-[var(--app-text-muted)] flex items-center gap-1">
             <TrendingUp className="w-3 h-3" /> إجمالي المبيعات
           </div>
-          <div className="text-[13px] font-black font-mono text-[var(--app-text)] mt-0.5">
-            {formatCurrency(summary.amount)}
+          <div className="text-[13px] font-black font-mono text-[var(--app-text)] mt-0.5" title={formatCurrency(summary.amount)}>
+            {formatCompactCurrency(summary.amount)}
           </div>
         </div>
         <div className="isp-k isp-k--qty rounded-xl border border-[var(--app-border)] bg-[var(--app-card-secondary)] p-2.5">
@@ -312,15 +315,15 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
               return (
                 <div key={family.name}>
                   <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
-                    <span className="truncate text-[var(--app-text)]" title={family.name}>
+                    <span className="truncate min-w-0 text-[var(--app-text)]" title={family.name}>
                       {family.name}
                     </span>
                     <span className="flex items-center gap-1.5 shrink-0">
                       <span className="font-mono font-black text-[10px] text-[var(--app-text-muted)]">
                         {share.toFixed(1)}%
                       </span>
-                      <span className="font-mono font-black text-[var(--app-text)]">
-                        {formatCurrency(family.amount)}
+                      <span className="font-mono font-black text-[var(--app-text)]" title={formatCurrency(family.amount)}>
+                        {compactAmount(family.amount)}
                       </span>
                     </span>
                   </div>
@@ -349,7 +352,7 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
               const itemShare = summary.amount > 0 ? (item.amount / summary.amount) * 100 : 0;
               return (
                 <div key={item.code} className="flex items-center justify-between gap-2 text-[10px] font-bold">
-                  <span className="truncate text-[var(--app-text)]" title={`${item.name} — ${item.code}`}>
+                  <span className="truncate min-w-0 text-[var(--app-text)]" title={`${item.name} — ${item.code}`}>
                     <span className="inline-block w-4 text-[var(--app-text-muted)]">{index + 1}.</span>
                     {item.name}
                   </span>
@@ -357,8 +360,8 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
                     <span className="font-mono font-black text-[10px] text-[var(--app-text-muted)]">
                       {itemShare.toFixed(1)}%
                     </span>
-                    <span className="font-mono font-black text-[var(--app-text)]">
-                      {formatCurrency(item.amount)}
+                    <span className="font-mono font-black text-[var(--app-text)]" title={formatCurrency(item.amount)}>
+                      {compactAmount(item.amount)}
                     </span>
                   </span>
                 </div>
@@ -381,22 +384,22 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
             return (
               <div
                 key={month}
-                className={`text-center rounded-lg border px-1 py-1.5 ${
+                className={`text-center rounded-lg border px-1 py-1.5 min-w-0 overflow-hidden ${
                   active
                     ? 'border-[var(--app-primary-border)] bg-[var(--app-primary-tint)]'
                     : 'border-[var(--app-border)] bg-[var(--app-card-secondary)]'
                 }`}
                 title={`${MONTH_NAMES_MAP[month]} — ${formatCurrency(amount)}`}
               >
-                <div className="text-[8px] font-black text-[var(--app-text-muted)]">
+                <div className="text-[8px] font-black text-[var(--app-text-muted)] truncate">
                   {MONTH_NAMES_MAP[month] || ''}
                 </div>
                 <div
-                  className={`text-[8.5px] font-mono font-black ${
+                  className={`text-[8.5px] font-mono font-black truncate ${
                     active ? 'text-[var(--app-primary-text)]' : 'text-[var(--app-text-muted)]'
                   }`}
                 >
-                  {active ? Math.round(amount / 1000).toLocaleString('ar-EG-u-nu-latn') + 'ألف' : '—'}
+                  {active ? compactAmount(amount) : '—'}
                 </div>
               </div>
             );

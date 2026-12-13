@@ -967,16 +967,26 @@ export const CollectionRecoveryDashboard: React.FC = () => {
                           مبلغ التحصيل
                           <div className="cr-pay__row">
                             <input
-                              type="number"
-                              min={0}
+                              type="text"
                               inputMode="numeric"
-                              value={amountValue}
-                              onChange={(event) => setAmountByCustomer((prev) => ({
-                                ...prev,
-                                [customer.id]: Math.max(0, Number(event.target.value || 0)),
-                              }))}
-                              className="cr-pay__input"
+                              dir="ltr"
+                              value={amountValue > 0 ? String(amountValue) : ''}
+                              onChange={(event) => {
+                                const cleaned = event.target.value.replace(/[^0-9.]/g, '');
+                                const firstDot = cleaned.indexOf('.');
+                                const normalized = firstDot === -1
+                                  ? cleaned
+                                  : cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+                                const parsed = Number(normalized);
+                                setAmountByCustomer((prev) => ({
+                                  ...prev,
+                                  [customer.id]: Number.isFinite(parsed) ? Math.max(0, parsed) : 0,
+                                }));
+                              }}
+                              onFocus={(event) => event.target.select()}
+                              className="cr-pay__input text-right"
                               placeholder="0"
+                              aria-label="مبلغ التحصيل"
                             />
                             <button
                               type="button"

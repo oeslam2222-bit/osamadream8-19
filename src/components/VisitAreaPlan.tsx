@@ -3,7 +3,8 @@ import { MapPin, Phone, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../services/supabaseService';
 import { normalizeArabicText } from '../services/arabicMatchingService';
-import { geoStatusBadgeMeta } from '../services/geoVerificationService';
+import { normalizeSectorValue, userMatchesSector } from '../services/sectorResolver';
+import { canManageLocationLock, geoStatusBadgeMeta, requestLiveGps } from '../services/geoVerificationService';
 import type { Customer, CustomerVisit } from '../types';
 import { visitFlags, isCountedVisit } from '../services/visitResult';
 import '../styles/visit-plan.css';
@@ -57,7 +58,7 @@ const MANAGER_ROLES = ['supervisor', 'branch_manager', 'admin', 'developer'];
 const PAGE = 30;
 
 export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
-  const { currentUser, users, getVisibleCustomers, getVisibleVisits } = useApp();
+  const { currentUser, users, getVisibleCustomers, getVisibleVisits, addVisit, updateCustomer, canManageSectorGate, activeSectorFilter, effectiveSectorFilter } = useApp();
   // كل الزيارات بما فيها المرتجع، عشان الكارت يتعلّم «اتزار» بعد تسجيل المرتجع كمان
   const visits = useMemo(() => {
     const v = getVisibleVisits();
@@ -66,6 +67,18 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
   const role = String(currentUser?.role || '');
   const isManager = MANAGER_ROLES.includes(role);
   const isRep = role === 'sales_rep';
+  // القطاع الفعّال: فلتر البوابة للإدارة، وإلا قطاع المستخدم نفسه —
+  // منزلي وكهربا منفصلين: مدير منزلي ما يشوفش مناديب كهربا والعكس.
+  const effectiveSector: 'home' | 'electrical' | null = (() => {
+    if (canManageSectorGate && (activeSectorFilter === 'home' || activeSectorFilter === 'electrical')) return activeSectorFilter;
+    if (effectiveSectorFilter === 'home' || effectiveSectorFilter === 'electrical') return effectiveSectorFilter;
+    const mine = normalizeSectorValue(currentUser?.sector, currentUser?.name);
+    return mine === 'home' || mine === 'electrical' ? mine : null;
+  })();
+  // مطابقة صارمة بموحّد القطاع: الحقل أولًا، والاسم («مندوب المنيا كهربا 1») دليلًا
+  // احتياطيًا عند غياب الحقل — والمجهول لا يطابق أي قطاع مطلوب.
+  const repSectorMatches = (repSector?: string | null, repName?: string | null) =>
+    userMatchesSector({ sector: repSector, name: repName }, effectiveSector);
 
   const [date, setDate] = useState(todayStr);
   const [allPlans, setAllPlans] = useState<AreaPlan[]>([]);
@@ -77,6 +90,15 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
   const [region, setRegion] = useState('');
   const [note, setNote] = useState('');
   const [reasonOf, setReasonOf] = useState<Record<string, PlanReason>>({});
+  // زيارة سريعة من الكرت: تحصيل بمبلغ بس — من غير فورم ولوكيشن وصور إجبارية.
+  const [quickCollectFor, setQuickCollectFor] = useState<string | null>(null);
+  const [quickAmount, setQuickAmount] = useState('');
+  const [quickMsg, setQuickMsg] = useState<Record<string, string>>({});
+  // تأكيد قبل حفظ الزيارة السريعة الفورية (متابعة/غياب) — منع الضغطة العشوائية.
+  const [quickConfirm, setQuickConfirm] = useState<{ id: string; kind: 'followup' | 'absent' } | null>(null);
+  // تثبيت موقع سريع اختياري من الكرت — من غير مودال ومن غير تسجيل زيارة.
+  const [pinningFor, setPinningFor] = useState<string | null>(null);
+  const [pinMsg, setPinMsg] = useState<Record<string, string>>({});
   const [limits, setLimits] = useState<Record<string, number>>({});
   const [weekly, setWeekly] = useState(false);
   const [days, setDays] = useState<number[]>([]);
@@ -137,16 +159,23 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
 
   const myPlans = useMemo(() => {
     if (isRep) return plans.filter((p) => p.rep_id === currentUser?.id);
-    return plans;
-  }, [plans, isRep, currentUser?.id]);
+    if (!effectiveSector) return plans;
+    const sectorById = new Map((users || []).map((u: any) => [u.id, String(u.sector || '')]));
+    const sectorByName = new Map((users || []).map((u: any) => [normalizeArabicText(u.name || ''), String(u.sector || '')]));
+    return plans.filter((p) => {
+      const s = sectorById.get(p.rep_id) ?? sectorByName.get(normalizeArabicText(p.rep_name || ''));
+      return repSectorMatches(s, p.rep_name);
+    });
+  }, [plans, isRep, currentUser?.id, users, effectiveSector]);
 
   const repOptions = useMemo(() => {
     const branch = normalizeArabicText(currentUser?.branchName || '');
     return (users || [])
       .filter((u) => u.role === 'sales_rep')
       .filter((u) => role === 'admin' || role === 'developer' || normalizeArabicText(u.branchName || '') === branch)
+      .filter((u) => repSectorMatches((u as any).sector, (u as any).name))
       .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ar'));
-  }, [users, role, currentUser?.branchName]);
+  }, [users, role, currentUser?.branchName, effectiveSector]);
 
   // عملاء المندوب المختار (لو مفيش مندوب مختار: كل العملاء الظاهرين)
   const poolForForm = useMemo(() => {
@@ -309,6 +338,89 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
       return days > 30 ? 'followup' : 'order';
     },
     [lastVisitOf]
+  );
+
+  /**
+   * تسجيل زيارة سريعة من الكرت مباشرة (تحصيل/متابعة/غياب) — من غير نموذج
+   * كامل: اللوكيشن والصور اختياريان هنا، والزيارة الكاملة لسه موجودة تحت.
+   * الصلاحيات ومنع التكرار في نفس اليوم بيفرضهم addVisit نفسه.
+   */
+  const saveQuickVisit = useCallback(
+    (c: Customer, patch: Partial<CustomerVisit>) => {
+      const res = addVisit({
+        customerId: c.id,
+        customerCode: c.code,
+        repName: c.salesRepName || c.repName || currentUser?.name || 'المندوب',
+        date: todayStr,
+        time: new Date().toTimeString().slice(0, 5),
+        collectedAmount: 0,
+        completionStatus: 'completed',
+        notes: '',
+        ...patch,
+      });
+      if (!res.success) {
+        setQuickMsg((prev) => ({ ...prev, [c.id]: res.message }));
+      }
+      return res;
+    },
+    [addVisit, currentUser, todayStr],
+  );
+
+  /**
+   * تثبيت موقع العميل من الكرت مباشرة: GPS حي → حفظ الإحداثيات على العميل.
+   * مش بيسجل زيارة (الزيارة لسه هتتسجل بالتحصيل/المتابعة)، والقفل التلقائي
+   * للمشرف/المدير/الإدارة زي الدرج بالظبط — المندوب بيحفظ الإحداثيات بس.
+   */
+  const pinCustomerLocation = useCallback(
+    async (c: Customer) => {
+      if (pinningFor) return;
+      if (c.locationLocked && !canManageLocationLock(role)) return;
+      setPinningFor(c.id);
+      setPinMsg((prev) => ({ ...prev, [c.id]: '' }));
+      const res = await requestLiveGps(12000);
+      if (!res.ok) {
+        setPinMsg((prev) => ({
+          ...prev,
+          [c.id]: 'error' in res ? res.error : 'تعذر التقاط الموقع',
+        }));
+        setPinningFor(null);
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      const autoLock = canManageLocationLock(role);
+      updateCustomer({
+        ...c,
+        latitude: res.coords.latitude,
+        longitude: res.coords.longitude,
+        locationAddress: c.address || c.region || c.branchName || '',
+        locationCapturedAt: nowIso,
+        locationCapturedBy: currentUser?.name || 'المندوب',
+        locationAccuracy: res.coords.accuracy,
+        locationLocked: autoLock ? true : Boolean(c.locationLocked),
+        locationApprovedBy: autoLock ? (currentUser?.name || 'المشرف') : c.locationApprovedBy,
+        locationApprovedAt: autoLock ? nowIso : c.locationApprovedAt,
+      });
+      setPinMsg((prev) => ({ ...prev, [c.id]: 'تم تثبيت الموقع ✓' }));
+      setPinningFor(null);
+    },
+    [pinningFor, role, currentUser, updateCustomer],
+  );
+
+  const submitQuickCollect = useCallback(
+    (c: Customer) => {
+      const amount = Number(quickAmount.replace(/[^0-9.]/g, ''));
+      if (!(amount > 0)) {
+        setQuickMsg((prev) => ({ ...prev, [c.id]: 'اكتب مبلغ التحصيل الأول' }));
+        return;
+      }
+      const res = saveQuickVisit(c, { type: 'تحصيل', collectedAmount: amount });
+      if (res.success) {
+        setQuickCollectFor(null);
+        setQuickAmount('');
+        setQuickMsg((prev) => ({ ...prev, [c.id]: '' }));
+      }
+    },
+    [quickAmount, saveQuickVisit],
   );
 
   const TIER_W: Record<string, number> = { 'مميز': 15, 'راقي': 10, 'متوسط': 5 };
@@ -562,39 +674,139 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
                             </div>
                           </div>
                           <div className="vap-tags">
-                            <span className={`vap-tag ${pinned ? (c.locationLocked ? 'vap-tag--ok' : '') : 'vap-tag--warn'}`}>
-                              {pinned ? (c.locationLocked ? 'موقع معتمد' : 'موقع مثبّت') : 'موقع غير مثبّت'}
-                            </span>
+                            {pinned ? (
+                              <span className={`vap-tag ${c.locationLocked ? 'vap-tag--ok' : ''}`}>
+                                {c.locationLocked ? 'موقع معتمد' : 'موقع مثبّت'}
+                              </span>
+                            ) : !(c.locationLocked && !canManageLocationLock(role)) ? (
+                              <button
+                                type="button"
+                                className="vap-tag vap-tag--warn cursor-pointer"
+                                disabled={pinningFor === c.id}
+                                onClick={() => void pinCustomerLocation(c)}
+                                title="تثبيت موقع العميل اختياري — من الكرت مباشرة من غير نموذج"
+                              >
+                                <MapPin size={11} /> {pinningFor === c.id ? 'جاري التحديد…' : 'تثبيت موقع'}
+                              </button>
+                            ) : (
+                              <span className="vap-tag vap-tag--warn">موقع غير مثبّت</span>
+                            )}
                             {geo && (
                               <span className={`vap-tag ${geo.tone === 'ok' ? 'vap-tag--ok' : geo.tone === 'risk' ? 'vap-tag--risk' : geo.tone === 'warn' ? 'vap-tag--warn' : ''}`}>
                                 {geo.label}
                               </span>
                             )}
                           </div>
+                          {pinMsg[c.id] && (
+                            <div className={`text-[11px] font-bold mt-1 ${pinMsg[c.id].startsWith('تم') ? 'text-emerald-700' : 'text-rose-600'}`}>
+                              {pinMsg[c.id]}
+                            </div>
+                          )}
                           {v ? (
                             <div className="vap-card__meta">اتزار النهارده ({v.type})</div>
                           ) : (
                             <>
-                              <div className="vap-reasons" role="group" aria-label="سبب الزيارة">
+                              <div className="vap-reasons" role="group" aria-label="إجراء سريع">
                                 {REASONS.map((r) => (
                                   <button
                                     type="button"
                                     key={r.id}
-                                    className={`vap-reason${sel === r.id ? ' is-on' : ''}`}
-                                    onClick={() => setReasonOf((prev) => ({ ...prev, [c.id]: r.id }))}
+                                    className={`vap-reason vap-reason--${r.id}${r.id === 'collection' && quickCollectFor === c.id ? ' is-on' : ''}`}
+                                    onClick={() => {
+                                      if (r.id === 'collection') {
+                                        setQuickCollectFor((prev) => (prev === c.id ? null : c.id));
+                                        setQuickAmount('');
+                                        setQuickMsg((prev) => ({ ...prev, [c.id]: '' }));
+                                      } else if (r.id === 'followup') {
+                                        setQuickConfirm({ id: c.id, kind: 'followup' });
+                                      } else if (r.id === 'absent') {
+                                        setQuickConfirm({ id: c.id, kind: 'absent' });
+                                      } else {
+                                        onStart(c, r.id);
+                                      }
+                                    }}
                                   >
-                                    {r.label}{!reasonOf[c.id] && suggest(c) === r.id ? ' ✦' : ''}
+                                    {r.label}{suggest(c) === r.id ? ' ✦' : ''}
                                   </button>
                                 ))}
                               </div>
+                              {quickConfirm?.id === c.id && (
+                                <div className="flex items-center gap-2 mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                                  <span className="flex-1 min-w-0 text-[11px] font-black text-slate-700">
+                                    {quickConfirm.kind === 'followup'
+                                      ? `تأكيد تسجيل زيارة متابعة لـ«${c.name}»؟`
+                                      : `تأكيد تسجيل «العميل غير متواجد» لـ«${c.name}»؟`}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (quickConfirm.kind === 'followup') {
+                                        saveQuickVisit(c, { type: 'متابعة' });
+                                      } else {
+                                        saveQuickVisit(c, {
+                                          type: 'متابعة',
+                                          completionStatus: 'failed',
+                                          failureReason: 'العميل غير متواجد',
+                                          notes: 'العميل غير متواجد',
+                                        });
+                                      }
+                                      setQuickConfirm(null);
+                                    }}
+                                    className={`rounded-lg px-3 py-1.5 text-[11px] font-black text-white cursor-pointer transition active:scale-95 ${quickConfirm.kind === 'followup' ? 'bg-violet-600 hover:bg-violet-700' : 'bg-amber-600 hover:bg-amber-700'}`}
+                                  >
+                                    تأكيد التسجيل
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setQuickConfirm(null)}
+                                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-black text-slate-600 cursor-pointer"
+                                  >
+                                    إلغاء
+                                  </button>
+                                </div>
+                              )}
+                              {quickCollectFor === c.id && (
+                                <div className="flex items-center gap-2 mt-2">
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    dir="ltr"
+                                    value={quickAmount}
+                                    onChange={(event) => setQuickAmount(event.target.value.replace(/[^0-9.]/g, ''))}
+                                    onFocus={(event) => event.target.select()}
+                                    onKeyDown={(event) => { if (event.key === 'Enter') submitQuickCollect(c); }}
+                                    className="flex-1 min-w-0 rounded-xl border border-emerald-300 bg-white px-3 py-2 text-sm font-black text-slate-800 text-right"
+                                    placeholder="مبلغ التحصيل (ج.م)"
+                                    aria-label="مبلغ التحصيل"
+                                    autoFocus
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => submitQuickCollect(c)}
+                                    className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-black cursor-pointer transition active:scale-95"
+                                  >
+                                    تسجيل
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setQuickCollectFor(null)}
+                                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-black text-slate-600 cursor-pointer"
+                                  >
+                                    إلغاء
+                                  </button>
+                                </div>
+                              )}
+                              {quickMsg[c.id] && (
+                                <div className="text-[11px] font-bold text-rose-600 mt-1">{quickMsg[c.id]}</div>
+                              )}
                               <div className="vap-actions">
                                 {c.phone && (
                                   <a className="vap-act" href={`tel:${c.phone}`} aria-label="اتصال">
                                     <Phone className="w-3.5 h-3.5" aria-hidden="true" /> اتصال
                                   </a>
                                 )}
-                                <button type="button" className="vap-go" onClick={() => onStart(c, sel)}>
-                                  ابدأ الزيارة
+                                <button type="button" className="vap-act" onClick={() => onStart(c, sel)}>
+                                  زيارة كاملة
                                 </button>
                               </div>
                             </>

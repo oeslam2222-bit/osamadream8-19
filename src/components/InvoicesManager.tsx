@@ -49,6 +49,7 @@ import { ExcelInvoicePreviewModal } from './ExcelInvoicePreviewModal';
 import { InvoiceItemsTable } from './InvoiceItemsTable';
 import { EmptyState } from './ui/EmptyState';
 import { LazyPDFDownload } from './ui/LazyPDFDownload';
+import { SalesOrderSystemNotice } from './SalesOrderSystemNotice';
 
 interface InvoicesManagerProps {
   onOpenNewOrder: () => void;
@@ -486,6 +487,7 @@ export const InvoicesManager: React.FC<InvoicesManagerProps> = ({
 
   return (
     <div className="tg-dash space-y-4" dir="rtl">
+      <SalesOrderSystemNotice />
 
       {/* Success / Error Notification Toasts (الهوية الموحدة) */}
       {successToast && (

@@ -1,6 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { isBranchMatch } from '../services/arabicMatchingService';
-import { describeStockUnits } from '../services/stockUnits';
 import { CustomerSearchSelect } from './CustomerSearchSelect';
 import { DebouncedSearchInput } from './DebouncedSearchInput';
 import {
@@ -1079,7 +1078,8 @@ export const UnifiedReturnsView: React.FC = () => {
                       </button>
                     )}
 
-                    {/* Print Voucher & Export Excel for Warehouse Keeper */}
+                    {/* Print Voucher & Export Excel for Warehouse Keeper — المرفوض ما يطبعش إذن مخزن */}
+                    {status !== 'مرفوض' && (
                     <button
                       type="button"
                       onClick={() => setPrintReturnVoucher(visit)}
@@ -1089,6 +1089,7 @@ export const UnifiedReturnsView: React.FC = () => {
                       <Printer className="w-3.5 h-3.5 text-[var(--app-text)]" />
                       <span>طباعة إذن المخزن</span>
                     </button>
+                    )}
 
                   </div>
                 </div>
@@ -1340,8 +1341,8 @@ export const UnifiedReturnsView: React.FC = () => {
                                       {prod.branchName ? ` • ${prod.branchName}` : ''}
                                     </div>
                                   </div>
-                                  <span className="shrink-0 text-[10px] font-black text-[var(--app-ok-text)] stock-value">
-                                    {(prod.branchStockActual || 0) > 0 ? describeStockUnits(prod.branchStockActual || 0, prod.cartonQuantity ?? prod.factor ?? 1) : 'غير متوفر'}
+                                  <span className="shrink-0 text-[10px] font-black text-[var(--app-ok-text)]">
+                                    {(prod.branchStockActual || 0) > 0 ? `${prod.branchStockActual} كرتونة` : 'غير متوفر'}
                                   </span>
                                 </button>
                               ))}

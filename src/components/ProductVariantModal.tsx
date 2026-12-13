@@ -27,7 +27,7 @@ import { ParentProduct, ProductVariant } from '../types';
 import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
 import { formatCurrency } from '../services/invoiceService';
-import { normalizeSaleUnit, saleUnitLabel } from '../services/productPricing';
+import { normalizeSaleUnit, saleUnitLabel, smallUnitLabel } from '../services/productPricing';
 import { describeCartQty } from '../context/appContextHelpers';
 import { getHighResVariantImageUrl } from '../services/productVariantService';
 import { getBranchStockForProduct } from '../services/arabicMatchingService';
@@ -577,7 +577,7 @@ export const ProductVariantModal: React.FC<ProductVariantModalProps> = ({
                   <div className="text-left shrink-0">
                     <span className="text-[10px] text-slate-400 font-bold block">شدة الكرتونة:</span>
                     <span className="text-xs font-black text-[var(--app-warn-text)] bg-[var(--app-warn-tint)] px-2 py-0.5 rounded-md border border-[var(--app-warn-line)]">
-                      {cartonQty > 1 ? `${cartonQty} قطعة / كرتونة` : 'قطعة (بدون كرتونة)'}
+                      {cartonQty > 1 ? `${cartonQty} ${smallUnitLabel(rawProd?.smallUnit)} / كرتونة` : `${smallUnitLabel(rawProd?.smallUnit)} (بدون كرتونة)`}
                     </span>
                   </div>
                 </div>
@@ -594,7 +594,7 @@ export const ProductVariantModal: React.FC<ProductVariantModalProps> = ({
                   </div>
 
                   <div className="text-center px-4 border-x border-slate-800">
-                    <span className="text-[10px] text-slate-400 block font-bold">سعر القطعة (في الشيت)</span>
+                    <span className="text-[10px] text-slate-400 block font-bold">سعر {smallUnitLabel(rawProd?.smallUnit)} (في الشيت)</span>
                     <div className="text-base font-black text-slate-100 font-mono">
                       {isConfidentialMode ? '••••' : formatCurrency(currentPiecePrice)}
                     </div>

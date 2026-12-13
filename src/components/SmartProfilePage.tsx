@@ -62,8 +62,10 @@ function getSectorColor(s?: string) {
   return 'bg-slate-50 text-slate-600 border border-slate-200';
 }
 
-/** توحيد اسم المندوب: القيم الفارغة/الافتراضية بترجع لمسمّى واحد. */
-const UNKNOWN_REP_NAME = 'غير محدد';
+/** توحيد اسم المندوب: القيم الفارغة/الافتراضية بترجع لمسمّى واحد واضح —
+ *  «غير مُسنَد» مش موظف حقيقي: بيظهر على كارت العميل بس، وما بيتبناش
+ *  كارت مندوب وهمي في تجميع المناديب ولا خيار في فلتر المناديب. */
+const UNKNOWN_REP_NAME = 'غير مُسنَد لمندوب';
 
 function normalizeRepName(raw?: string | null): string {
   const name = String(raw || '').trim();
@@ -311,6 +313,7 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
     };
 
     for (const t of allTargets) {
+      if (normalizeRepName(t.repName) === UNKNOWN_REP_NAME) continue;
       const entry = upsertRep(t.repName, {
         branch: t.branch || '—',
         sector: inferTargetSector(t, users) || undefined,
@@ -333,6 +336,8 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
     }
 
     for (const c of allCustomers) {
+      // عميل من غير مندوب: ما بيتبناش كارت «موظف» وهمي في تجميع المناديب.
+      if (normalizeRepName(c.salesRepName || c.repName) === UNKNOWN_REP_NAME) continue;
       const entry = upsertRep(c.salesRepName || c.repName || '', {
         branch: c.branchName || '—',
         sector: c.sector || undefined,
@@ -603,7 +608,7 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
   const repNameOptions = useMemo(() => {
     const set = new Set<string>();
     customersMap.forEach((c) => {
-      if (!c.repName || c.repName === '—') return;
+      if (!c.repName || c.repName === '—' || c.repName === UNKNOWN_REP_NAME) return;
       if (selectedBranch !== 'الكل' && c.branch !== selectedBranch) return;
       if (selectedSupervisor !== 'الكل' && c.supervisor !== selectedSupervisor) return;
       set.add(c.repName);

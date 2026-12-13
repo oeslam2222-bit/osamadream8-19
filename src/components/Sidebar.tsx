@@ -31,6 +31,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const cartSummary = getCartSummary();
 
   const canViewReps = ['admin', 'developer', 'branch_manager', 'supervisor', 'technical_support'].includes(currentUser?.role || '');
+  // الفريق/المستخدمين: الإدارة والمطور/الدعم الفني فقط (مش مدير الفرع/المشرف).
+  const canViewUsers = ['admin', 'developer', 'technical_support'].includes(currentUser?.role || '');
 
   const navItems = [
     { id: 'home', label: 'الرئيسية', icon: LayoutDashboard },
@@ -43,7 +45,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'visits', label: 'الزيارات', icon: MapPin },
     { id: 'returns', label: 'المرتجعات', icon: RotateCcw },
     { id: 'targets', label: 'التارجت', icon: Target },
-    ...(canViewReps ? [{ id: 'users', label: 'إدارة المستخدمين', icon: UserCheck }] : []),
+    ...(canViewUsers ? [{ id: 'users', label: 'إدارة المستخدمين', icon: UserCheck }] : []),
     { id: 'legal_advisor', label: 'القانوني', icon: ShieldCheck },
     { id: 'excel', label: 'الإكسل والمزامنة', icon: FileSpreadsheet },
   ];

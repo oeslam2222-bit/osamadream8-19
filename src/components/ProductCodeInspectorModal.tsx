@@ -24,6 +24,7 @@ import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
 import { ParentProduct, Product } from '../types';
 import { formatCurrency } from '../services/invoiceService';
+import { smallUnitLabel } from '../services/productPricing';
 import { extractBaseProductCode } from '../services/productVariantService';
 import { getBranchStockForProduct } from '../services/arabicMatchingService';
 import { ProductImage } from './ProductImage';
@@ -512,7 +513,7 @@ export const ProductCodeInspectorModal: React.FC<ProductCodeInspectorModalProps>
                     {/* Secondary details: Factor, Pricing */}
                     <div className="flex items-center justify-between text-[11px] bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200 text-slate-600">
                       <div>
-                        الشدة: <strong className="text-slate-900">{factor} قطعة بالكرتونة</strong>
+                        الشدة: <strong className="text-slate-900">{factor} {smallUnitLabel(prod.smallUnit)} بالكرتونة</strong>
                       </div>
                       <div className="flex items-center gap-3">
                         <span>
@@ -522,7 +523,7 @@ export const ProductCodeInspectorModal: React.FC<ProductCodeInspectorModalProps>
                           </strong>
                         </span>
                         <span>
-                          سعر القطعة:{' '}
+                          سعر {smallUnitLabel(prod.smallUnit)}:{' '}
                           <strong className="text-slate-900 font-mono">
                             {isConfidentialMode ? '••••' : formatCurrency(piecePrice)}
                           </strong>

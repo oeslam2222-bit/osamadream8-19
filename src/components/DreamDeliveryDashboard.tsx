@@ -13,6 +13,7 @@ import { inferTargetSector } from '../services/targetService';
 import { applyCustomerSectorHeuristic, isElectricalLabel } from '../services/sectorResolver';
 import { isBranchMatch, normalizeArabicText } from '../services/arabicMatchingService';
 import { KpiCard } from './ui/KpiCard';
+import { SalesOrderSystemNotice } from './SalesOrderSystemNotice';
 import { DailyAlertsAndReportPanel } from './DailyAlertsAndReportPanel';
 import type { Customer, CustomerVisit, Invoice } from '../types';
 import '../styles/sector-seg.css';
@@ -21,8 +22,6 @@ import '../styles/home-hero-sectors.css';
 interface DreamDeliveryDashboardProps {
   onNavigate?: (tab: string) => void;
   onNewOrder?: () => void;
-  /** هل الدور الحالي مسموح له بفتح تاب «مبيعات الأصناف»؟ (بيجي من ROLE_ALLOWED_TABS) */
-  canViewProductSales?: boolean;
 }
 
 const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'إبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
@@ -70,7 +69,7 @@ interface SectorDashboardStats {
   maxSeries: number;
 }
 
-export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ onNavigate, canViewProductSales = false }) => {
+export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ onNavigate }) => {
   const {
     currentUser,
     users,
@@ -481,6 +480,7 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
 
   return (
     <div className="tg-dash" dir="rtl">
+      <SalesOrderSystemNotice className="mb-3" />
       {/* ---------- كارت مبيعات الشهر (موبايل) — من محقق التارجت، منفصل حسب القطاع ---------- */}
       <section className="tg-daycard lg:hidden">
         <span className="tg-daycard__glow" aria-hidden="true" />
@@ -541,12 +541,10 @@ export const DreamDeliveryDashboard: React.FC<DreamDeliveryDashboardProps> = ({ 
                 <Users size={14} />
                 قاعدة العملاء
               </button>
-              {canViewProductSales && (
-                <button type="button" onClick={() => onNavigate?.('product_sales')} className="tg-btn tg-btn--ghost">
-                  <PackageSearch size={14} />
-                  مبيعات الأصناف
-                </button>
-              )}
+              <button type="button" onClick={() => onNavigate?.('product_sales')} className="tg-btn tg-btn--ghost">
+                <PackageSearch size={14} />
+                مبيعات الأصناف
+              </button>
             </div>
           </div>
 

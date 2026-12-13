@@ -10,6 +10,7 @@ import { useApp } from '../context/AppContext';
 import { normalizeArabicText } from '../services/arabicMatchingService';
 import { calculateCustomerFinancials } from '../services/customerFinancialService';
 import { resolveCustomerBalanceValue, resolveCustomerDuesValue } from '../services/customerDues';
+import { formatCompactCurrency } from '../services/invoiceService';
 import { normalizeCloudinaryConfig, optimizeImageUrl, uploadImageToCloudinary } from '../services/cloudinaryService';
 import customerMerchantAvatar from '../assets/images/customer_merchant_avatar_1794559829020.jpg';
 import { ItemSalesProfilePanel } from './itemSales/ItemSalesProfilePanel';
@@ -35,6 +36,12 @@ interface CustomerProfileDrawerProps {
 
 function fmt(value: number): string {
   return (Number.isFinite(value) ? value : 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
+}
+
+/** العنوان ممكن يبقى «اسيوط - اسيوط» (المحافظة مكتوبة مرتين) — نعرضها مرة واحدة. */
+function dedupeAddress(raw: string): string {
+  const parts = raw.split(/\s*-\s*/).map((s) => s.trim()).filter(Boolean);
+  return parts.filter((seg, i) => parts.findIndex((s) => s === seg) === i).join(' - ');
 }
 
 function compressImage(file: File): Promise<string> {
@@ -149,7 +156,7 @@ export const CustomerCardHead: React.FC<CustomerCardHeadProps> = ({
               <span className="cc-metric__desc">المستحق الحالي على العميل</span>
               {metrics.overdue > 0 && <span className="cc-metric__flag">متأخر</span>}
             </span>
-            <span className="cc-metric__value">{fmt(metrics.balance)} <em>ج.م</em></span>
+            <span className="cc-metric__value" title={`${fmt(metrics.balance)} ج.م`}>{formatCompactCurrency(metrics.balance)}</span>
           </div>
 
           <div className="cc-metric cc-metric--collection">
@@ -158,7 +165,7 @@ export const CustomerCardHead: React.FC<CustomerCardHeadProps> = ({
               <span className="cc-metric__label">التحصيل</span>
               <span className="cc-metric__desc">إجمالي المحصّل من العميل</span>
             </span>
-            <span className="cc-metric__value">{fmt(metrics.totalCollections)} <em>ج.م</em></span>
+            <span className="cc-metric__value" title={`${fmt(metrics.totalCollections)} ج.م`}>{formatCompactCurrency(metrics.totalCollections)}</span>
           </div>
 
           <div className="cc-metric cc-metric--returns">
@@ -171,7 +178,7 @@ export const CustomerCardHead: React.FC<CustomerCardHeadProps> = ({
                   : 'لا توجد مرتجعات'}
               </span>
             </span>
-            <span className="cc-metric__value">{fmt(metrics.totalReturns)} <em>ج.م</em></span>
+            <span className="cc-metric__value" title={`${fmt(metrics.totalReturns)} ج.م`}>{formatCompactCurrency(metrics.totalReturns)}</span>
           </div>
         </div>
       )}
@@ -926,7 +933,7 @@ export const CustomerProfileDrawer: React.FC<CustomerProfileDrawerProps> = ({
                   <div className="tg-cp__row"><span className="tg-cp__row-label">الفئة</span><span className="tg-cp__row-value">{customer.tier || 'عادي'}</span></div>
                   <div className="tg-cp__row"><span className="tg-cp__row-label">عدد الفواتير</span><span className="tg-cp__row-value">{customerInvoices.length} أمر بيع</span></div>
                   <div className="tg-cp__row"><span className="tg-cp__row-label">عدد الزيارات</span><span className="tg-cp__row-value">{visits.length} زيارة</span></div>
-                  <div className="tg-cp__row"><span className="tg-cp__row-label">العنوان</span><span className="tg-cp__row-value truncate">{customer.address || customer.region || 'غير محدد'}</span></div>
+                  <div className="tg-cp__row"><span className="tg-cp__row-label">العنوان</span><span className="tg-cp__row-value truncate" title={customer.address || customer.region || ''}>{dedupeAddress(customer.address || customer.region || 'غير محدد')}</span></div>
                   <div className="tg-cp__row"><span className="tg-cp__row-label">المحافظة</span><span className="tg-cp__row-value truncate">{customer.governorate || 'غير محدد'}</span></div>
                 </div>
               </div>
@@ -1082,14 +1089,14 @@ export const CustomerProfileDrawer: React.FC<CustomerProfileDrawerProps> = ({
                       {monthly.map((r) => (
                         <div key={r.m} className="grid grid-cols-[72px_1fr_1fr] gap-2 px-3 py-2.5 items-center">
                           <div className="text-[11px] font-black text-slate-700">{r.label}</div>
-                          <div>
-                            <div className="text-[11px] font-black text-blue-700 tabular-nums">{fmt(r.sales)} <span className="text-[9px] font-bold text-slate-400">ج.م</span></div>
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-black text-blue-700 tabular-nums truncate" title={`${fmt(r.sales)} ج.م`}>{formatCompactCurrency(r.sales)}</div>
                             <div className="mt-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
                               <div className="h-full rounded-full bg-blue-500" style={{ width: `${Math.max(4, Math.round((r.sales / monthlyMax) * 100))}%` }} />
                             </div>
                           </div>
-                          <div>
-                            <div className="text-[11px] font-black text-emerald-700 tabular-nums">{fmt(r.coll)} <span className="text-[9px] font-bold text-slate-400">ج.م</span></div>
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-black text-emerald-700 tabular-nums truncate" title={`${fmt(r.coll)} ج.م`}>{formatCompactCurrency(r.coll)}</div>
                             <div className="mt-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
                               <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.max(4, Math.round((r.coll / monthlyMax) * 100))}%` }} />
                             </div>

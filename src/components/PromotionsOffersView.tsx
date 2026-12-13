@@ -34,8 +34,8 @@ import {
 } from '../services/promotionService';
 import { formatCurrency } from '../services/invoiceService';
 import { cleanProductCode } from '../services/excelService';
-import { CANONICAL_BRANCHES, normalizeBranchName } from '../services/branchDirectory';
-import { isAdminLevelRole } from '../services/roleAccess';
+import { CANONICAL_BRANCHES } from '../services/branchDirectory';
+import { isBranchMatch } from '../services/arabicMatchingService';
 import { ProductImage } from './ProductImage';
 
 interface PromotionsOffersViewProps {
@@ -62,18 +62,16 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
   } = useApp();
 
   const isAdminOrDev = currentUser?.role === 'admin' || currentUser?.role === 'developer';
-  const canManageOffers = ['admin', 'developer', 'branch_manager'].includes(currentUser?.role || '');
-
-  // أرصدة الفروع على كارت العرض: الإدارة العليا كل الفروع، وغيرها فرعه + أكتوبر.
-  const canSeeAllBranchStock = isAdminLevelRole(currentUser?.role);
-  const offerStockColumns = useMemo(() => {
-    if (canSeeAllBranchStock) return [...OFFER_BRANCH_STOCK_COLUMNS];
-    const ownBranch = normalizeBranchName(currentUser?.branchName);
-    return OFFER_BRANCH_STOCK_COLUMNS.filter(
-      (col) => col === 'متاح اكتوبر' || (ownBranch ? normalizeBranchName(col) === ownBranch : false)
+  // مخزون الفروع في كروت العروض: الإدارة تشوف الكل، وباقي الأدوار فرعها + أكتوبر بس.
+  const promoVisibleBranches = React.useMemo(() => {
+    if (isAdminOrDev || currentUser?.role === 'technical_support') return [...OFFER_BRANCH_STOCK_COLUMNS];
+    const mine = (OFFER_BRANCH_STOCK_COLUMNS as readonly string[]).filter(
+      (c) => c !== 'متاح اكتوبر' && Boolean(currentUser?.branchName) &&
+        isBranchMatch(c.replace('متاح ', ''), currentUser.branchName as string, { allowUnassigned: false }),
     );
-  }, [canSeeAllBranchStock, currentUser?.branchName]);
-
+    return [...mine, 'متاح اكتوبر'];
+  }, [currentUser, isAdminOrDev]);
+  const canManageOffers = ['admin', 'developer', 'branch_manager'].includes(currentUser?.role || '');
   const activeSector: 'home' | 'electrical' | 'none' = canManageSectorGate
     ? activeSectorFilter
     : effectiveSectorFilter;
@@ -619,7 +617,7 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap shrink-0">
-            {filteredPromotions.length > 0 && currentUser?.role !== 'sales_rep' && (
+            {filteredPromotions.length > 0 && (
               <button
                 type="button"
                 onClick={() => exportPromotionsToExcel(filteredPromotions)}
@@ -804,9 +802,7 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
           </div>
           <h3 className="text-base font-black text-[var(--app-text)]">لا توجد عروض مطابقة</h3>
           <p className="mt-1 text-[11px] font-bold text-[var(--tg-muted)] max-w-md">
-            {canManageOffers
-              ? 'يمكنك رفع شيت عروض جديد من Excel أو Google Sheets من زر "رفع شيت العروض" بالأعلى.'
-              : 'مفيش عروض مطابقة للفلترة الحالية — العروض المتاحة لنطاقك بتظهر هنا تلقائيًا.'}
+            يمكنك رفع شيت عروض جديد من Excel أو Google Sheets من زر "رفع شيت العروض" بالأعلى.
           </p>
         </div>
       ) : (
@@ -941,8 +937,11 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
 
                 {/* 8-Branch Stock Availability Grid */}
                 {promo.branchStocks && Object.keys(promo.branchStocks).length > 0 && (
-                  <div className="grid grid-cols-4 gap-1 text-[9.5px] bg-slate-50/90 border border-slate-200 rounded-xl p-2 dark:bg-slate-900/60 dark:border-slate-700">
-                    {offerStockColumns.map((bCol) => {
+                  <div
+                    className="grid gap-1 text-[9.5px] bg-slate-50/90 border border-slate-200 rounded-xl p-2 dark:bg-slate-900/60 dark:border-slate-700"
+                    style={{ gridTemplateColumns: `repeat(${Math.min(4, Math.max(1, promoVisibleBranches.length))}, minmax(0, 1fr))` }}
+                  >
+                    {promoVisibleBranches.map((bCol) => {
                       const qty = promo.branchStocks?.[bCol] ?? 0;
                       const available = qty > 0;
                       return (

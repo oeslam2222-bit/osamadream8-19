@@ -16,6 +16,8 @@ interface CatalogPdfModalProps {
   sector: Sector;
   branchName: string;
   getBranchStock: (p: Product) => number;
+  /** متاح أكتوبر بعد خصم الحجوزات — اختياري (الافتراضي الرصيد الخام). */
+  getOctoberStock?: (p: Product) => number;
   getImageUrl: (p: Product) => string | undefined;
   normalize: (s: string) => string;
   contactLine?: string;
@@ -36,6 +38,7 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
   sector,
   branchName,
   getBranchStock,
+  getOctoberStock = (p) => p.mainWarehouseActual || 0,
   getImageUrl,
   normalize,
   contactLine,
@@ -68,9 +71,9 @@ export const CatalogPdfModal: React.FC<CatalogPdfModalProps> = ({
     (p: Product) => {
       const branchStock = getBranchStock(p);
       if (scope === 'branch') return branchStock > 0;
-      return branchStock > 0 || (p.mainWarehouseActual || 0) > 0;
+      return branchStock > 0 || getOctoberStock(p) > 0;
     },
-    [scope, getBranchStock]
+    [scope, getBranchStock, getOctoberStock]
   );
 
   const scoped = useMemo(
