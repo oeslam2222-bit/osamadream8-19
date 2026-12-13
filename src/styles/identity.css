@@ -1,9 +1,3 @@
-:root {
-  --ds-topbar-h: 66px;
-  --ds-radius: 14px;
-  color-scheme: light;
-}
-
 /* ==========================================================================
    TANTAWY — الهوية البصرية الموحدة (Identity v1)
    --------------------------------------------------------------------------
@@ -14,6 +8,47 @@
      الموبايل/التابلت/اللاب/الويب.
    ========================================================================== */
 
+:root {
+  /* لوحة الهوية */
+  --tg-navy-950: #071726;
+  --tg-navy-900: #0a1c2c;
+  --tg-navy-800: #0b2337;
+  --tg-navy-700: #0f2b3d;
+  --tg-navy-600: #123a52;
+  --tg-blue: #2563eb;
+  --tg-blue-2: #3b82f6;
+  --tg-ink: #0f172a;
+  --tg-muted: #64748b;
+  --tg-page: #eaf2fb;
+  --tg-card: #ffffff;
+  --tg-card-2: #f6f9fe;
+  --tg-line: #dbe7f5;
+  --tg-line-strong: #c8dcf3;
+  --tg-radius: 22px;
+  --tg-radius-sm: 14px;
+  --tg-shadow: 0 10px 30px rgba(9, 30, 66, 0.08);
+  --tg-shadow-lg: 0 22px 50px rgba(9, 30, 66, 0.14);
+  --tg-grad-navy: linear-gradient(165deg, #0a1c2c 0%, #0b2337 52%, #071726 100%);
+  --tg-grad-blue: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+
+  /* توحيد توكنات التطبيق مع الهوية */
+  --app-bg: var(--tg-page);
+  --app-card: var(--tg-card);
+  --app-card-secondary: var(--tg-card-2);
+  --app-card-sub: var(--tg-card-2);
+  --app-card-hover: #eef5fd;
+  --app-text: var(--tg-ink);
+  --app-text-muted: var(--tg-muted);
+  --app-border: var(--tg-line);
+  --app-line: var(--tg-line);
+  --app-radius-card: var(--tg-radius);
+  --app-shadow-card: var(--tg-shadow);
+  --app-shadow-float: var(--tg-shadow-lg);
+
+  --ds-topbar-h: 66px;
+  --ds-radius: var(--tg-radius-sm);
+  color-scheme: light;
+}
 
 /* الفاتح افتراضيًا، ولما الوضع الليلي يتفعّل (كلاس .dark على <html>)
    بنقول للمتصفح إن الصفحة غامقة — ده بيضبط الـ autofill ومربعات
@@ -2559,3 +2594,89 @@ html.dark .tg-login__input:-webkit-autofill:focus {
   .tg-kpi-big__value { font-size: 26px; }
 }
 
+
+
+/* ───────── كارت الربط مع Dynamics 365 في صفحة الدخول ─────────
+   ستايل ثابت بس (من غير أنيميشن ولا blur) عشان مايتقلش على الموبايلات الضعيفة. */
+.tg-d365 {
+  margin: 20px 0 4px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid #bfdbfe;
+  border-inline-start: 4px solid #2563eb;
+  background: linear-gradient(135deg, #eff6ff 0%, #ecfeff 100%);
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.10);
+  text-align: start;
+}
+.tg-d365__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tg-d365__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 11px;
+  color: #ffffff;
+  background: linear-gradient(135deg, #3b82f6 0%, #0891b2 100%);
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.28);
+}
+.tg-d365__titles {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+  min-width: 0;
+}
+.tg-d365__kicker {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0e7490;
+}
+.tg-d365__title {
+  font-size: 15px;
+  font-weight: 900;
+  color: #1e3a8a;
+  letter-spacing: 0.2px;
+  text-align: start;
+}
+.tg-d365__list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+}
+.tg-d365__list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: #1e293b;
+}
+.tg-d365__list svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: #059669;
+}
+
+html.dark .tg-d365 {
+  border-color: #1e3a5f;
+  border-inline-start-color: #3b82f6;
+  background: linear-gradient(135deg, #0f2440 0%, #0b2a33 100%);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.30);
+}
+html.dark .tg-d365__kicker { color: #67e8f9; }
+html.dark .tg-d365__title { color: #dbeafe; }
+html.dark .tg-d365__list li { color: #e2e8f0; }
+html.dark .tg-d365__list svg { color: #34d399; }
+
+@media (max-width: 380px) {
+  .tg-d365 { padding: 12px 13px; }
+  .tg-d365__list li { font-size: 12px; }
+}

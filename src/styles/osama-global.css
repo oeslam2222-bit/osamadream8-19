@@ -104,3 +104,24 @@ button.bg-rose-50 {
 
 /* ---------- الوضع الليلي: ظل أخف ---------- */
 html.dark button.btn-primary, html.dark button.sc-btn, [data-theme='dark'] button.btn-primary { box-shadow: 0 6px 16px -8px rgba(0,0,0,.6); }
+
+
+/* ---------- كروت الإشعارات (غير المقروءة) بألوان كروت أسامة ---------- */
+.notif-osama {
+  --na: var(--kpi-sales-a, #1d4ed8); --nb: var(--kpi-sales, #2563eb);
+  background: linear-gradient(135deg, var(--na), var(--nb)) !important;
+  border: 0 !important; color: #fff !important;
+  box-shadow: 0 10px 22px -14px var(--nb) !important;
+}
+.notif-osama--risk { --na: var(--kpi-debt-a, #be123c);       --nb: var(--kpi-debt, #e11d48); }
+.notif-osama--warn { --na: var(--kpi-warn-a, #b45309);       --nb: var(--kpi-warn, #d97706); }
+.notif-osama--ok   { --na: var(--kpi-collection-a, #047857); --nb: var(--kpi-collection, #059669); }
+.notif-osama--info { --na: var(--kpi-sales-a, #1d4ed8);      --nb: var(--kpi-sales, #2563eb); }
+.notif-osama :is(span, p, div, button, b, strong) { color: #fff !important; }
+.notif-osama .notif-meta { opacity: .85; }
+.notif-osama .notif-icon { background: rgba(255,255,255,.18) !important; border: 0 !important; }
+.notif-osama .notif-items { background: rgba(255,255,255,.12) !important; border-color: rgba(255,255,255,.22) !important; }
+.notif-osama .notif-items > button { border-color: rgba(255,255,255,.18) !important; }
+.notif-osama .notif-items > button:hover,
+.notif-osama .notif-act:hover { background: rgba(255,255,255,.16) !important; }
+.notif-osama .notif-dot { background: #fff !important; }

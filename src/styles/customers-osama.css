@@ -31,10 +31,15 @@ button.cr-btn--legal.is-risk { background: linear-gradient(135deg, var(--kpi-deb
 button.cr-btn--legal:hover { filter: brightness(1.08); }
 .cr-btn--profile {
   color: #fff !important; border: 0 !important;
-  background: linear-gradient(135deg, var(--kpi-sales-a, #1d4ed8), var(--kpi-sales, #2563eb)) !important;
+  background: linear-gradient(135deg, var(--brand-teal, #0d9488), var(--kpi-sales, #2563eb)) !important;
   box-shadow: 0 8px 18px -8px var(--kpi-sales, #2563eb) !important;
+  transition: filter .15s ease, transform .15s ease, box-shadow .15s ease !important;
 }
 .cr-btn--profile svg { color: #fff !important; }
+.cr-btn--profile:hover { filter: brightness(1.1); transform: translateY(-1px); box-shadow: 0 12px 22px -10px var(--kpi-sales, #2563eb) !important; }
+.cr-btn--profile:active { transform: translateY(0) scale(.98); }
+.cr-btn--profile svg:last-child { transition: transform .15s ease; }
+.cr-btn--profile:hover svg:last-child { transform: translateX(-3px); }
 
 /* ===== مبيعات الأصناف: كروت الأرقام بكروت أسامة وأرقام كبيرة وواضحة ===== */
 .isp-k {

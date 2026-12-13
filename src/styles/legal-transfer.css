@@ -71,6 +71,15 @@
 }
 .lg-note svg { margin-top: 2px; }
 
+.lg-confirm {
+  display: flex; align-items: flex-start; gap: 9px; padding: 11px 13px; border-radius: 13px;
+  font-size: 12px; font-weight: 700; line-height: 1.65;
+  background: color-mix(in srgb, #dc2626 10%, var(--app-card));
+  border: 1px solid color-mix(in srgb, #dc2626 38%, var(--app-border));
+  color: var(--app-risk-text, #991b1b);
+}
+.lg-confirm svg { margin-top: 2px; flex: 0 0 auto; }
+
 .lg-ft { display: flex; gap: 8px; }
 .lg-modal .lg-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px;

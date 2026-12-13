@@ -88,6 +88,8 @@ button.vap-tab.is-on { background: #2563eb; color: #fff; }
 .vap-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; align-items: stretch; }
 a.vap-act { display: inline-flex; align-items: center; gap: 4px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--app-border, #cbd5e1); background: var(--app-card, #fff); color: var(--app-text, #0f172a); font-size: 11.5px; font-weight: 900; text-decoration: none; }
 .vap-actions .vap-go { flex: 1; margin-top: 0; min-width: 100px; }
+button.vap-act { display: inline-flex; align-items: center; gap: 4px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--app-border, #cbd5e1); background: var(--app-card, #fff); color: var(--app-text, #0f172a); font-size: 11.5px; font-weight: 900; cursor: pointer; }
+button.vap-act:hover { border-color: var(--vp-teal, #0d9488); }
 
 /* ===== تحليلات: ألوان + قرارات ===== */
 .vaa-kpi { border: 1px solid transparent; }
@@ -205,7 +207,19 @@ button.vap-reason:nth-child(2).is-on { background: var(--vp-info); border-color:
 button.vap-reason:nth-child(3).is-on { background: var(--vp-violet); border-color: var(--vp-violet); }
 button.vap-reason:nth-child(4).is-on { background: var(--vp-risk); border-color: var(--vp-risk); }
 button.vap-reason:nth-child(5).is-on { background: color-mix(in srgb, var(--app-text) 55%, var(--app-card)); border-color: transparent; }
+/* ألوان افتراضية لكل إجراء سريع — تحصيل أخضر، أمر بيع أزرق، متابعة بنفسجي، مرتجع وردي، غير متواجد كهرماني */
+button.vap-reason--collection { background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }
+button.vap-reason--collection:hover { background: #d1fae5; }
+button.vap-reason--order { background: #eff6ff; border-color: #93c5fd; color: #1e40af; }
+button.vap-reason--order:hover { background: #dbeafe; }
+button.vap-reason--followup { background: #f5f3ff; border-color: #c4b5fd; color: #5b21b6; }
+button.vap-reason--followup:hover { background: #ede9fe; }
+button.vap-reason--return { background: #fff1f2; border-color: #fda4af; color: #9f1239; }
+button.vap-reason--return:hover { background: #ffe4e6; }
+button.vap-reason--absent { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+button.vap-reason--absent:hover { background: #fef3c7; }
 a.vap-act { background: color-mix(in srgb, var(--vp-teal) 10%, var(--app-card)); border-color: color-mix(in srgb, var(--vp-teal) 35%, var(--app-border)); color: color-mix(in srgb, var(--vp-teal) 80%, var(--app-text)); }
+button.vap-act { background: color-mix(in srgb, var(--vp-teal) 10%, var(--app-card)); border-color: color-mix(in srgb, var(--vp-teal) 35%, var(--app-border)); color: color-mix(in srgb, var(--vp-teal) 80%, var(--app-text)); }
 
 /* شريط الملخص + كروت الأرقام: تلوين بالـtone زي كروت التطبيق */
 .vap-band__c, .vaa-kpi { --tone: var(--vp-info); background: linear-gradient(165deg, color-mix(in srgb, var(--tone) 14%, var(--app-card)), var(--app-card) 70%); border: 1px solid color-mix(in srgb, var(--tone) 30%, var(--app-border)); border-top: 4px solid var(--tone); color: var(--app-text); box-shadow: none; }

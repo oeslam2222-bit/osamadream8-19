@@ -69,8 +69,9 @@ html.dark .cr-card--list { background: color-mix(in srgb, var(--cr-s, #2563eb) 7
   box-sizing: content-box; padding: 4px; border-radius: 8px; background: rgba(255, 255, 255, 0.22); color: #ffffff;
 }
 .cr-card--list .cr-rows3 .cr-tile .cr-num {
-  font-size: clamp(1.05rem, 4.2vw, 1.3rem); font-weight: 800; line-height: 1.15;
-  font-variant-numeric: tabular-nums; color: #ffffff; overflow-wrap: anywhere;
+  font-size: clamp(0.95rem, 3.4vw, 1.2rem); font-weight: 800; line-height: 1.15;
+  font-variant-numeric: tabular-nums; color: #ffffff;
+  flex-wrap: nowrap; white-space: nowrap;
 }
 .cr-card--list .cr-rows3 .cr-tile .cr-num em { font-style: normal; font-size: 11px; font-weight: 700; color: rgba(255, 255, 255, 0.88); }
 .cr-card--list .cr-rows3 .cr-tile .cr-row__hint {

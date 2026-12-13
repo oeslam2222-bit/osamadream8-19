@@ -100,6 +100,12 @@
     page-break-after: auto;
   }
 
+  /* قائمة البنود بتمرّر داخليًا على الشاشة — في الطباعة تتفك كلها */
+  #invoice-print-root .einv-items-scroll {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
   /* تقرير الفواتير المدمجة: المودال غامق، فالورق كان بيطلع نص فاتح على أبيض.
      بنخفى التطبيق، ونحوّل التقرير لألوان ورقية، ونفك أي max-height/scroll. */
   body:has(#consolidated-print-root) > *:not(#consolidated-print-root) {
