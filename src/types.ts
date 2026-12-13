@@ -119,6 +119,12 @@ export interface Product {
    * `product_barcodes` ومقروء بـ service_role فقط. استخدم `hasBarcode`.
    */
   barcode?: string;
+  /**
+   * باركودات الوحدات من شيت المزامنة (باركود1 ↔ الوحده 1، باركود2 ↔ الوحده 2).
+   * بيانات **عابرة للاستيراد فقط**: تُرسل للسيرفر لتعبئة `product_barcodes`
+   * ثم تُشال قبل أي حفظ محلي أو سحابي — لا تُعرض للمندوب ولا للعميل.
+   */
+  unitBarcodes?: Array<{ barcode: string; unit: 'طقم' | 'قطعة' | 'كرتونة' }>;
   /** هل للصنف باركود معتمد؟ (علم للعرض فقط — الباركود نفسه لا يوصل للمتصفح) */
   hasBarcode?: boolean;
   /**
@@ -706,7 +712,6 @@ export interface InvoiceItem {
   productCode: string;
   unifiedCode?: string;              // الكود الموحد (#)
   color?: string;                    // لون الصنف من كتالوج المخزون
-  size?: string;                     // مقاس الصنف من كتالوج المخزون
   productName: string;
   product?: Product;                 // Reference to full product if available
   itemGroup?: string;
@@ -895,6 +900,10 @@ export interface Invoice {
   /** تتبّع أمر البيع في Dynamics بعد الرفع (يكتبه فلو مجدول — التطبيق يعرض بس). */
   d365Status?: 'open' | 'delivered' | 'invoiced' | 'canceled';
   d365StatusUpdatedAt?: string;
+  /** تأكيد الإرسال غير المتزامن: run_id الفلو + آخر فحص + بنود Dynamics المسجلة. */
+  d365RunId?: string;
+  d365Lines?: any[];
+  d365CheckedAt?: string;
 
   // — الفاتورة الصادرة فعلياً من Dynamics —
   dynamicsInvoiceNo?: string;

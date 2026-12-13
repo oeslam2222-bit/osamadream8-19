@@ -32,6 +32,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { useCart } from './context/cartContext';
 import { ThemeProvider, useTheme } from './context/themeContext';
 import { getUserAllowedTabs, getCustomPermissions, ALL_AVAILABLE_TABS, UserPermissionOverride } from './services/permissionService';
+import { canSeeD365OpenSyncUI } from './services/d365FeatureFlags';
 import { EncouragementProvider } from './components/EncouragementSystem';
 import { InvoiceProvider } from './context/invoiceContext';
 import { CustomerProvider } from './context/customerContext';
@@ -42,31 +43,33 @@ export const ROLE_ALLOWED_TABS: Record<UserRole, string[]> = {
   developer: [
     'home', 'catalog', 'offers', 'promotions', 'customer_item_sales', 'all_customers', 'customers', 'reps',
     'dashboard', 'product_sales', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
-    'excel', 'users', 'guide', 'permissions', 'audit_log', 'legal_advisor', 'pending_sync'
+    'excel', 'users', 'guide', 'permissions', 'audit_log', 'legal_advisor', 'pending_sync', 'd365_audit', 'd365_open'
   ],
   admin: [
     'home', 'catalog', 'offers', 'promotions', 'customer_item_sales', 'all_customers', 'customers', 'reps',
     'dashboard', 'product_sales', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
-    'users', 'guide', 'permissions', 'audit_log', 'legal_advisor', 'pending_sync'
+    'users', 'guide', 'permissions', 'audit_log', 'legal_advisor', 'pending_sync', 'd365_open'
   ],
+  // صفحة الفريق/المستخدمين مش من اختصاص مدير الفرع أو المشرف — للإدارة والمطور/الدعم الفني بس.
   branch_manager: [
     'home', 'catalog', 'offers', 'promotions', 'customer_item_sales', 'all_customers', 'customers', 'reps',
-    'dashboard', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
-    'users', 'guide', 'pending_sync'
+    'dashboard', 'product_sales', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
+    'guide', 'pending_sync', 'd365_open'
   ],
   supervisor: [
     'home', 'catalog', 'offers', 'promotions', 'customer_item_sales', 'all_customers', 'customers', 'reps',
-    'dashboard', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
-    'users', 'pending_sync'
+    'dashboard', 'product_sales', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
+    'pending_sync', 'd365_open'
   ],
   sales_rep: [
     'home', 'catalog', 'offers', 'promotions', 'customer_item_sales', 'all_customers', 'customers',
-    'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers', 'pending_sync'
+    'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers', 'pending_sync', 'd365_open'
   ],
+  // المطور والدعم الفني دور واحد مدمج — نفس التابات بالظبط.
   technical_support: [
     'home', 'catalog', 'offers', 'promotions', 'customer_item_sales', 'all_customers', 'customers', 'reps',
     'dashboard', 'product_sales', 'targets', 'collection', 'visits', 'invoices', 'returns', 'returns_customers',
-    'excel', 'users', 'guide', 'permissions', 'pending_sync'
+    'excel', 'users', 'guide', 'permissions', 'audit_log', 'legal_advisor', 'pending_sync', 'd365_audit', 'd365_open'
   ],
   legal_advisor: ["home", "legal_advisor", "pending_sync"],
   // أمين المخزن: شاشة الفواتير للتجهيز والتسليم + المرتجعات
@@ -119,6 +122,8 @@ const SupervisorDashboard = lazyNamed(() => import('./components/SupervisorDashb
 const OrdersPipelineView = lazyNamed(() => import('./components/OrdersPipelineView'), 'OrdersPipelineView');
 const ExcelImportExport = lazyNamed(() => import('./components/ExcelImportExport'), 'ExcelImportExport');
 const UserManager = lazyNamed(() => import('./components/UserManager'), 'UserManager');
+const D365AuditPage = lazyNamed(() => import('./components/D365AuditPage'), 'D365AuditPage');
+const D365OpenOrdersPage = lazyNamed(() => import('./components/D365OpenOrdersPage'), 'D365OpenOrdersPage');
 const SystemWorkflowGuide = lazyNamed(() => import('./components/SystemWorkflowGuide'), 'SystemWorkflowGuide');
 const VisitsDashboard = lazyNamed(() => import('./components/VisitsDashboard'), 'VisitsDashboard');
 const CollectionCommandCenter = lazyNamed(() => import('./components/CollectionCommandCenter'), 'CollectionCommandCenter');
@@ -260,19 +265,42 @@ const MainLayout: React.FC = () => {
     return () => { active = false; document.removeEventListener('visibilitychange', onVisible); window.clearInterval(timer); };
   }, [isAuthenticated, currentUser?.id]);
 
+  // تنقّل من مودال الفاتورة لصفحة مطابقة Dynamics (اختيار الطلبية بيتم عبر localStorage).
+  useEffect(() => {
+    const onNavAudit = () => setActiveTab('d365_audit');
+    const onNavOrders = () => setActiveTab('invoices');
+    window.addEventListener('tantawy:navigate-audit', onNavAudit as EventListener);
+    window.addEventListener('tantawy:navigate-orders', onNavOrders as EventListener);
+    return () => {
+      window.removeEventListener('tantawy:navigate-audit', onNavAudit as EventListener);
+      window.removeEventListener('tantawy:navigate-orders', onNavOrders as EventListener);
+    };
+  }, [setActiveTab]);
+
   const allowedTabs = useMemo(() => {
     if (!currentUser) return ['home'];
+    // قفل صارم: تاب «الفريق/المستخدمين» للإدارة والمطور/الدعم الفني فقط —
+    // حتى لو فيه override صلاحيات مخزّن بيمنحها لمدير فرع/مشرف، بتتشال هنا.
+    const canSeeUsersTab =
+      currentUser.role === 'admin' || currentUser.role === 'developer' || currentUser.role === 'technical_support';
+    // تاب مطابقة Dynamics للمطور/الدعم الفني بس — حتى الأدمن ما يشوفوش.
+    const canSeeAuditTab = currentUser.role === 'developer' || currentUser.role === 'technical_support';
+    // متابعة طلبيات Dynamics المفتوحة: للأدوار التشغيلية الستة بس (مش مخزن/قانوني).
+    // متابعة Dynamics مخفية مؤقتًا لحد اختبار دورة أمر بيع حقيقية — المطور بس (d365FeatureFlags).
+    const canSeeOpenSyncTab = canSeeD365OpenSyncUI(currentUser.role);
+    const stripUsersTab = (tabs: string[]): string[] =>
+      tabs.filter((t) => (t !== 'users' || canSeeUsersTab) && (t !== 'd365_audit' || canSeeAuditTab) && (t !== 'd365_open' || canSeeOpenSyncTab));
     // شاشة الإعدادات متاحة لكل الأدوار (بيانات الحساب والفروع والإشعارات)
     if (currentUser.role === 'admin' || currentUser.role === 'developer') {
       // الإكسل/رفع البيانات للمطوّر والدعم الفني فقط — الإدارة بتتابع وتعتمد
-      const tabs = currentUser.role === 'developer' ? ROLE_ALLOWED_TABS.developer : ROLE_ALLOWED_TABS.developer.filter((t) => t !== 'excel');
+      const tabs = currentUser.role === 'developer' ? ROLE_ALLOWED_TABS.developer : ROLE_ALLOWED_TABS.developer.filter((t) => t !== 'excel' && t !== 'd365_audit');
       return Array.from(new Set([...tabs, 'settings']));
     }
     // أمين المخزن: صفحة المرتجعات فقط (+ الإعدادات لبيانات الحساب). أي إضافة من مركز الصلاحيات بتتطبق ما عدا الرئيسية.
     if (currentUser.role === 'warehouse_keeper') {
       const ov = customPermissionOverrides.find((o) => o.userId === currentUser.id);
       const extra = ov && Array.isArray(ov.allowedTabs) ? ov.allowedTabs.filter((t) => t !== 'home' && t !== 'pending_sync') : [];
-      return Array.from(new Set(['home', 'returns', 'settings', ...extra]));
+      return stripUsersTab(Array.from(new Set(['home', 'returns', 'settings', ...extra])));
     }
     const baseTabs = ROLE_ALLOWED_TABS[currentUser.role] || ROLE_ALLOWED_TABS.sales_rep || ['home'];
     const override = customPermissionOverrides.find((o) => o.userId === currentUser.id);
@@ -281,9 +309,9 @@ const MainLayout: React.FC = () => {
       // أي شاشة تانية مش في المركز (زي الإعدادات) بتفضل على حسب الدور.
       const managed = new Set(ALL_AVAILABLE_TABS.map((t) => t.id));
       const unmanaged = baseTabs.filter((t) => !managed.has(t));
-      return Array.from(new Set([...unmanaged, ...override.allowedTabs, 'home', 'settings', 'pending_sync']));
+      return stripUsersTab(Array.from(new Set([...unmanaged, ...override.allowedTabs, 'home', 'settings', 'pending_sync'])));
     }
-    return Array.from(new Set([...baseTabs, 'settings', 'pending_sync']));
+    return stripUsersTab(Array.from(new Set([...baseTabs, 'settings', 'pending_sync'])));
   }, [currentUser, customPermissionOverrides]);
 
   // Restore user-scoped tab on account switch and keep localStorage synced
@@ -590,7 +618,6 @@ const MainLayout: React.FC = () => {
                 <DreamDeliveryDashboard
                   onNavigate={handleDashboardNavigate}
                   onNewOrder={() => setIsOrderModalOpen(true)}
-                  canViewProductSales={allowedTabs.includes('product_sales')}
                 />
               )}
             </TabPane>
@@ -730,6 +757,18 @@ const MainLayout: React.FC = () => {
           {openTabs.has('users') && allowedTabs.includes('users') && (
             <TabPane hidden={activeTab !== 'users'}>
               <UserManager />
+            </TabPane>
+          )}
+
+          {openTabs.has('d365_audit') && allowedTabs.includes('d365_audit') && (
+            <TabPane hidden={activeTab !== 'd365_audit'}>
+              <D365AuditPage />
+            </TabPane>
+          )}
+
+          {openTabs.has('d365_open') && allowedTabs.includes('d365_open') && (
+            <TabPane hidden={activeTab !== 'd365_open'}>
+              <D365OpenOrdersPage />
             </TabPane>
           )}
 
