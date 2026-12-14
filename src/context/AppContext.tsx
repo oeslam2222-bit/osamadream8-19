@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CartContext } from './cartContext';
 import { COMPANY_INFO, INITIAL_AUDIT_LOGS, INITIAL_BRANCHES, INITIAL_USERS } from '../data/mockData';
-import { inferCustomerSector, BRANCHES } from '../data/branchDefinitions';
+import { inferCustomerSector, inferSectorFromBranchName, inferSectorFromText, BRANCHES } from '../data/branchDefinitions';
 import { DEFAULT_CLOUDINARY_CONFIG, normalizeCloudinaryConfig } from '../services/cloudinaryService';
 import { clearCachedImages } from '../services/imageCacheService';
 import { idbClear, idbDelete, idbGet, idbSet, debouncedIdbSet, cancelPendingIdbWrite, safeLocalStorageSet, isStorageQuotaExceeded, setQuotaReclaimer } from '../services/storageService';
@@ -273,7 +273,7 @@ import {
   runSingleFlight,
 } from '../services/offlineSyncHelpers';
 import { currentUserRef } from '../services/currentUserRef';
-import { normalizeSectorValue } from '../services/sectorResolver';
+import { normalizeSectorValue, userMatchesSector } from '../services/sectorResolver';
 
 /**
  * القطاع الفعّال للمستخدم. `'none'` = حساب مبيعات بلا قطاع معيّن → محجوب عن
@@ -9970,6 +9970,27 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     return items.filter((item) => matchesSector(item.sector || resolveItemSector?.(item), effectiveSector));
   };
 
+  /**
+   * قطاع سجل (فاتورة / زيارة) مبني على بياناته المنسوخة.
+   *
+   * السطور المستوردة بتاخد sector='home' افتراضي حتى لو الفرع أو المندوب
+   * كهرباء، فاسم الفرع/المندوب هو الفيصل — نفس قاعدة العملاء.
+   */
+  const resolveRecordSector = (
+    record: { sector?: string; branchName?: string; repName?: string },
+    customer?: Customer
+  ): string | undefined => {
+    const explicit = record.sector || customer?.sector;
+    if (explicit === 'both' || explicit === 'all') return explicit;
+    const fromBranch = inferSectorFromBranchName(record.branchName || customer?.branchName);
+    const fromRep = inferSectorFromText(
+      `${record.repName || ''} ${customer?.repName || ''} ${customer?.salesRepName || ''}`
+    );
+    if (fromBranch === 'electrical' || fromRep === 'electrical') return 'electrical';
+    if (explicit === 'electrical' || explicit === 'home') return explicit;
+    return fromBranch || fromRep;
+  };
+
   // --- Role-Based Data Visibility (STRICT PRIVACY & BRANCH ISOLATION) ---
   // The allowed invoice set is resolved once per real data/permission change, then
   // exposed through a stable getter (same pattern as visibleVisits below). Every
@@ -9992,7 +10013,10 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
       const byReference = customersByReference.get(reference);
       const byUniqueName = customersByName.get(normalizeArabicText(invoice.customerName || ''));
       const customer = byReference || (byUniqueName?.length === 1 ? byUniqueName[0] : undefined);
-      return invoice.sector || customer?.sector;
+      return resolveRecordSector(
+        { sector: invoice.sector, branchName: invoice.branchName, repName: invoice.repName },
+        customer
+      );
     });
 
     // Admin & Developer: Full oversight, filtered by branch selector if selected
@@ -10143,7 +10167,10 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
     const effectiveSector = resolveEffectiveSector(currentUser, activeSectorFilter);
     const isSectorAllowed = (visit: CustomerVisit): boolean => {
       const customer = customersByReference.get(visit.customerId || '') || customersByReference.get(visit.customerCode || '');
-      return matchesSector(visit.sector || customer?.sector, effectiveSector);
+      return matchesSector(
+        resolveRecordSector({ sector: visit.sector, branchName: visit.branchName, repName: visit.repName }, customer),
+        effectiveSector
+      );
     };
 
       // Admin & Developer: Full oversight across branches, filtered by selected branch if set
@@ -10970,9 +10997,12 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
 
   const getSupervisorsInBranch = (branchName?: string): User[] => {
     const targetBranch = branchName || currentUser?.branchName;
+    // حسابات القطاع الواحد ما تشوفش مشرفي القطاع التاني حتى لو نفس الفرع.
+    const sectorScope = !canManageSectorGate && effectiveSectorFilter !== 'none' ? effectiveSectorFilter : null;
   return users.filter(
   u => u.role === 'supervisor' &&
   u.approvalStatus === 'active' &&
+  (!sectorScope || userMatchesSector(u, sectorScope)) &&
   (!targetBranch || isBranchMatch(u.branchName, targetBranch, { allowUnassigned: false }))
   );
   };
