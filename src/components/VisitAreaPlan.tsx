@@ -157,25 +157,46 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
     });
   }, [isRep, allPlans, date, currentUser?.id]);
 
+  /**
+   * المشرف بيشوف مناديبه هو بس — مش كل مناديب الفرع.
+   * الربط supervisorId، ولو مش متسجل بنطابق اسم المشرف.
+   * لو مفيش ولا مندوب مربوط، بنسيبه على نطاق الفرع عشان الشاشة ما تفضاش.
+   */
+  const supervisedRepIds = useMemo(() => {
+    if (role !== 'supervisor') return null;
+    const myId = currentUser?.id;
+    const myName = normalizeArabicText(currentUser?.name || '');
+    const ids = new Set((users || []).filter((u: any) => {
+      if (u.role !== 'sales_rep') return false;
+      if (myId && u.supervisorId === myId) return true;
+      return Boolean(!u.supervisorId && myName && normalizeArabicText(u.supervisorName || '') === myName);
+    }).map((u: any) => String(u.id)));
+    return ids.size > 0 ? ids : null;
+  }, [role, users, currentUser?.id, currentUser?.name]);
+
   const myPlans = useMemo(() => {
     if (isRep) return plans.filter((p) => p.rep_id === currentUser?.id);
-    if (!effectiveSector) return plans;
+    const scoped = supervisedRepIds;
+    const inScope = (p: AreaPlan) => !scoped || scoped.has(String(p.rep_id));
+    if (!effectiveSector) return plans.filter(inScope);
     const sectorById = new Map((users || []).map((u: any) => [u.id, String(u.sector || '')]));
     const sectorByName = new Map((users || []).map((u: any) => [normalizeArabicText(u.name || ''), String(u.sector || '')]));
     return plans.filter((p) => {
+      if (!inScope(p)) return false;
       const s = sectorById.get(p.rep_id) ?? sectorByName.get(normalizeArabicText(p.rep_name || ''));
       return repSectorMatches(s, p.rep_name);
     });
-  }, [plans, isRep, currentUser?.id, users, effectiveSector]);
+  }, [plans, isRep, currentUser?.id, users, effectiveSector, supervisedRepIds]);
 
   const repOptions = useMemo(() => {
     const branch = normalizeArabicText(currentUser?.branchName || '');
     return (users || [])
       .filter((u) => u.role === 'sales_rep')
       .filter((u) => role === 'admin' || role === 'developer' || normalizeArabicText(u.branchName || '') === branch)
+      .filter((u) => !supervisedRepIds || supervisedRepIds.has(String(u.id)))
       .filter((u) => repSectorMatches((u as any).sector, (u as any).name))
       .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ar'));
-  }, [users, role, currentUser?.branchName, effectiveSector]);
+  }, [users, role, currentUser?.branchName, effectiveSector, supervisedRepIds]);
 
   // عملاء المندوب المختار (لو مفيش مندوب مختار: كل العملاء الظاهرين)
   const poolForForm = useMemo(() => {
