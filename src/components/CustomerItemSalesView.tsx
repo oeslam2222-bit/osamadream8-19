@@ -279,7 +279,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
         .filter((u) => {
           if (u.supervisorId === currentUser.id) return true;
           // ربط بالاسم فقط للمناديب اللي ما عندهم supervisorId
-          return !u.supervisorId && myNorm && normalizeArabicText(u.supervisorName || '') === normalizeArabicText(currentUser.name || '');
+          return !u.supervisorId && normalizeArabicText(u.supervisorName || '') === normalizeArabicText(currentUser.name || '');
         })
         .flatMap((u) => {
           const fn = cleanName(u.name);

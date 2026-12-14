@@ -157,6 +157,13 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
     () => (Math.floor(new Date().getMonth() / 3) + 1) as 1 | 2 | 3 | 4
   );
   const [selectedRepYear, setSelectedRepYear] = useState<number | 'all'>('all');
+  /* فلتر مستقل لبطاقة «أعلى 10 مناديب» */
+  const [top10PeriodMode, setTop10PeriodMode] = useState<'all' | 'month' | 'quarter'>('all');
+  const [top10Month, setTop10Month] = useState<number>(() => new Date().getMonth() + 1);
+  const [top10Quarter, setTop10Quarter] = useState<1 | 2 | 3 | 4>(
+    () => (Math.floor(new Date().getMonth() / 3) + 1) as 1 | 2 | 3 | 4
+  );
+  const [top10Year, setTop10Year] = useState<number | 'all'>('all');
   const [visibleCustomersCount, setVisibleCustomersCount] = useState(12);
   const [visibleRepsCount, setVisibleRepsCount] = useState(5);
   const [openCustomerId, setOpenCustomerId] = useState<string | null>(null);
@@ -377,11 +384,51 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
 
   const displayedReps = useMemo(() => filteredReps.slice(0, visibleRepsCount), [filteredReps, visibleRepsCount]);
 
-  /* ---------- تحليلات المناديب: توب 10 + دونات حصة المبيعات + منحنى شهري ---------- */
+  /* ---------- تحليلات المناديب: توب 10 + دونات حصة المبيعات + منحنى شهري ----------
+   * فلتر مستقل (top10PeriodMode/Month/Quarter/Year) حتى لا يتأثر بفلتر جدول المناديب. */
+  const top10PeriodLabel = useMemo(() => {
+    const yearSuffix = top10Year === 'all' ? '' : ` ${top10Year}`;
+    if (top10PeriodMode === 'month') return `${MONTHS_AR[top10Month - 1]}${yearSuffix}`;
+    if (top10PeriodMode === 'quarter') return `Q${top10Quarter} (${QUARTER_MONTHS[top10Quarter].map((m) => MONTHS_AR[m - 1]).join(' - ')})${yearSuffix}`;
+    return top10Year === 'all' ? 'كل الفترات' : `سنة ${top10Year}`;
+  }, [top10PeriodMode, top10Month, top10Quarter, top10Year]);
+
+  const matchesTop10Period = (t: TargetRecord): boolean => {
+    if (top10Year !== 'all' && Number(t.year) !== top10Year) return false;
+    const m = Number(t.month);
+    if (top10PeriodMode === 'month') return m === top10Month;
+    if (top10PeriodMode === 'quarter') return QUARTER_MONTHS[top10Quarter].includes(m);
+    return true;
+  };
+
   const repAnalytics = useMemo(() => {
-    const top10 = filteredReps.slice(0, 10);
+    type T10 = { repKey: string; repName: string; salesAchieved: number; monthlySales: Record<string, number>; monthlyCollection: Record<string, number> };
+    const map = new Map<string, T10>();
+    let totalSales = 0;
+
+    for (const t of allTargets) {
+      if (normalizeRepName(t.repName) === UNKNOWN_REP_NAME) continue;
+      if (!matchesTop10Period(t)) continue;
+      const repName = normalizeRepName(t.repName);
+      const repKey = repMatchKey(repName) || repName;
+      let entry = map.get(repKey);
+      if (!entry) {
+        entry = { repKey, repName, salesAchieved: 0, monthlySales: {}, monthlyCollection: {} };
+        map.set(repKey, entry);
+      }
+      const v = Number(t.salesAchieved || 0);
+      entry.salesAchieved += v;
+      totalSales += v;
+      const y = String(t.year);
+      const m = String(t.month).padStart(2, '0');
+      const monthKey = `${y}-${m}`;
+      entry.monthlySales[monthKey] = (entry.monthlySales[monthKey] || 0) + v;
+      entry.monthlyCollection[monthKey] = (entry.monthlyCollection[monthKey] || 0) + Number(t.collectionAchieved || 0);
+    }
+
+    const sorted = Array.from(map.values()).sort((a, b) => b.salesAchieved - a.salesAchieved);
+    const top10 = sorted.slice(0, 10);
     const leader = top10[0];
-    const totalSales = filteredReps.reduce((s, r) => s + r.salesAchieved, 0);
 
     const donut = top10.slice(0, 5).map((r) => ({ name: r.repName, value: r.salesAchieved }));
     const othersValue = totalSales - donut.reduce((s, d) => s + d.value, 0);
@@ -396,7 +443,7 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
     }));
 
     return { top10, leader, totalSales, donut, line };
-  }, [filteredReps]);
+  }, [allTargets, top10PeriodMode, top10Month, top10Quarter, top10Year]);
 
   /* ---------- الشؤون القانونية: إحالة العميل + تتبع القضايا ---------- */
   const [legalCases, setLegalCases] = useState<LegalCase[]>([]);
@@ -1254,11 +1301,71 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
                     <h3 className="text-sm font-black text-slate-900">أعلى 10 مناديب في المبيعات</h3>
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-black">
-                    <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200">{activePeriodLabel}</span>
+                    <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200">{top10PeriodLabel}</span>
                     {selectedBranch !== 'الكل' && (
                       <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">فرع: {selectedBranch}</span>
                     )}
                   </div>
+                </div>
+                {/* فلتر مستقل لبطاقة أعلى 10 */}
+                <div className="flex flex-wrap items-center gap-2 mb-3 pb-2 border-b border-slate-100">
+                  <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200 gap-1">
+                    {[
+                      { key: 'all' as const, label: 'كل الفترات' },
+                      { key: 'month' as const, label: 'بالشهر' },
+                      { key: 'quarter' as const, label: 'ربع سنوي' },
+                    ].map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => setTop10PeriodMode(item.key)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition cursor-pointer whitespace-nowrap ${
+                          top10PeriodMode === item.key
+                            ? 'bg-[#0F2B38] text-white shadow-xs'
+                            : 'text-slate-700 hover:bg-white'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                  {top10PeriodMode === 'month' && (
+                    <select
+                      value={top10Month}
+                      onChange={(e) => setTop10Month(Number(e.target.value))}
+                      aria-label="اختيار الشهر (أعلى 10)"
+                      className="bg-[var(--app-card-secondary)] border border-[var(--tg-line)] rounded-xl px-2 py-1 text-[11px] font-black text-[var(--app-text)] cursor-pointer focus:outline-none"
+                    >
+                      {MONTHS_AR.map((mName, idx) => (
+                        <option key={mName} value={idx + 1}>{mName}</option>
+                      ))}
+                    </select>
+                  )}
+                  {top10PeriodMode === 'quarter' && (
+                    <select
+                      value={top10Quarter}
+                      onChange={(e) => setTop10Quarter(Number(e.target.value) as 1 | 2 | 3 | 4)}
+                      aria-label="اختيار الربع (أعلى 10)"
+                      className="bg-[var(--app-card-secondary)] border border-[var(--tg-line)] rounded-xl px-2 py-1 text-[11px] font-black text-[var(--app-text)] cursor-pointer focus:outline-none"
+                    >
+                      {([1, 2, 3, 4] as const).map((q) => (
+                        <option key={q} value={q}>{QUARTER_LABELS[q]}</option>
+                      ))}
+                    </select>
+                  )}
+                  {repYearOptions.length > 0 && (
+                    <select
+                      value={top10Year}
+                      onChange={(e) => setTop10Year(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+                      aria-label="اختيار السنة (أعلى 10)"
+                      className="bg-[var(--app-card-secondary)] border border-[var(--tg-line)] rounded-xl px-2 py-1 text-[11px] font-black text-[var(--app-text)] cursor-pointer focus:outline-none"
+                    >
+                      <option value="all">كل السنوات</option>
+                      {repYearOptions.map((y) => (
+                        <option key={y} value={y}>{y}</option>
+                      ))}
+                    </select>
+                  )}
                 </div>
                 <div className="space-y-2.5">
                   {repAnalytics.top10.map((rep, i) => {
