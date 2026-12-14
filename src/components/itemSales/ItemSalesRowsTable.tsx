@@ -69,7 +69,8 @@ const resolveCustomerName = (
 export const aggregateItemSalesRows = (
   records: CustomerItemSaleRecord[],
   resolveSector: (record: CustomerItemSaleRecord) => SectorKey,
-  customerNameByCode?: Map<string, string>
+  customerNameByCode?: Map<string, string>,
+  resolveFamily: (record: CustomerItemSaleRecord) => string = resolveItemGroup
 ): AggregatedItemSalesRow[] => {
   const grouped = new Map<string, AggregatedItemSalesRow>();
 
@@ -83,7 +84,7 @@ export const aggregateItemSalesRows = (
       const itemCode = (unifiedCode && looksLikeItemCode(unifiedCode) ? unifiedCode : baseCode || unifiedCode) || '—';
       const itemName = String(record.itemName || record.itemCode || '').trim() || 'صنف غير محدد';
       const family =
-        String(resolveItemGroup(record) || record.familyDimension || record.itemGroup || '').trim() ||
+        String(resolveFamily(record) || record.familyDimension || record.itemGroup || '').trim() ||
         'عام';
       const sector = resolveSector(record);
       // الفرع والمندوب من قاعدة العملاء (linked*) مع fallback لبيانات الشيت
@@ -163,15 +164,16 @@ export const downloadItemSalesRowsCsv = (
 export const ItemSalesRowsTable: React.FC<ItemSalesRowsTableProps> = ({
   records,
   resolveSector,
-  customerNameByCode
+  customerNameByCode,
+  resolveFamily
 }) => {
   const [query, setQuery] = useState('');
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const [virtualRange, setVirtualRange] = useState<VirtualRangeInfo>({ start: 0, end: 0, total: 0 });
 
   const rows = useMemo(
-    () => aggregateItemSalesRows(records, resolveSector, customerNameByCode),
-    [records, resolveSector, customerNameByCode]
+    () => aggregateItemSalesRows(records, resolveSector, customerNameByCode, resolveFamily),
+    [records, resolveSector, customerNameByCode, resolveFamily]
   );
 
   const filtered = useMemo(() => {

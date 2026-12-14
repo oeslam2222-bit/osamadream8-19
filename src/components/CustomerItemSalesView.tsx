@@ -48,8 +48,8 @@ import {
   buildPeriodTotals,
   buildProductFamilyLookup,
   buildRepPerformance,
+  createFamilyResolver,
   growthPct,
-  resolveItemGroup,
   resolveProductFamily
 } from '../services/itemSalesAnalytics';
 import {
@@ -169,6 +169,15 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   const resolveCatalogFamily = React.useCallback(
     (code?: string, name?: string): string | undefined =>
       resolveProductFamily(catalogFamilyLookup.find({ itemCode: code, itemName: name } as CustomerItemSaleRecord)) || undefined,
+    [catalogFamilyLookup]
+  );
+
+  /**
+   * العائلة المعروضة في الصفحة: عائلة الشيت الأول، ولو «عام» بنجيبها من
+   * عائلة الصنف في الكتالوج بدل ما تفضل عامة.
+   */
+  const resolveSaleFamily = React.useMemo(
+    () => createFamilyResolver(catalogFamilyLookup),
     [catalogFamilyLookup]
   );
 
@@ -774,10 +783,10 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   /** كل الفلاتر ما عدا الشهر — أساس حساب المقارنة الشهرية. */
   const baseSales = useMemo(() => {
     return rbacSales.filter((record) => {
-      if (dGroup !== 'all' && resolveItemGroup(record) !== dGroup) return false;
+      if (dGroup !== 'all' && resolveSaleFamily(record) !== dGroup) return false;
       if (dRep !== 'all' && record.repName !== dRep) return false;
       if (dWarehouse !== 'all' && resolveItemSaleBranch(record) !== dWarehouse) return false;
-      if (dFamily !== 'all' && resolveItemGroup(record) !== dFamily) return false;
+      if (dFamily !== 'all' && resolveSaleFamily(record) !== dFamily) return false;
       if (
         dItem !== 'all' &&
         (record.unifiedCode || record.itemCode || '').trim() !== dItem
@@ -920,7 +929,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     for (const record of monthScopedSales) {
       if (!matchesSearchFilter(record)) continue;
 
-      const group = resolveItemGroup(record);
+      const group = resolveSaleFamily(record);
       const branch = resolveItemSaleBranch(record);
       const code = (record.unifiedCode || record.itemCode || '').trim();
 
@@ -945,7 +954,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   }, [
     monthScopedSales,
     matchesSearchFilter,
-    resolveItemGroup,
+    resolveSaleFamily,
     resolveItemSaleBranch,
     dGroup,
     dRep,
@@ -1049,9 +1058,9 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   const groupMix = useMemo(
     () =>
       activeView === 'overview'
-        ? buildGroupInsights(filteredSales)
+        ? buildGroupInsights(filteredSales, 6, resolveSaleFamily)
         : { groups: [], totalAmount: 0, totalItems: 0, totalQuantity: 0 },
-    [activeView, filteredSales]
+    [activeView, filteredSales, resolveSaleFamily]
   );
 
   const itemRankingsBundle = useMemo(
@@ -1117,7 +1126,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
       const amt = Number(r.amount) || 0;
       const itemKey = String(r.unifiedCode || r.itemCode || r.itemName || '').trim() || `item-${r.id || ''}`;
       const itemName = String(r.itemName || r.definitions || r.itemCode || 'صنف غير محدد').trim();
-      const family = String(resolveItemGroup(r) || r.familyDimension || r.itemGroup || '').trim() || 'عام';
+      const family = String(resolveSaleFamily(r) || r.familyDimension || r.itemGroup || '').trim() || 'عام';
       const branch = resolveItemSaleBranch(r);
 
       const iCur = itemMap.get(itemKey) || { key: itemKey, name: itemName, months: {}, totalQty: 0, totalAmount: 0 };
@@ -1154,7 +1163,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
       branchItems: Array.from(branchItemMap.values()).sort((a, b) => b.totalAmount - a.totalAmount),
       branchFamilies: Array.from(branchFamMap.values()).sort((a, b) => b.totalAmount - a.totalAmount),
     };
-  }, [activeView, summaryOnlyMode, showDetailedPivots, filteredSales, resolveItemSaleBranch]);
+  }, [activeView, summaryOnlyMode, showDetailedPivots, filteredSales, resolveItemSaleBranch, resolveSaleFamily]);
 
   const analysisMonths = monthlyPivots.months;
   const itemSalesByMonthPivot = monthlyPivots.items;
@@ -1180,7 +1189,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
         cur.quantity += quantity;
         monthMap.set(month, cur);
       }
-      const family = String(resolveItemGroup(r) || r.familyDimension || r.itemGroup || '').trim() || 'عام';
+      const family = String(resolveSaleFamily(r) || r.familyDimension || r.itemGroup || '').trim() || 'عام';
       const f = familyMap.get(family) || { family, amount: 0, quantity: 0, monthly: {} as Record<number, number> };
       f.amount += amount;
       f.quantity += quantity;
@@ -1192,7 +1201,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
       byMonth: Array.from(monthMap.values()).sort((a, b) => a.month - b.month),
       byFamily: Array.from(familyMap.values()).sort((a, b) => b.amount - a.amount)
     };
-  }, [filteredSales, selectedRep]);
+  }, [filteredSales, selectedRep, resolveSaleFamily]);
 
   const repPerformance = useMemo(
     () => (activeView === 'overview' ? buildRepPerformance(filteredSales, 6) : []),
@@ -2138,6 +2147,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
             records={filteredSales}
             resolveSector={resolveItemSaleSector}
             resolveBranch={resolveItemSaleBranch}
+            resolveFamily={resolveSaleFamily}
           />
 
           {canManageData && (

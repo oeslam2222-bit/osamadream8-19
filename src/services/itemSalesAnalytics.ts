@@ -167,6 +167,26 @@ export function resolveItemGroup(record: CustomerItemSaleRecord): string {
   return 'عام';
 }
 
+/**
+ * resolver للعائلة: الشيت الأول، ولو القيمة عامة («عام») بنجيب عائلة الصنف
+ * من الكتالوج بالكود/الكود الموحد/الاسم. فيه كاش عشان مئات آلاف الصفوف.
+ */
+export function createFamilyResolver(lookup: ReturnType<typeof buildProductFamilyLookup>) {
+  const cache = new Map<string, string>();
+  return (record: CustomerItemSaleRecord): string => {
+    const fromSheet = resolveItemGroup(record);
+    if (!isGenericFamilyValue(fromSheet)) return fromSheet;
+    const key = `${record.itemCode || ''}|${record.unifiedCode || ''}|${record.itemName || ''}`;
+    const cached = cache.get(key);
+    if (cached !== undefined) return cached;
+    const fromCatalog = resolveProductFamily(lookup.find(record));
+    const resolved = fromCatalog && !isGenericFamilyValue(fromCatalog) ? fromCatalog : fromSheet || 'عام';
+    if (cache.size > 200000) cache.clear();
+    cache.set(key, resolved);
+    return resolved;
+  };
+}
+
 export const growthPct = (current: number, previous: number): number | null =>
   previous > 0 ? ((current - previous) / previous) * 100 : null;
 
@@ -193,7 +213,8 @@ export interface GroupMixResult {
 
 export function buildGroupInsights(
   records: CustomerItemSaleRecord[],
-  maxSlices = 6
+  maxSlices = 6,
+  resolveFamily: (record: CustomerItemSaleRecord) => string = resolveItemGroup
 ): GroupMixResult {
   const map = new Map<
     string,
@@ -201,7 +222,7 @@ export function buildGroupInsights(
   >();
 
   records.forEach((record) => {
-    const name = resolveItemGroup(record);
+    const name = resolveFamily(record);
     const entry =
       map.get(name) ||
       { amount: 0, quantity: 0, items: new Set<string>(), customers: new Set<string>() };

@@ -3,6 +3,7 @@ import React, { useMemo } from 'react';
 import { formatCurrency } from '../../services/invoiceService';
 import { CANONICAL_BRANCHES, UNKNOWN_BRANCH } from '../../services/branchDirectory';
 import type { CustomerItemSaleRecord } from '../../types';
+import { resolveItemGroup } from '../../services/itemSalesAnalytics';
 import { CardShell, ChartEmpty } from './ItemSalesPrimitives';
 
 type SectorKey = 'home' | 'electrical';
@@ -11,6 +12,8 @@ interface ItemSalesExecutiveCardsProps {
   records: CustomerItemSaleRecord[];
   resolveSector: (record: CustomerItemSaleRecord) => SectorKey;
   resolveBranch: (record: CustomerItemSaleRecord) => string;
+  /** عائلة الصنف للعرض — الافتراضي من الشيت نفسه. */
+  resolveFamily?: (record: CustomerItemSaleRecord) => string;
 }
 
 interface Bucket {
@@ -66,7 +69,8 @@ const ShareRow: React.FC<{
 export const ItemSalesExecutiveCards: React.FC<ItemSalesExecutiveCardsProps> = ({
   records,
   resolveSector,
-  resolveBranch
+  resolveBranch,
+  resolveFamily = resolveItemGroup
 }) => {
   const analysis = useMemo(() => {
     const sectors = new Map<string, Bucket>();
@@ -88,8 +92,7 @@ export const ItemSalesExecutiveCards: React.FC<ItemSalesExecutiveCardsProps> = (
       total += Number(record.amount) || 0;
       push(sectors, resolveSector(record), record);
       push(branches, resolveBranch(record), record);
-      const family = (record.familyDimension || '').trim() || 'عام';
-      push(families, family, record);
+      push(families, resolveFamily(record) || 'عام', record);
       push(reps, (record.repName || '').trim() || 'غير محدد', record);
     });
 
@@ -120,7 +123,7 @@ export const ItemSalesExecutiveCards: React.FC<ItemSalesExecutiveCardsProps> = (
       families: sortedFamilies,
       reps: sortedReps
     };
-  }, [records, resolveSector, resolveBranch]);
+  }, [records, resolveSector, resolveBranch, resolveFamily]);
 
   if (records.length === 0) {
     return (
