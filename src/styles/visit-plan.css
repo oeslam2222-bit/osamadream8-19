@@ -328,3 +328,21 @@ button.vap-tab { font-size: 13px; font-weight: 900; }
   .vaa-res { justify-content: center; }
   .vaa-table { overflow-x: auto; }
 }
+
+/* ================= كروت أيام الأسبوع ملوّنة (لون لكل يوم) ================= */
+.vap-week__d {
+  --d-tone: var(--vp-info, #2563eb);
+  border-top: 4px solid var(--d-tone);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--d-tone) 14%, var(--app-card)), var(--app-card) 72%);
+}
+.vap-week__d:nth-child(1) { --d-tone: #2563eb; }
+.vap-week__d:nth-child(2) { --d-tone: #0d9488; }
+.vap-week__d:nth-child(3) { --d-tone: #7c3aed; }
+.vap-week__d:nth-child(4) { --d-tone: #d97706; }
+.vap-week__d:nth-child(5) { --d-tone: #e11d48; }
+.vap-week__d:nth-child(6) { --d-tone: #0891b2; }
+.vap-week__d:nth-child(7) { --d-tone: #16a34a; }
+.vap-week__d .vap-week__n { color: var(--d-tone); }
+.vap-week__d.has { background: linear-gradient(180deg, color-mix(in srgb, var(--d-tone) 30%, var(--app-card)), var(--app-card) 78%); border-color: color-mix(in srgb, var(--d-tone) 45%, var(--app-border)); }
+.vap-week__d.is-today { outline: 2px solid var(--d-tone); }
+.vap-week__d .vap-week__p { color: color-mix(in srgb, var(--d-tone) 75%, var(--app-text)); }
