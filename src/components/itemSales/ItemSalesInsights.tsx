@@ -139,6 +139,14 @@ export interface ItemSalesInsightsProps {
    * العائلات الحقيقية من غير ما نحتاج إعادة استيراد الشيت.
    */
   resolveFamily?: (code?: string, name?: string) => string | undefined;
+  /**
+   * مبيعات العملاء بالشهور (اسم العميل × الشهر).
+   *
+   * مدير الفرع والمشرف والمندوب بيشوفوا فرع واحد بس، فكارت «أعلى الفروع»
+   * بيبقى سطر واحد 100%. بنستبدله بـ«أعلى العملاء» من البيانات التفصيلية
+   * اللي الجهاز نزّلها أصلاً لنطاقه.
+   */
+  customerSales?: Array<{ name: string; month: number; a: number }>;
   /** حساب مندوب: الفلتر مقفول على اسمه ومش بيظهر اختيار مندوب */
   lockedRepName?: string;
   /** زرار لفتح العرض التفصيلي القديم (حركات البيع) */
@@ -155,6 +163,7 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
   fromCache,
   crossDocs,
   resolveFamily,
+  customerSales,
   lockedRepName,
   onOpenDetailed,
   isRefreshing,
@@ -444,9 +453,22 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
     rangeDocs.forEach((d) => d.reps.forEach((x) => { if (branch && x.w && branchLabel(x.w) !== branch) return; m.set(x.n, (m.get(x.n) || 0) + x.a); }));
     return top5(Array.from(m.entries()).map(([name, a]) => ({ name, a })));
   }, [rangeDocs, branch]);
+  // فرع واحد بس في النطاق → «أعلى الفروع» ملهاش معنى، نعرض أعلى العملاء بدلها.
+  const singleBranch = branchOptions.length <= 1;
+  const topCustomers = useMemo(() => {
+    if (!customerSales || customerSales.length === 0) return [];
+    const byName = new Map<string, number>();
+    customerSales.forEach((c) => {
+      if (!c.name || !months.includes(c.month)) return;
+      byName.set(c.name, (byName.get(c.name) || 0) + c.a);
+    });
+    return top5(Array.from(byName.entries()).map(([name, a]) => ({ name, a })));
+  }, [customerSales, months]);
   const rankCards = [
     { k: 'fam', title: 'العائلات', tone: 'teal', rows: topFamilies },
-    { k: 'br', title: 'الفروع', tone: 'violet', rows: topBranches },
+    singleBranch && topCustomers.length > 0
+      ? { k: 'cust', title: 'العملاء', tone: 'violet', rows: topCustomers }
+      : { k: 'br', title: 'الفروع', tone: 'violet', rows: topBranches },
     ...(lockedRepName ? [] : [{ k: 'rep', title: 'المناديب', tone: 'amber', rows: topReps }]),
   ];
 

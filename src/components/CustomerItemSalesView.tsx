@@ -262,6 +262,27 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
   }, [currentUser, users, isAdminOrDev, itemSalesSector, isSectorBlocked]);
 
   const [salesRecords, setSalesRecords] = useState<CustomerItemSaleRecord[]>([]);
+
+  /**
+   * مبيعات العملاء بالشهر — للنطاق المحدود بس (مدير فرع/مشرف/مندوب).
+   * بتستخدمها صفحة الملخص بدل كارت «أعلى الفروع» اللي بيبقى سطر واحد.
+   */
+  const customerSalesByMonth = React.useMemo(() => {
+    if (!currentUser || currentUser.role === 'admin' || currentUser.role === 'developer') return undefined;
+    const map = new Map<number, Map<string, number>>();
+    salesRecords.forEach((r) => {
+      const month = Number(r.month);
+      if (!Number.isFinite(month) || month < 1 || month > 12) return;
+      const name = String(r.invoicingName || r.customerAccount || r.linkedCustomerId || '').trim();
+      if (!name) return;
+      const monthMap = map.get(month) || new Map<string, number>();
+      monthMap.set(name, (monthMap.get(name) || 0) + (Number(r.amount) || 0));
+      map.set(month, monthMap);
+    });
+    const out: Array<{ name: string; month: number; a: number }> = [];
+    map.forEach((monthMap, month) => monthMap.forEach((a, name) => out.push({ name, month, a })));
+    return out;
+  }, [salesRecords, currentUser]);
   const [aggDocs, setAggDocs] = useState<ItemSalesAggDoc[]>([]);
   /** العرض التفصيلي القديم (حركات البيع الخام) — بيتفتح بطلب صريح بس */
   const [showDetailed, setShowDetailed] = useState(false);
@@ -1669,6 +1690,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
             docs={insightDocs}
             crossDocs={insightCross}
             resolveFamily={resolveCatalogFamily}
+            customerSales={customerSalesByMonth}
             sector={itemSalesSector === 'electrical' ? 'electrical' : 'home'}
             canSwitchSector={canManageSectorGate}
             onSelectSector={(s) => setActiveSectorFilter(s)}
