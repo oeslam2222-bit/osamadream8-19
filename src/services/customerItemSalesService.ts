@@ -2189,6 +2189,10 @@ export interface AggregatedItemSaleRow {
   total_quantity: number;
   total_amount: number;
   total_orders: number;
+  /** «التعريفات» من الجدول الخام — بتظهر بعد تحديث الفيو (add_item_sales_view_families.sql) */
+  definitions?: string | null;
+  /** عائلة الصنف (Family Dimension) — بتظهر بعد تحديث الفيو */
+  family_dimension?: string | null;
 }
 
 export async function fetchAggregatedItemSalesFromView(
@@ -2205,13 +2209,18 @@ export async function fetchAggregatedItemSalesFromView(
     let from = 0;
     let allData: AggregatedItemSaleRow[] = [];
     let hasMore = true;
-    const limit = Math.min(5000, options?.limit ?? 5000); // cap at 5k rows max
+    const limit = Math.min(5000, options?.limit ?? 5000); // cap to 5k rows max
     let consecutiveChunkErrors = 0;
+    // الفيو القديم مفيهوش أعمدة العائلة، والجديد فيه. بنجرب الجديد الأول وبنرجع
+    // للقديم تلقائياً لو السحابة لسه ماتحدثتش — عشان العائلة متبقاش «عام».
+    let withFamilies = true;
+    const baseColumns =
+      'customer_account, invoicing_name, rep_name, warehouse, month, item_code, item_name, item_group, total_quantity, total_amount, total_orders';
 
     while (hasMore && allData.length < limit) {
       let query = supabase
         .from('view_customer_monthly_item_sales')
-        .select('customer_account, invoicing_name, rep_name, warehouse, month, item_code, item_name, item_group, total_quantity, total_amount, total_orders')
+        .select(withFamilies ? `${baseColumns}, definitions, family_dimension` : baseColumns)
         .order('month', { ascending: false })
         .order('total_amount', { ascending: false });
 
@@ -2222,6 +2231,11 @@ export async function fetchAggregatedItemSalesFromView(
       }
 
       const { data, error } = await query.range(from, Math.min(from + pageSize - 1, limit - 1));
+
+      if (error && withFamilies && /column|schema cache|could not find/i.test(error.message || '')) {
+        withFamilies = false;
+        continue;
+      }
 
       if (error) {
         console.warn('Error fetching from view_customer_monthly_item_sales:', error);

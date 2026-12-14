@@ -50,6 +50,7 @@ import {
   buildRepPerformance,
   createFamilyResolver,
   growthPct,
+  isGenericFamilyValue,
   resolveProductFamily
 } from '../services/itemSalesAnalytics';
 import {
@@ -164,8 +165,20 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     [sectorResolver]
   );
 
-  /** عائلة الصنف من الكتالوج — بتكمّل «عام» اللي جاي من شيت المبيعات. */
-  const catalogFamilyLookup = React.useMemo(() => buildProductFamilyLookup(products || []), [products]);
+  /**
+   * عائلة صنف إضافية من ملخصات السحابة.
+   *
+   * المشرف/المندوب بيقروا من فيو مبيعات الأصناف اللي مفيهوش عائلة الشيت،
+   * والكتالوج ممكن يكون ناقص أصناف، فالعائلة كانت تفضل «عام». الملخصات
+   * المرفوعة فيها العائلة الحقيقية لكل صنف، فبنستخدمها كبديل.
+   */
+  const [cloudFamilyItems, setCloudFamilyItems] = React.useState<any[]>([]);
+
+  /** عائلة الصنف من الكتالوج (+ بديل السحابة) — بتكمّل «عام» اللي جاي من الشيت. */
+  const catalogFamilyLookup = React.useMemo(
+    () => buildProductFamilyLookup([...(products || []), ...cloudFamilyItems] as any),
+    [products, cloudFamilyItems]
+  );
   const resolveCatalogFamily = React.useCallback(
     (code?: string, name?: string): string | undefined =>
       resolveProductFamily(catalogFamilyLookup.find({ itemCode: code, itemName: name } as CustomerItemSaleRecord)) || undefined,
@@ -206,6 +219,32 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
 
   /** حساب مبيعات بلا قطاع: ما نعرضش عليه أي حركة ولا نصرف egress لجلبها. */
   const isSectorBlocked = !canManageSectorGate && itemSalesSector === 'none';
+
+  /** عائلة كل صنف من الملخصات المرفوعة — للمشرف/المندوب/مدير الفرع بس. */
+  React.useEffect(() => {
+    const role = currentUser?.role;
+    if (!role || ['admin', 'developer', 'technical_support'].includes(role)) return;
+    if (itemSalesSector !== 'home' && itemSalesSector !== 'electrical') return;
+    let alive = true;
+    fetchItemSalesAggregates({ sector: itemSalesSector })
+      .then((res) => {
+        if (!alive || !res.docs?.length) return;
+        const extra: any[] = [];
+        res.docs.forEach((doc) =>
+          doc.items.forEach((it) => {
+            const family = String(it.f || '').trim();
+            if (!family || isGenericFamilyValue(family)) return;
+            if (!it.c && !it.n) return;
+            extra.push({ id: `aggfam-${it.c || it.n}`, code: it.c, name: it.n, familyName: family });
+          })
+        );
+        if (extra.length > 0) setCloudFamilyItems(extra);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [currentUser?.role, itemSalesSector]);
 
   const itemSalesScope = React.useMemo<CustomerItemSalesFetchScope | undefined>(() => {
     if (!currentUser) return undefined;
@@ -529,8 +568,11 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
           quantity: row.total_quantity,
           amount: row.total_amount,
           itemGroup: row.item_group,
-          familyName: row.item_group,
-          familyDimension: row.item_group,
+          // التعريفات/عائلة الشيت لو الفيو محدّث (add_item_sales_view_families.sql) —
+          // قبل كده العائلة كانت بتضيع وتبقى «عام» للمشرف والمندوب.
+          definitions: row.definitions || undefined,
+          familyName: row.family_dimension || row.item_group,
+          familyDimension: row.family_dimension || row.item_group,
           sector: undefined,
           isAggregated: true,
         }));

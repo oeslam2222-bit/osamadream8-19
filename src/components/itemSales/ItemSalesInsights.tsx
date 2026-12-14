@@ -84,9 +84,19 @@ const resolveFamilyLabel = (
   return text || 'عام';
 };
 
-/** «فرع القاهرة» و«القاهرة» فرع واحد — بنعرضهم باسم واحد بدل ما يتكرروا. */
+/**
+ * «فرع القاهرة» و«القاهرة» و«القاهره» فرع واحد.
+ *
+ * الشيت بيجيب نفس اسم الفرع بحروف مختلفة (ة/ه، همزات، مسافات زيادة)، فكان
+ * بيتحسب فرعين ويظهر مرتين في «أعلى الفروع». بنطبّع الاسم قبل التجميع.
+ */
 const branchLabel = (raw: string | undefined): string => {
-  const text = String(raw ?? '').trim().replace(/^فرع\s+/, '').trim();
+  const cleaned = String(raw ?? '')
+    .replace(/[\u200b-\u200f\u202a-\u202e]/g, '')
+    .trim()
+    .replace(/^فرع\s+/, '')
+    .trim();
+  const text = cleaned ? normalizeAr(cleaned).replace(/^فرع\s+/, '').trim() : '';
   return text || 'غير محدد';
 };
 
