@@ -71,7 +71,12 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
     );
     return [...mine, 'متاح اكتوبر'];
   }, [currentUser, isAdminOrDev]);
-  const canManageOffers = ['admin', 'developer', 'branch_manager'].includes(currentUser?.role || '');
+  // الإدارة فقط تضيف/ترفع/تمسح العروض. مدير الفرع والمشرف والمندوب للعرض فقط.
+  const canManageOffers = ['admin', 'developer'].includes(currentUser?.role || '');
+  // زر تصدير Excel مخفي عن مدير الفرع والمشرف والمندوب.
+  const canExportOffers =
+    Boolean(currentUser?.role) &&
+    !['branch_manager', 'sales_rep', 'supervisor'].includes(currentUser.role);
   const activeSector: 'home' | 'electrical' | 'none' = canManageSectorGate
     ? activeSectorFilter
     : effectiveSectorFilter;
@@ -617,7 +622,7 @@ export const PromotionsOffersView: React.FC<PromotionsOffersViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap shrink-0">
-            {filteredPromotions.length > 0 && (
+            {canExportOffers && filteredPromotions.length > 0 && (
               <button
                 type="button"
                 onClick={() => exportPromotionsToExcel(filteredPromotions)}
