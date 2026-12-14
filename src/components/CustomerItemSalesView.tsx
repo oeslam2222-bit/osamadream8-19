@@ -1370,8 +1370,12 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     if (aggDocs.length > 0) return aggDocs;
     // نبني من الصفوف المكمّلة (العائلة من الكتالوج/التعريفات) بعد فلتر الصلاحيات.
     if (rbacSales.length === 0) return [];
-    return buildItemSalesAggregates(rbacSales, { resolveSector: resolveItemSaleSector, maxCustomers: 0 });
-  }, [aggDocs, rbacSales, resolveItemSaleSector]);
+    return buildItemSalesAggregates(rbacSales, {
+      resolveSector: resolveItemSaleSector,
+      resolveFamily: resolveSaleFamily,
+      maxCustomers: 0,
+    });
+  }, [aggDocs, rbacSales, resolveItemSaleSector, resolveSaleFamily]);
   const insightCross = React.useMemo(() => {
     if (aggDocs.length > 0 || rbacSales.length === 0) return undefined;
     return buildItemSalesCrossDocs(rbacSales, { resolveSector: resolveItemSaleSector });

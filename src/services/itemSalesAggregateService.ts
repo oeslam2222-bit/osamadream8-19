@@ -74,6 +74,11 @@ export interface BuildAggregateOptions {
   resolveSector?: (record: CustomerItemSaleRecord) => ItemSalesSector;
   /** أقصى عدد عملاء محفوظين في الملخص (الباقي يدخل في الإجماليات بس). */
   maxCustomers?: number;
+  /**
+   * عائلة الصنف للعرض. بتستخدم كتالوج الأصناف لما الشيت يقول «عام».
+   * من غيرها بنعتمد على قيم الشيت بس.
+   */
+  resolveFamily?: (record: CustomerItemSaleRecord) => string;
 }
 
 const round = (value: number): number => Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
@@ -92,6 +97,7 @@ export function buildItemSalesAggregates(
 ): ItemSalesAggDoc[] {
   const maxCustomers = options.maxCustomers ?? 400;
   const resolveSector = options.resolveSector ?? (() => 'home' as ItemSalesSector);
+  const resolveFamily = options.resolveFamily;
 
   type Bucket = {
     doc: ItemSalesAggDoc;
@@ -148,7 +154,9 @@ export function buildItemSalesAggregates(
     const groupRaw = String(record.itemGroup || '').trim();
     const definitionsRaw = String((record as any).definitions || '').trim();
     const pickFamily = (values: string[]): string => values.find((v) => v && !isGenericFamilyValue(v)) || values[0] || '';
-    const family = pickFamily([familyRaw, definitionsRaw, groupRaw]);
+    const family = resolveFamily
+      ? String(resolveFamily(record) || '').trim()
+      : pickFamily([familyRaw, definitionsRaw, groupRaw]);
     const group = pickFamily([groupRaw, definitionsRaw]);
     const repName = String(record.repName || '').trim();
     const warehouse = String(record.warehouse || '').trim();
