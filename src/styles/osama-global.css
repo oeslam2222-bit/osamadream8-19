@@ -106,22 +106,44 @@ button.bg-rose-50 {
 html.dark button.btn-primary, html.dark button.sc-btn, [data-theme='dark'] button.btn-primary { box-shadow: 0 6px 16px -8px rgba(0,0,0,.6); }
 
 
-/* ---------- كروت الإشعارات (غير المقروءة) بألوان كروت أسامة ---------- */
+/* ---------- كروت الإشعارات (غير المقروءة) ----------
+   كارت هادي بلون الكارت العادي + لمسة خفيفة من لون الحالة + خط ملوّن على الجنب.
+   النص بيفضل بألوان التطبيق العادية عشان يبقى واضح (من غير ما نلوّن الكارت كله). */
 .notif-osama {
-  --na: var(--kpi-sales-a, #1d4ed8); --nb: var(--kpi-sales, #2563eb);
-  background: linear-gradient(135deg, var(--na), var(--nb)) !important;
-  border: 0 !important; color: #fff !important;
-  box-shadow: 0 10px 22px -14px var(--nb) !important;
+  --nb: #2563eb;
+  background: #ffffff !important;
+  background: color-mix(in srgb, var(--nb) 6%, #ffffff) !important;
+  border: 1px solid color-mix(in srgb, var(--nb) 28%, #e2e8f0) !important;
+  border-inline-start: 4px solid var(--nb) !important;
+  box-shadow: 0 4px 14px -8px color-mix(in srgb, var(--nb) 45%, transparent) !important;
 }
-.notif-osama--risk { --na: var(--kpi-debt-a, #be123c);       --nb: var(--kpi-debt, #e11d48); }
-.notif-osama--warn { --na: var(--kpi-warn-a, #b45309);       --nb: var(--kpi-warn, #d97706); }
-.notif-osama--ok   { --na: var(--kpi-collection-a, #047857); --nb: var(--kpi-collection, #059669); }
-.notif-osama--info { --na: var(--kpi-sales-a, #1d4ed8);      --nb: var(--kpi-sales, #2563eb); }
-.notif-osama :is(span, p, div, button, b, strong) { color: #fff !important; }
-.notif-osama .notif-meta { opacity: .85; }
-.notif-osama .notif-icon { background: rgba(255,255,255,.18) !important; border: 0 !important; }
-.notif-osama .notif-items { background: rgba(255,255,255,.12) !important; border-color: rgba(255,255,255,.22) !important; }
-.notif-osama .notif-items > button { border-color: rgba(255,255,255,.18) !important; }
-.notif-osama .notif-items > button:hover,
-.notif-osama .notif-act:hover { background: rgba(255,255,255,.16) !important; }
-.notif-osama .notif-dot { background: #fff !important; }
+.notif-osama--risk { --nb: #e11d48; }
+.notif-osama--warn { --nb: #d97706; }
+.notif-osama--ok   { --nb: #059669; }
+.notif-osama--info { --nb: #2563eb; }
+
+.notif-osama .notif-icon {
+  background: var(--nb) !important;
+  border: 0 !important;
+  color: #ffffff !important;
+}
+.notif-osama .notif-icon svg { color: #ffffff !important; }
+.notif-osama .notif-dot { background: var(--nb) !important; }
+.notif-osama .notif-meta { color: color-mix(in srgb, var(--nb) 70%, #334155) !important; }
+.notif-osama .notif-items {
+  background: #ffffff !important;
+  border-color: color-mix(in srgb, var(--nb) 18%, #e2e8f0) !important;
+}
+
+html.dark .notif-osama {
+  background: #111c2e !important;
+  background: color-mix(in srgb, var(--nb) 12%, #0f172a) !important;
+  border-color: color-mix(in srgb, var(--nb) 35%, #1e293b) !important;
+  border-inline-start-color: var(--nb) !important;
+  box-shadow: none !important;
+}
+html.dark .notif-osama .notif-meta { color: color-mix(in srgb, var(--nb) 55%, #cbd5e1) !important; }
+html.dark .notif-osama .notif-items {
+  background: rgba(15, 23, 42, 0.55) !important;
+  border-color: color-mix(in srgb, var(--nb) 22%, #1e293b) !important;
+}
