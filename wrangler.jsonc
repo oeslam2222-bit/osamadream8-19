@@ -2,7 +2,7 @@
   // إعدادات النشر على Cloudflare Workers (ملفات ثابتة فقط — مفيش كود سيرفر).
   // طلبات الملفات الثابتة مجانية ومن غير حد، فالتطبيق كله على الخطة المجانية.
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "tantawy-sales",
+  "name": "mandob-dream",
   "compatibility_date": "2026-12-01",
   "assets": {
     // ناتج `npm run build`
