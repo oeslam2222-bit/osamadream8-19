@@ -94,6 +94,22 @@ ORDER BY role, name;
 
 COMMIT;
 
+-- 5ب) الحسابات المعروفة اللي فضلت فاضية (كلها فروع منزلية)
+UPDATE public.users
+SET sector = 'home'
+WHERE coalesce(btrim(sector), '') = ''
+  AND id IN (
+    'u-rep-037-ahmdfthy',      -- ahmdfthy — فرع الفيوم
+    'u-1790766234314',         -- ahmed samir — فرع القاهرة
+    'u-1791465034858',         -- ELsharbeny Khalifa — فرع ديمشلت
+    'u-1788775214010',         -- eslam omar — فرع منيا القمح
+    'u-1791642482160',         -- Mahmoud Elgrasy — فرع البحيرة
+    'rep_محمد_قاسم_7784',      -- محمد قاسم — فرع البحيرة
+    'u-1790159395495',         -- Ahmed Lasheen — فرع ديمشلت
+    'u-1790161816568',         -- mohamed saadon — فرع ديمشلت
+    'u-1791461337837'          -- taha — فرع ديمشلت
+  );
+
 -- 6) تحقق بعد التشغيل
 SELECT coalesce(nullif(btrim(sector), ''), '(فاضي)') AS sector,
        role,
