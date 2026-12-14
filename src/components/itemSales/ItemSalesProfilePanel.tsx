@@ -10,6 +10,7 @@ import {
   normalizeCustomerLookupCode
 } from '../../services/customerItemSalesService';
 import { formatCompactCurrency, formatCurrency } from '../../services/invoiceService';
+import { resolveItemGroup } from '../../services/itemSalesAnalytics';
 import type { CustomerItemSaleRecord } from '../../types';
 
 const PALETTE = ['#0D9488', '#2563EB', '#7C3AED', '#D97706', '#DC2626', '#0F766E', '#0284C7'];
@@ -170,7 +171,8 @@ export const ItemSalesProfilePanel: React.FC<ItemSalesProfilePanelProps> = ({
       // شهر غير معروف (0) ميدخلش في مصفوفة الشهور — بس بيفضل في الإجماليات
       const monthIndex = month >= 1 && month <= 12 ? month - 1 : -1;
 
-      const family = (record.familyDimension || '').trim() || 'عام';
+      // العائلة من الصنف نفسه («التعريفات» ثم Item group) قبل «عام»
+      const family = resolveItemGroup(record);
       families.set(family, (families.get(family) || 0) + recordAmount);
       const familyBuckets = familyMonthly.get(family) || emptyMonths();
       if (monthIndex >= 0) familyBuckets[monthIndex] += recordAmount;

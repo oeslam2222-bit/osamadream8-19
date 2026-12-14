@@ -1,4 +1,5 @@
 import { CustomerItemSaleRecord } from '../types';
+import { isGenericFamilyValue } from './itemSalesAnalytics';
 import { idbGet, idbSet } from './storageService';
 import { supabase } from './supabaseService';
 
@@ -143,11 +144,10 @@ export function buildItemSalesAggregates(
     const itemName = String(record.itemName || '').trim();
     // «عام» مش عائلة — لو الشيت حاططها في Family Dimension بنجيب التصنيف
     // الحقيقي من «التعريفات» أو Item group بدلها، وإلا الدونات والجدول يفضلوا «عام».
-    const genericFamily = new Set(['عام', 'غير محدد', 'الكل', '---', '0', '']);
     const familyRaw = String(record.familyDimension || '').trim();
     const groupRaw = String(record.itemGroup || '').trim();
     const definitionsRaw = String((record as any).definitions || '').trim();
-    const pickFamily = (values: string[]): string => values.find((v) => v && !genericFamily.has(v)) || values[0] || '';
+    const pickFamily = (values: string[]): string => values.find((v) => v && !isGenericFamilyValue(v)) || values[0] || '';
     const family = pickFamily([familyRaw, definitionsRaw, groupRaw]);
     const group = pickFamily([groupRaw, definitionsRaw]);
     const repName = String(record.repName || '').trim();

@@ -26,6 +26,7 @@ import {
   ItemSalesCrossDoc,
   ItemSalesSector,
 } from '../../services/itemSalesAggregateService';
+import { isGenericFamilyValue } from '../../services/itemSalesAnalytics';
 import '../../styles/sales-summary.css';
 import '../../styles/item-sales-polish.css';
 import '../../styles/item-sales-table-polish.css';
@@ -70,7 +71,6 @@ const makeMatcher = (query: string) => {
  * الشيت بيجيب «عام» لمعظم الصفوف، والملخص الشهري محفوظ بالقيمة دي. لو الكتالوج
  * معروف بنجيب العائلة منه، و«عام» تفضل آخر حل بس.
  */
-const GENERIC_FAMILIES = new Set(['عام', 'غير محدد', 'الكل', '---', '0', '']);
 const resolveFamilyLabel = (
   raw: string | undefined,
   code: string | undefined,
@@ -78,9 +78,9 @@ const resolveFamilyLabel = (
   resolve?: (code?: string, name?: string) => string | undefined
 ): string => {
   const text = String(raw ?? '').trim();
-  if (text && !GENERIC_FAMILIES.has(text)) return text;
+  if (text && !isGenericFamilyValue(text)) return text;
   const fromCatalog = String(resolve?.(code, name) ?? '').trim();
-  if (fromCatalog && !GENERIC_FAMILIES.has(fromCatalog)) return fromCatalog;
+  if (fromCatalog && !isGenericFamilyValue(fromCatalog)) return fromCatalog;
   return text || 'عام';
 };
 

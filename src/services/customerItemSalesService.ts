@@ -1042,7 +1042,7 @@ export function fillGenericFamiliesFromSiblings(
   const addVotes = (rows: CustomerItemSaleRecord[]) => {
     rows.forEach((r) => {
       const family = String(r.familyDimension || '').trim();
-      if (!family || family === 'عام') return;
+      if (isGenericFamilyValue(family)) return;
       const key = itemKey(r);
       if (!key) return;
       const votes = familyVotes.get(key) || new Map<string, number>();
@@ -1055,7 +1055,7 @@ export function fillGenericFamiliesFromSiblings(
 
   return sales.map((r) => {
     const family = String(r.familyDimension || '').trim();
-    if (family && family !== 'عام') return r;
+    if (!isGenericFamilyValue(family)) return r;
     const votes = familyVotes.get(itemKey(r));
     if (!votes || votes.size === 0) return r;
     const bestFamily = Array.from(votes.entries()).sort((a, b) => b[1] - a[1])[0][0];

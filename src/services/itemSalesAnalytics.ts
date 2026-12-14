@@ -56,12 +56,26 @@ const itemKeyOf = (record: CustomerItemSaleRecord): string => resolveItemKey(rec
 const customerKeyOf = (record: CustomerItemSaleRecord): string =>
   (record.customerAccount || record.invoicingName || '').trim();
 
-/** قيم عائلة غير مفيدة (فاضية/عامة) — ممكن يجيبها الشيت أو التحويل. */
-const GENERIC_FAMILY_VALUES = new Set(['عام', 'غير محدد', 'الكل', '---', '0', '']);
+/**
+ * قيم عائلة غير مفيدة (فاضية/عامة) — ممكن يجيبها الشيت أو التحويل.
+ * بنساوي بين «عام» و«عامة» و«أصناف عامة» (أشكال الكتابة العربية).
+ */
+const normalizeFamilyText = (value: string): string =>
+  value
+    .trim()
+    .replace(/[إأآا]/g, 'ا')
+    .replace(/[ىي]/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ');
+
+const GENERIC_FAMILY_VALUES = new Set(
+  ['عام', 'عامة', 'أصناف عامة', 'غير محدد', 'بدون تصنيف', 'بدون', 'الكل', '---', '-', '0', ''].map(normalizeFamilyText)
+);
 
 export const isGenericFamilyValue = (value?: string | null): boolean => {
   const text = String(value ?? '').trim();
-  return !text || GENERIC_FAMILY_VALUES.has(text);
+  if (!text) return true;
+  return GENERIC_FAMILY_VALUES.has(normalizeFamilyText(text));
 };
 
 /**
@@ -145,11 +159,11 @@ export const buildProductFamilyLookup = (products: Product[]) => {
  */
 export function resolveItemGroup(record: CustomerItemSaleRecord): string {
   const definitions = (record.definitions || '').trim();
-  if (definitions && definitions !== 'عام') return definitions;
+  if (!isGenericFamilyValue(definitions)) return definitions;
   const group = (record.itemGroup || '').trim();
-  if (group && group !== 'عام') return group;
+  if (!isGenericFamilyValue(group)) return group;
   const family = (record.familyDimension || '').trim();
-  if (family && family !== 'عام') return family;
+  if (!isGenericFamilyValue(family)) return family;
   return 'عام';
 }
 
