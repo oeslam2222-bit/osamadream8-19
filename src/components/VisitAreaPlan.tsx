@@ -3,6 +3,7 @@ import { MapPin, Phone, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../services/supabaseService';
 import { normalizeArabicText } from '../services/arabicMatchingService';
+import { normalizeBranchName } from '../services/branchDirectory';
 import { normalizeSectorValue, userMatchesSector } from '../services/sectorResolver';
 import { canManageLocationLock, geoStatusBadgeMeta, requestLiveGps } from '../services/geoVerificationService';
 import type { Customer, CustomerVisit } from '../types';
@@ -55,6 +56,7 @@ interface Props {
 }
 
 const MANAGER_ROLES = ['supervisor', 'branch_manager', 'admin', 'developer'];
+const normGov = (raw?: string | null) => normalizeBranchName(raw) || String(raw || '').trim();
 const PAGE = 30;
 
 export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
@@ -129,7 +131,7 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
         }
         setAllPlans([]);
       } else {
-        setAllPlans((data || []) as AreaPlan[]);
+        setAllPlans(((data || []) as AreaPlan[]).map((p) => ({ ...p, governorate: normGov(p.governorate) })));
       }
     } catch {
       setError('تعذر تحميل خطة المنطقة. جرّب تحديث الصفحة.');
@@ -211,7 +213,7 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
   const govOptions = useMemo(() => {
     const m = new Map<string, number>();
     poolForForm.forEach((c) => {
-      const g = String(c.governorate || '').trim();
+      const g = normGov(c.governorate);
       if (g) m.set(g, (m.get(g) || 0) + 1);
     });
     return Array.from(m.entries())
@@ -301,9 +303,10 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
       const r = p.region ? normalizeArabicText(p.region) : '';
       const repUser = (users || []).find((u) => u.id === p.rep_id);
       const repName = normalizeArabicText(p.rep_name || repUser?.name || '');
+      const pg = normGov(p.governorate);
       return customers
         .filter((c) => {
-          if (normalizeArabicText(c.governorate || '') !== g) return false;
+          if (normGov(c.governorate) !== pg) return false;
           if (r && normalizeArabicText(c.region || '') !== r) return false;
           if (!repName) return false;
           return normalizeArabicText(c.salesRepName || c.repName || '') === repName;
@@ -343,7 +346,7 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
       const planned = plans.some((p) => {
         const pn = normalizeArabicText(p.rep_name || (users || []).find((x) => x.id === p.rep_id)?.name || '');
         if (repN && pn && pn !== repN) return false;
-        if (normalizeArabicText(p.governorate) !== g) return false;
+        if (normGov(p.governorate) !== normGov(u.c?.governorate)) return false;
         return !p.region || normalizeArabicText(p.region) === r;
       });
       return { ...u, planned };
