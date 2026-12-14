@@ -1,5 +1,16 @@
 import { CustomerItemSaleRecord } from '../types';
 import { isGenericFamilyValue } from './itemSalesAnalytics';
+import { normalizeBranchName } from './branchDirectory';
+
+/**
+ * اسم الفرع الموحّد في الملخصات: «القاهرة» و«القاهره» و«فرع القاهرة» = اسم واحد.
+ * الفروع غير المعروفة بتفضل باسمها زي ما هو — مفيش دمج غلط.
+ */
+const canonicalWarehouseName = (raw?: string | null): string => {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  return normalizeBranchName(text) || text;
+};
 import { idbGet, idbSet } from './storageService';
 import { supabase } from './supabaseService';
 
@@ -159,7 +170,7 @@ export function buildItemSalesAggregates(
       : pickFamily([familyRaw, definitionsRaw, groupRaw]);
     const group = pickFamily([groupRaw, definitionsRaw]);
     const repName = String(record.repName || '').trim();
-    const warehouse = String(record.warehouse || '').trim();
+    const warehouse = canonicalWarehouseName(record.warehouse);
 
     bucket.doc.rows += 1;
     bucket.doc.totals.p += quantity;
@@ -538,7 +549,7 @@ export function buildItemSalesCrossDocs(
     const key = String(record.unifiedCode || record.itemCode || '').trim() || String(record.itemName || '').trim();
     if (!key) continue;
     const sector = resolveSector(record);
-    const warehouse = String(record.warehouse || '').trim();
+    const warehouse = canonicalWarehouseName(record.warehouse);
     const repName = String(record.repName || '').trim();
     if (warehouse) add('w', warehouse, month, sector, key, p, a);
     if (repName) add('r', repName, month, sector, key, p, a);

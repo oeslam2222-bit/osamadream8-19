@@ -268,7 +268,10 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
   const activeCross = useMemo(() => {
     if (!crossKind) return null;
     const src = crossDocs ?? remoteCross;
-    return src.filter((d) => d.kind === crossKind && d.name === crossName && d.sector === sector && months.includes(d.month));
+    // اسم الفرع ممكن يكون متسجل بأكتر من شكل في التفصيلات المحفوظة، فبنقارن بالاسم الموحّد.
+    const sameName = (docName: string) =>
+      crossKind === 'w' ? branchLabel(docName) === branchLabel(crossName) : docName === crossName;
+    return src.filter((d) => d.kind === crossKind && sameName(d.name) && d.sector === sector && months.includes(d.month));
   }, [crossKind, crossName, crossDocs, remoteCross, sector, months]);
 
   /* ---------------- الحساب الأساسي */

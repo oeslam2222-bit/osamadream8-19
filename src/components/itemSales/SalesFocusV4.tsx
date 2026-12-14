@@ -3,6 +3,7 @@ import { Filter, RotateCcw, Search, Target, TrendingUp, Users, Layers, Package, 
 import type { Customer, CustomerItemSaleRecord } from '../../types';
 import { formatCurrency } from '../../services/invoiceService';
 import { resolveItemGroup } from '../../services/itemSalesAnalytics';
+import { resolveBranchLabel } from '../../services/branchDirectory';
 import { CardShell, ChartEmpty } from './ItemSalesPrimitives';
 import { MiniGauge, PerformanceGauge } from '../ui/PerformanceGauge';
 
@@ -91,7 +92,7 @@ export const SalesFocusV4: React.FC<Props> = ({ records, baseRecords, customers 
   const enriched = useMemo(() => {
     return allRows.map(r => {
       const fam = resolveItemGroup(r) || r.familyDimension || r.itemGroup || 'عام';
-      const branch = (r.linkedBranch || r.warehouse || 'غير محدد').trim() || 'غير محدد';
+      const branch = resolveBranchLabel(r.linkedBranch || r.warehouse || '');
       const rep = (r.repName || 'غير محدد').trim() || 'غير محدد';
       const code = (r.customerAccount || '').trim();
       const linked = customerByCode.get(code.toLowerCase()) || (r.invoicingName ? customerByCode.get(r.invoicingName.trim().toLowerCase()) : undefined);

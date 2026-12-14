@@ -24,6 +24,7 @@ import type { Customer, CustomerItemSaleRecord } from '../../types';
 import { formatCurrency } from '../../services/invoiceService';
 import { formatCompactAmount } from '../../services/customerItemSalesInsights';
 import { resolveItemGroup } from '../../services/itemSalesAnalytics';
+import { resolveBranchLabel } from '../../services/branchDirectory';
 import { useChartTheme } from '../../services/chartTheme';
 import { CardShell, ChartEmpty } from './ItemSalesPrimitives';
 
@@ -177,7 +178,7 @@ export const TotalsAnalysisView: React.FC<TotalsAnalysisViewProps> = ({
   const enriched = useMemo<EnrichedRow[]>(() => {
     return records.map((record) => {
       const fam = resolveItemGroup(record) || record.familyDimension || record.itemGroup || 'عام';
-      const branch = (record.linkedBranch || record.warehouse || 'غير محدد').trim() || 'غير محدد';
+      const branch = resolveBranchLabel(record.linkedBranch || record.warehouse || '');
       const rep = (record.repName || 'غير محدد').trim() || 'غير محدد';
       const code = (record.customerAccount || '').trim();
       const linked =

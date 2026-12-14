@@ -3,6 +3,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { formatCurrency } from '../../services/invoiceService';
 import { MONTH_NAMES_MAP } from '../../services/customerItemSalesService';
 import { looksLikeItemCode, resolveItemGroup } from '../../services/itemSalesAnalytics';
+import { resolveBranchLabel } from '../../services/branchDirectory';
 import type { CustomerItemSaleRecord } from '../../types';
 import { VirtualRangeInfo, VirtualTableBody } from '../ui/VirtualWindow';
 
@@ -88,7 +89,8 @@ export const aggregateItemSalesRows = (
         'عام';
       const sector = resolveSector(record);
       // الفرع والمندوب من قاعدة العملاء (linked*) مع fallback لبيانات الشيت
-      const branch = String((record as any).linkedBranch || record.warehouse || '').trim() || '—';
+      // اسم فرع موحّد («فرع القاهرة»/«القاهره» → «القاهرة») عشان ما يتكررش في الجدول
+      const branch = resolveBranchLabel((record as any).linkedBranch || record.warehouse || '');
       const repName = String((record as any).linkedRepName || record.repName || '').trim() || '—';
       const key = `${customerCode}|${month}|${itemCode}|${family}|${sector}|${branch}|${repName}`;
 

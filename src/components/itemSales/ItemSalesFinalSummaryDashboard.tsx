@@ -19,6 +19,7 @@ import { MONTH_NAMES_MAP } from '../../services/customerItemSalesService';
 import { growthToneClass, formatGrowth } from '../../services/customerItemSalesInsights';
 import { formatCurrency } from '../../services/invoiceService';
 import { ItemSalesAggDoc, ItemSalesSector } from '../../services/itemSalesAggregateService';
+import { resolveBranchLabel } from '../../services/branchDirectory';
 
 /** أرقام إنجليزي موحّدة في الصفحة كلها */
 const nf = (n: number) => Math.round(n || 0).toLocaleString('en-US');
@@ -159,7 +160,7 @@ export const ItemSalesFinalSummaryDashboard: React.FC<ItemSalesFinalSummaryDashb
       }
 
       for (const wh of doc.warehouses || []) {
-        const name = (wh.n || 'غير محدد').trim() || 'غير محدد';
+        const name = resolveBranchLabel(wh.n || '');
         const cur = branchMap.get(name) || { name, amount: 0, pieces: 0, customers: 0 };
         cur.amount += wh.a || 0;
         cur.pieces += wh.p || 0;
