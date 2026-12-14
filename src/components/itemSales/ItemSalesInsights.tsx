@@ -64,6 +64,32 @@ const makeMatcher = (query: string) => {
   };
 };
 
+/**
+ * اسم العائلة للعرض.
+ *
+ * الشيت بيجيب «عام» لمعظم الصفوف، والملخص الشهري محفوظ بالقيمة دي. لو الكتالوج
+ * معروف بنجيب العائلة منه، و«عام» تفضل آخر حل بس.
+ */
+const GENERIC_FAMILIES = new Set(['عام', 'غير محدد', 'الكل', '---', '0', '']);
+const resolveFamilyLabel = (
+  raw: string | undefined,
+  code: string | undefined,
+  name: string | undefined,
+  resolve?: (code?: string, name?: string) => string | undefined
+): string => {
+  const text = String(raw ?? '').trim();
+  if (text && !GENERIC_FAMILIES.has(text)) return text;
+  const fromCatalog = String(resolve?.(code, name) ?? '').trim();
+  if (fromCatalog && !GENERIC_FAMILIES.has(fromCatalog)) return fromCatalog;
+  return text || 'عام';
+};
+
+/** «فرع القاهرة» و«القاهرة» فرع واحد — بنعرضهم باسم واحد بدل ما يتكرروا. */
+const branchLabel = (raw: string | undefined): string => {
+  const text = String(raw ?? '').trim().replace(/^فرع\s+/, '').trim();
+  return text || 'غير محدد';
+};
+
 /** ألوان الدونات: كحلي الهوية + درجات متباعدة في الإضاءة (مش اللون بس) */
 const DONUT_COLORS = ['#2563EB', '#14B8A6', '#F59E0B', '#8B5CF6', '#06B6D4', '#EC4899', '#94A3B8'];
 
@@ -105,6 +131,14 @@ export interface ItemSalesInsightsProps {
   fromCache?: boolean;
   /** تفصيل الفرع/المندوب: من السيرفر (الإدارة) — ولو اتبعت crossDocs محلياً بيتستخدم بدل السيرفر */
   crossDocs?: ItemSalesCrossDoc[];
+  /**
+   * عائلة الصنف من كتالوج المنتجات.
+   *
+   * الملخصات الشهرية المحفوظة قديمة كتير منها family = «عام» لأن الشيت نفسه
+   * مش فيه عائلة. بنستخدم الكتالوج وقت العرض عشان الدونات والجداول توري
+   * العائلات الحقيقية من غير ما نحتاج إعادة استيراد الشيت.
+   */
+  resolveFamily?: (code?: string, name?: string) => string | undefined;
   /** حساب مندوب: الفلتر مقفول على اسمه ومش بيظهر اختيار مندوب */
   lockedRepName?: string;
   /** زرار لفتح العرض التفصيلي القديم (حركات البيع) */
@@ -120,6 +154,7 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
   onSelectSector,
   fromCache,
   crossDocs,
+  resolveFamily,
   lockedRepName,
   onOpenDetailed,
   isRefreshing,
@@ -159,21 +194,21 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
   /* ---------------- قوائم الفلاتر */
   const branchOptions = useMemo(() => {
     const set = new Map<string, number>();
-    sectorDocs.forEach((d) => d.warehouses.forEach((w) => set.set(w.n, (set.get(w.n) || 0) + w.a)));
+    sectorDocs.forEach((d) => d.warehouses.forEach((w) => { const n = branchLabel(w.n); set.set(n, (set.get(n) || 0) + w.a); }));
     return Array.from(set.entries()).sort((a, b) => b[1] - a[1]).map(([n]) => n);
   }, [sectorDocs]);
   const repOptions = useMemo(() => {
     const map = new Map<string, { a: number; w?: string }>();
     sectorDocs.forEach((d) =>
       d.reps.forEach((r) => {
-        const cur = map.get(r.n) || { a: 0, w: r.w };
+        const cur = map.get(r.n) || { a: 0, w: r.w ? branchLabel(r.w) : r.w };
         cur.a += r.a;
-        if (!cur.w && r.w) cur.w = r.w;
+        if (!cur.w && r.w) cur.w = branchLabel(r.w);
         map.set(r.n, cur);
       })
     );
     return Array.from(map.entries())
-      .filter(([, v]) => !branch || !v.w || v.w === branch)
+      .filter(([, v]) => !branch || !v.w || branchLabel(v.w) === branch)
       .sort((a, b) => b[1].a - a[1].a)
       .map(([n]) => n);
   }, [sectorDocs, branch]);
@@ -219,13 +254,13 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
     sectorDocs.forEach((d) =>
       d.items.forEach((it) => {
         const key = it.c || it.n;
-        if (key && !meta.has(key)) meta.set(key, { n: it.n || it.c, c: it.c, f: (it.f || it.g || 'عام').trim() || 'عام' });
+        if (key && !meta.has(key)) meta.set(key, { n: it.n || it.c, c: it.c, f: resolveFamilyLabel(it.f || it.g, it.c, it.n, resolveFamily) });
       })
     );
 
     const items = new Map<string, Row>();
     const touch = (key: string, month: number, p: number, a: number) => {
-      const m = meta.get(key) || { n: key, c: key, f: 'عام' };
+      const m = meta.get(key) || { n: key, c: key, f: resolveFamilyLabel(undefined, key, undefined, resolveFamily) };
       const row = items.get(key) || { key, name: m.n, code: m.c, family: m.f, p: 0, a: 0, m: emptyMonths(), mp: emptyMonths() };
       row.p += p;
       row.a += a;
@@ -254,13 +289,14 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
     const branches = new Map<string, Row>();
     rangeDocs.forEach((d) =>
       d.warehouses.forEach((w) => {
-        if (branch && w.n !== branch) return;
-        const row = branches.get(w.n) || { key: w.n, name: w.n, p: 0, a: 0, m: emptyMonths(), mp: emptyMonths() };
+        const label = branchLabel(w.n);
+        if (branch && label !== branch) return;
+        const row = branches.get(label) || { key: label, name: label, p: 0, a: 0, m: emptyMonths(), mp: emptyMonths() };
         row.p += w.p;
         row.a += w.a;
         row.m[d.month] += w.a;
         row.mp[d.month] += w.p;
-        branches.set(w.n, row);
+        branches.set(label, row);
       })
     );
 
@@ -273,7 +309,7 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
       p: Array.from(items.values()).reduce((s, r) => s + r.mp[m], 0),
     }));
     return { items, families, branches, totalA, totalP, monthTotals };
-  }, [sectorDocs, rangeDocs, activeCross, months, branch]);
+  }, [sectorDocs, rangeDocs, activeCross, months, branch, resolveFamily]);
 
   /* ---------------- البحث والترتيب */
   const match = useMemo(() => makeMatcher(query), [query]);
@@ -405,7 +441,7 @@ export const ItemSalesInsights: React.FC<ItemSalesInsightsProps> = ({
   const topBranches = useMemo(() => top5(Array.from(data.branches.values()).map((b) => ({ name: b.name, a: b.a }))), [data]);
   const topReps = useMemo(() => {
     const m = new Map<string, number>();
-    rangeDocs.forEach((d) => d.reps.forEach((x) => { if (branch && x.w && x.w !== branch) return; m.set(x.n, (m.get(x.n) || 0) + x.a); }));
+    rangeDocs.forEach((d) => d.reps.forEach((x) => { if (branch && x.w && branchLabel(x.w) !== branch) return; m.set(x.n, (m.get(x.n) || 0) + x.a); }));
     return top5(Array.from(m.entries()).map(([name, a]) => ({ name, a })));
   }, [rangeDocs, branch]);
   const rankCards = [

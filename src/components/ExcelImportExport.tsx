@@ -81,7 +81,9 @@ import { formatCurrency } from '../services/invoiceService';
 import { Customer, Product, PromotionOffer } from '../types';
 import { applyPromotionsToProducts, parsePromotionsFromGoogleSheet } from '../services/promotionService';
 import {
+  enrichCustomerItemSalesWithCatalog,
   enrichCustomerItemSalesWithDirectory,
+  fillGenericFamiliesFromSiblings,
   fetchCustomerItemSalesFromGoogleSheet,
   fetchCustomerItemSalesFromSupabase,
   parseExcelCustomerItemSales,
@@ -389,8 +391,14 @@ export const ExcelImportExport: React.FC<ExcelImportExportProps> = ({ onNavigate
         }));
 
         // الملخص الشهري بيتجمع هنا مرة واحدة — كل الأجهزة بتقرأه بدل الجدول.
+        // العائلة: الشيت بيجيب «عام» لمعظم الصفوف، فبنكمّلها من الكتالوج
+        // قبل بناء الملخص — وإلا الدونات والتعيين يفضلوا «عام» 100%.
+        const aggregatedSales = enrichCustomerItemSalesWithCatalog(
+          fillGenericFamiliesFromSiblings(finalSales),
+          products || []
+        );
         void saveItemSalesAggregates(
-          buildItemSalesAggregates(finalSales, {
+          buildItemSalesAggregates(aggregatedSales, {
             maxCustomers: 0,
             resolveSector: (record) =>
               (record as any).sector === 'electrical' || activeSectorTab === 'electrical' ? 'electrical' : 'home',

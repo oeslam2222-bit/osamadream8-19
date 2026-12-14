@@ -46,9 +46,11 @@ import {
   buildMonthlyCustomerAnalysis,
   buildMonthlyPerformance,
   buildPeriodTotals,
+  buildProductFamilyLookup,
   buildRepPerformance,
   growthPct,
-  resolveItemGroup
+  resolveItemGroup,
+  resolveProductFamily
 } from '../services/itemSalesAnalytics';
 import {
   aggregateCustomerItemSales,
@@ -162,6 +164,14 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
     [sectorResolver]
   );
 
+  /** عائلة الصنف من الكتالوج — بتكمّل «عام» اللي جاي من شيت المبيعات. */
+  const catalogFamilyLookup = React.useMemo(() => buildProductFamilyLookup(products || []), [products]);
+  const resolveCatalogFamily = React.useCallback(
+    (code?: string, name?: string): string | undefined =>
+      resolveProductFamily(catalogFamilyLookup.find({ itemCode: code, itemName: name } as CustomerItemSaleRecord)) || undefined,
+    [catalogFamilyLookup]
+  );
+
   /** يحدّث ملخص الشهور في الخلفية بعد أي استيراد/جلب — بدون ما يعطّل الواجهة. */
   const publishItemSalesAggregates = React.useCallback(
     (rows: CustomerItemSaleRecord[]) => {
@@ -170,10 +180,12 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
       // بيجيب بيانات نطاقه هو، فلو نشر كان هيكتب ملخص ناقص فوق ملخص الشركة.
       const role = currentUser?.role;
       if (role !== 'admin' && role !== 'developer' && role !== 'technical_support') return;
+      // العائلة: الشيت بيجيب «عام» لمعظم الصفوف، فبنكمّلها من الكتالوج قبل النشر.
+      const withFamilies = enrichCustomerItemSalesWithCatalog(fillGenericFamiliesFromSiblings(rows), products || []);
       // maxCustomers: 0 — مفيش قائمة عملاء في الملخص؛ بيانات العميل مكانها بروفايل العميل.
-      void publishItemSalesSummaries(rows, { resolveSector: resolveItemSaleSector, maxCustomers: 0 }).catch(() => {});
+      void publishItemSalesSummaries(withFamilies, { resolveSector: resolveItemSaleSector, maxCustomers: 0 }).catch(() => {});
     },
-    [resolveItemSaleSector, currentUser?.role]
+    [resolveItemSaleSector, currentUser?.role, products]
   );
 
   /** القطاع الفعّال للعزل: الادمن/المطور/الدعم الفني يبدّل بين المنزلي والكهربائي بدون دمج،
@@ -1656,6 +1668,7 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
           <ItemSalesInsights
             docs={insightDocs}
             crossDocs={insightCross}
+            resolveFamily={resolveCatalogFamily}
             sector={itemSalesSector === 'electrical' ? 'electrical' : 'home'}
             canSwitchSector={canManageSectorGate}
             onSelectSector={(s) => setActiveSectorFilter(s)}
