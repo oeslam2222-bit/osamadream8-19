@@ -200,7 +200,13 @@ export const TantawyCustomerBaseView: React.FC<TantawyCustomerBaseViewProps> = (
 
     if (role === 'supervisor') {
       const supervisedRepIds = new Set(
-        users.filter((u) => u.role === 'sales_rep' && u.supervisorId === currentUser.id).map((u) => u.id)
+        users
+          .filter((u) => {
+            if (u.role !== 'sales_rep') return false;
+            if (u.supervisorId === currentUser.id) return true;
+            return !u.supervisorId && normalizeArabicText(u.supervisorName || '') === normalizeArabicText(currentUser.name || '');
+          })
+          .map((u) => u.id)
       );
       return customers.filter((c) => {
         if (!inAllowedSector(c)) return false;

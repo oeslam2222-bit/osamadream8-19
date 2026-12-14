@@ -246,14 +246,15 @@ export const ManagementDashboard: React.FC<ManagementDashboardProps> = ({ onNavi
       return users.filter((u) => {
         if (!u.isActive || u.role !== 'sales_rep') return false;
         if (!isBranchMatch(u.branchName, currentUser.branchName, { allowUnassigned: false })) return false;
-        if (effectiveSupervisor !== 'ALL' && u.supervisorId && u.supervisorId !== effectiveSupervisor) return false;
+        // مندوب بلا مشرف يظهر только لمدير الفرع (عند «الكل»)، وليس تحت مشرف محدد.
+        if (effectiveSupervisor !== 'ALL' && u.supervisorId !== effectiveSupervisor) return false;
         return true;
       });
     }
     return users.filter((u) => {
       if (!u.isActive || u.role !== 'sales_rep') return false;
       if (effectiveBranch !== 'ALL' && u.branchName && !isBranchMatch(u.branchName, effectiveBranch, { allowUnassigned: false })) return false;
-      if (effectiveSupervisor !== 'ALL' && u.supervisorId && u.supervisorId !== effectiveSupervisor) return false;
+      if (effectiveSupervisor !== 'ALL' && u.supervisorId !== effectiveSupervisor) return false;
       return true;
     });
   }, [users, isSalesRep, isSupervisor, isBranchMgr, currentUser, effectiveBranch, effectiveSupervisor]);

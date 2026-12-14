@@ -29,7 +29,7 @@ import { useStableList } from '../hooks/useStableList';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { formatCurrency } from '../services/invoiceService';
-import { isBranchMatch } from '../services/arabicMatchingService';
+import { isBranchMatch, normalizeArabicText } from '../services/arabicMatchingService';
 import {
   buildCustomerGrowthMap,
   buildCustomerInsights,
@@ -276,7 +276,11 @@ export const CustomerItemSalesView: React.FC<CustomerItemSalesViewProps> = ({
 
     if (role === 'supervisor') {
       const repNames = users
-        .filter((u) => u.supervisorId === currentUser.id)
+        .filter((u) => {
+          if (u.supervisorId === currentUser.id) return true;
+          // ربط بالاسم فقط للمناديب اللي ما عندهم supervisorId
+          return !u.supervisorId && myNorm && normalizeArabicText(u.supervisorName || '') === normalizeArabicText(currentUser.name || '');
+        })
         .flatMap((u) => {
           const fn = cleanName(u.name);
           const sn = fn.split(' ').filter((t) => t.length > 1).slice(0, 2).join(' ');

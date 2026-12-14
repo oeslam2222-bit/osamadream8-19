@@ -373,10 +373,18 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.users;`;
   const activeUsers = useMemo(() => users.filter((u) => {
     if (u.approvalStatus === 'pending_approval') return false;
 
-    // Admin/developer see everyone; branch managers see their branch; supervisors see branch sales reps only.
+    // Admin/developer see everyone; branch managers see their branch (all employees);
+    // supervisors see only sales reps assigned to them — a rep with no supervisor is visible only to the branch manager.
     if (!isSuperAdminOrDev) {
       if (u.branchName !== currentUser?.branchName) return false;
-      if (currentUser?.role === 'supervisor' && u.role !== 'sales_rep') return false;
+      if (currentUser?.role === 'supervisor') {
+        if (u.role !== 'sales_rep') return false;
+        const myName = normalizeArabicText(currentUser?.name || '');
+        const assigned =
+          (u.supervisorId && u.supervisorId === currentUser?.id) ||
+          (!u.supervisorId && myName && normalizeArabicText(u.supervisorName || '') === myName);
+        if (!assigned) return false;
+      }
     } else {
       if (selectedBranchFilter !== 'الكل' && u.branchName !== selectedBranchFilter) return false;
     }
