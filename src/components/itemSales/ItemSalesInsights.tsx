@@ -27,6 +27,7 @@ import {
   ItemSalesSector,
 } from '../../services/itemSalesAggregateService';
 import { isGenericFamilyValue } from '../../services/itemSalesAnalytics';
+import { normalizeBranchName } from '../../services/branchDirectory';
 import '../../styles/sales-summary.css';
 import '../../styles/item-sales-polish.css';
 import '../../styles/item-sales-table-polish.css';
@@ -43,6 +44,7 @@ const compact = (v: number) => {
 const axisShort = (v: number) =>
   Math.abs(v) >= 1_000_000 ? `${Math.round(v / 1_000_000)}M` : Math.abs(v) >= 1_000 ? `${Math.round(v / 1_000)}K` : String(v);
 const monthName = (m: number) => MONTH_NAMES_MAP[m] || String(m);
+
 
 const normalizeAr = (s: string) =>
   (s || '')
@@ -87,16 +89,18 @@ const resolveFamilyLabel = (
 /**
  * «فرع القاهرة» و«القاهرة» و«القاهره» فرع واحد.
  *
- * الشيت بيجيب نفس اسم الفرع بحروف مختلفة (ة/ه، همزات، مسافات زيادة)، فكان
- * بيتحسب فرعين ويظهر مرتين في «أعلى الفروع». بنطبّع الاسم قبل التجميع.
+ * الشيت بيجيب نفس اسم الفرع بحروف مختلفة (ة/ه، همزات، مسافات زيادة) أو مكتوب
+ * «فرع القاهرة». بنحوله لاسم الفرع المعتمد من دليل الفروع، فبيتجمّع في صف واحد
+ * وباسم واحد صح («القاهرة»).
  */
 const branchLabel = (raw: string | undefined): string => {
   const cleaned = String(raw ?? '')
     .replace(/[\u200b-\u200f\u202a-\u202e]/g, '')
-    .trim()
-    .replace(/^فرع\s+/, '')
     .trim();
-  const text = cleaned ? normalizeAr(cleaned).replace(/^فرع\s+/, '').trim() : '';
+  if (!cleaned) return 'غير محدد';
+  const canonical = normalizeBranchName(cleaned);
+  if (canonical) return canonical;
+  const text = normalizeAr(cleaned.replace(/^فرع\s+/, '').trim());
   return text || 'غير محدد';
 };
 
