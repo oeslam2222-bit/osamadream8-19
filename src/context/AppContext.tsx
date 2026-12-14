@@ -5995,6 +5995,8 @@ const saveForecastPlan = useCallback(async (plan: ForecastMonthPlan) => {
           email: `${cleanUser || 'rep'}@dream.com`,
           role: 'sales_rep',
           branchName: branchName || 'فرع المنيا',
+          // بدون القطاع الحساب الجديد بيشوف صفر — بنستنتجه من اسم الفرع.
+          sector: inferSectorFromBranchName(branchName) || 'home',
           phone: '',
           isActive: true,
           approvalStatus: 'active',
