@@ -141,8 +141,15 @@ export function buildItemSalesAggregates(
     // الكود الموحد فريد لكل لون، وكود المنتج ممكن يتكرر — فبنقدّم الموحد.
     const itemCode = String(record.unifiedCode || record.itemCode || '').trim();
     const itemName = String(record.itemName || '').trim();
-    const family = String(record.familyDimension || '').trim();
-    const group = String(record.itemGroup || '').trim();
+    // «عام» مش عائلة — لو الشيت حاططها في Family Dimension بنجيب التصنيف
+    // الحقيقي من «التعريفات» أو Item group بدلها، وإلا الدونات والجدول يفضلوا «عام».
+    const genericFamily = new Set(['عام', 'غير محدد', 'الكل', '---', '0', '']);
+    const familyRaw = String(record.familyDimension || '').trim();
+    const groupRaw = String(record.itemGroup || '').trim();
+    const definitionsRaw = String((record as any).definitions || '').trim();
+    const pickFamily = (values: string[]): string => values.find((v) => v && !genericFamily.has(v)) || values[0] || '';
+    const family = pickFamily([familyRaw, definitionsRaw, groupRaw]);
+    const group = pickFamily([groupRaw, definitionsRaw]);
     const repName = String(record.repName || '').trim();
     const warehouse = String(record.warehouse || '').trim();
 

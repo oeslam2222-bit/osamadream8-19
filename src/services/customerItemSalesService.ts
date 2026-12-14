@@ -1076,7 +1076,10 @@ export function enrichCustomerItemSalesWithCatalog(
     if (!product) return record;
 
     const family = isGenericFamilyValue(record.familyDimension)
-      ? resolveProductFamily(product) || String(record.familyDimension || '').trim()
+      ? resolveProductFamily(product) ||
+        String(record.definitions || '').trim() ||
+        String(record.itemGroup || '').trim() ||
+        String(record.familyDimension || '').trim()
       : String(record.familyDimension).trim();
 
     const rawName = String(record.itemName || '').trim();
