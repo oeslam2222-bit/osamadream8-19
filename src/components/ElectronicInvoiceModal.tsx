@@ -1,67 +1,24 @@
-import {
-  Building2,
-  CheckCircle,
-  Clock,
-  Copy,
-  CreditCard,
-  Download,
-  FileSpreadsheet,
-  FileText,
-  MapPin,
-  Pencil,
-  Phone,
-  Printer,
-  QrCode,
-  RotateCcw,
-  Server,
-  Settings,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  ChevronDown,
-  Store,
-  Tag,
-  UserCheck,
-  X,
-  XCircle,
-  ArrowLeft,
-  ExternalLink,
-  Truck,
-  CloudUpload,
-  Loader2,
-  CheckCircle2,
-  AlertTriangle,
-  MessageSquareText
-} from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { FileSpreadsheet, FileText, Loader2, Package, Printer, Wallet, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { STORAGE_KEYS } from '../context/appContextHelpers';
 import { fetchInvoiceRowById } from '../services/supabaseService';
-import { exportElectronicInvoiceToExcel, exportInvoiceForERP, downloadInvoiceBoth } from '../services/excelService';
+import { fetchInvoiceDispatchStatus } from '../services/d365PushQueueService';
+import { canSeeD365EditUI } from '../services/d365FeatureFlags';
+import { idbGet } from '../services/storageService';
 import { formatArabicDate, formatCurrency } from '../services/invoiceService';
 import { downloadInvoicePDF } from '../services/pdfService';
-import { invoiceIssueGate } from '../services/invoiceIssueGate';
-import { isArabicNameMatch, resolveCustomerFinancials } from '../services/arabicMatchingService';
-import { Invoice } from '../types';
-import { supabase } from '../services/supabaseService';
-import {
-  confirmResendInvoice,
-  enqueueInvoiceDispatch,
-  fetchInvoiceDispatchStatus,
-  lookupInvoiceOrder,
-  type DispatchStatusRow,
-} from '../services/d365PushQueueService';
-import { describeDispatchStatus, formatPriceDifference } from '../services/d365DispatchStatus';
-import {
-  describeD365OrderStatus,
-  formatDynamicsUploadLine,
-  isUploadedToDynamics,
-} from '../services/d365OrderStatus';
-import { CompanySettingsModal } from './CompanySettingsModal';
-import { CreditAuditModal } from './CreditAuditModal';
-import { OrderReturnModal } from './OrderReturnModal';
-import { ExcelInvoicePreviewModal } from './ExcelInvoicePreviewModal';
-import { CustomerFinancialSummaryCard } from './CustomerFinancialSummaryCard';
+import { exportInvoiceForERP } from '../services/excelService';
+import { invoiceItemUnitLabel, smallUnitLabel } from '../services/productPricing';
+import { normalizeArabicText } from '../services/arabicMatchingService';
+import type { Invoice } from '../types';
+import '../styles/electronic-invoice.css';
 
+/**
+ * معاينة أمر البيع — عارض بسيط: بيانات العميل + بنود الفاتورة + الإجماليات،
+ * وتنزيل PDF/Excel وطباعة فقط. (الإجراءات التشغيلية — اعتماد/إرسال/إلغاء/
+ * مرتجع — مكانها شاشات الأوامر نفسها، مش هنا.)
+ */
 interface ElectronicInvoiceModalProps {
   invoice: Invoice | null;
   isOpen: boolean;
@@ -69,435 +26,228 @@ interface ElectronicInvoiceModalProps {
   onEditInvoice?: (invoice: Invoice) => void;
 }
 
+/** تدرّج هيدر المودال حسب مرحلة الطلبية — نفس ألوان كروت الأوامر (osama-card). */
+function stageHeaderGradient(status?: string): string | undefined {
+  const st = String(status || '');
+  if (st === 'في انتظار اعتماد الإدارة') return 'linear-gradient(135deg,#1d4ed8,#2563eb)';
+  if (['قيد مراجعة المشرف', 'معلقة بانتظار اعتماد الفرع', 'قيد المراجعة', 'مسودة'].includes(st)) {
+    return 'linear-gradient(135deg,#b45309,#d97706)';
+  }
+  if (['معتمدة', 'جاري التجهيز', 'جاري تحضير المنتجات'].includes(st)) return 'linear-gradient(135deg,#6d28d9,#7c3aed)';
+  if (['قيد التوصيل', 'تم وصول المنتجات'].includes(st)) return 'linear-gradient(135deg,#0e7490,#0891b2)';
+  if (['تم التسليم', 'إغلاق الطلبية', 'معتمدة ومصروفة من المخزن'].includes(st)) return 'linear-gradient(135deg,#047857,#059669)';
+  if (['ملغاة', 'مرفوضة / ملغاة', 'مرتجع', 'مرتجع جزئي'].includes(st)) return 'linear-gradient(135deg,#b91c1c,#dc2626)';
+  return undefined;
+}
+
 export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
   invoice,
   isOpen,
   onClose,
-  onEditInvoice,
 }) => {
-  const { syncToAccounting, currentUser, rejectOrder, companyInfo, getCompanyInfoForBranch, invoices, customers } = useApp();
+  const { companyInfo, getCompanyInfoForBranch, invoices, currentUser, lookupDynamicsOrder } = useApp() as any;
   const [activeInvoice, setActiveInvoice] = useState<Invoice | null>(invoice);
+  const [itemsLoading, setItemsLoading] = useState(false);
+  const [busy, setBusy] = useState<'pdf' | 'excel' | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [showFinancials, setShowFinancials] = useState(false);
+  // فاتورة Dynamics المعتمدة: بنود/إجمالي/رقم SO كما هما مسجلان فعليًا (من طابور السيرفر).
+  const [dynLines, setDynLines] = useState<any[] | null>(null);
+  const [dynTotal, setDynTotal] = useState<number | null>(null);
+  const [dynSalesOrder, setDynSalesOrder] = useState<string | null>(null);
+  const [dynBusy, setDynBusy] = useState(false);
+  const [dynNotice, setDynNotice] = useState<string | null>(null);
+  const dynSnapshotRef = useRef<string | null>(null);
 
+  // مزامنة الـprop مع الحفاظ على البنود المحمّلة (القائمة بتتحدث في الخلفية
+  // بنسخ فاضية البنود — ما نمسحش اللي اتحمّل).
   useEffect(() => {
-    setActiveInvoice(invoice);
+    setActiveInvoice((prev) => {
+      if (!invoice) return invoice;
+      if (
+        prev &&
+        prev.id === invoice.id &&
+        Array.isArray(prev.items) && prev.items.length > 0 &&
+        (!Array.isArray(invoice.items) || invoice.items.length === 0)
+      ) {
+        return { ...invoice, items: prev.items };
+      }
+      return invoice;
+    });
   }, [invoice]);
 
-  // Step 2 (egress/perf): hydrate invoice items on demand when opening details
+  // تحميل البنود عند الفتح: نسخة السياق المحلية ← السيرفر ← طابور المعلّقة.
+  const invoiceId = invoice?.id;
   useEffect(() => {
-    const inv = activeInvoice || invoice;
-    if (!isOpen || !inv?.id) return;
-    const hasItems = Array.isArray((inv as any).items) && (inv as any).items.length > 0;
-    if (hasItems) return;
+    if (!isOpen || !invoiceId) return;
+    const base = activeInvoice || invoice;
+    if (base && Array.isArray(base.items) && base.items.length > 0) return;
     let cancelled = false;
+    setItemsLoading(true);
     (async () => {
       try {
-        const row: any = await fetchInvoiceRowById(inv.id);
-        if (cancelled || !row) return;
+        const applyItems = (items: Invoice['items']) => {
+          if (cancelled || !items?.length) return false;
+          setActiveInvoice((prev) => {
+            const target = prev && prev.id === invoiceId ? prev : invoice;
+            if (!target || target.id !== invoiceId) return prev;
+            return { ...target, items } as Invoice;
+          });
+          return true;
+        };
+
+        const local = (invoices || []).find((i) => i.id === invoiceId);
+        if (applyItems(local?.items)) return;
+
+        const row: any = await fetchInvoiceRowById(invoiceId);
+        if (cancelled || !row) {
+          // آخر احتياط: طابور الفواتير المعلّقة محليًا (لسه ما اتزامنتش للسيرفر)
+          const pending = await idbGet<Invoice[]>(STORAGE_KEYS.PENDING_INVOICES).catch(() => null);
+          const found = pending?.find((i) => i.id === invoiceId);
+          applyItems(found?.items);
+          return;
+        }
         const items = Array.isArray(row.items)
           ? row.items
           : typeof row.items === 'string'
             ? (() => { try { return JSON.parse(row.items); } catch { return []; } })()
             : [];
-        if (!Array.isArray(items) || items.length === 0) return;
-        setActiveInvoice((prev) => {
-          const base = prev || inv;
-          if (base.id !== inv.id) return prev;
-          return { ...base, items } as any;
-        });
+        if (!applyItems(items)) {
+          const pending = await idbGet<Invoice[]>(STORAGE_KEYS.PENDING_INVOICES).catch(() => null);
+          const found = pending?.find((i) => i.id === invoiceId);
+          applyItems(found?.items);
+        }
       } catch {
-        // ignore: keep showing available invoice data
+        // تجاهل: بنعرض الموجود مع رسالة حالة واضحة تحت
+      } finally {
+        if (!cancelled) setItemsLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [isOpen, invoice?.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, invoiceId]);
+
+  // سحب بنود Dynamics المعتمدة من طابور السيرفر عند وجود أمر بيع مسجل.
+  const dynInvoiceId = invoice?.id;
+  const dynOrderNo = (activeInvoice || invoice)?.dynamicsOrderNo;
+  const dynStatus = String((activeInvoice || invoice)?.dynamicsStatus || '').toLowerCase();
+  const canSeeBarcodeInModal = currentUser?.role === 'developer';
+  const loadDynStatus = async (announceChange: boolean): Promise<boolean> => {
+    if (!dynInvoiceId) return false;
+    try {
+      const st = await fetchInvoiceDispatchStatus(dynInvoiceId);
+      if (!st) return false;
+      const rawLines: any[] = Array.isArray(st.lines) ? st.lines : [];
+      // الباركود للمطور بس: بنشيله محليًا لأي دور تاني (دفاع إضافي فوق حماية السيرفر).
+      const lines = canSeeBarcodeInModal
+        ? rawLines
+        : rawLines.map((l: any) => { const { barcode, ...rest } = l || {}; return rest; });
+      const total = st.order_total !== null && st.order_total !== undefined ? Number(st.order_total) : null;
+      const so = st.sales_order ? String(st.sales_order) : null;
+      const snapshot = JSON.stringify({ lines, total, so });
+      const changed = dynSnapshotRef.current !== null && dynSnapshotRef.current !== snapshot;
+      dynSnapshotRef.current = snapshot;
+      setDynLines(lines);
+      setDynTotal(total);
+      setDynSalesOrder(so);
+      if (announceChange && changed) {
+        setDynNotice('🔔 وصل تحديث جديد من Dynamics وتم تحديث البنود والإجمالي أعلاه.');
+      }
+      return changed;
+    } catch {
+      return false;
+    }
+  };
+  useEffect(() => {
+    if (!isOpen || !dynInvoiceId) return;
+    if (!dynOrderNo && !['sent', 'needs_review', 'pending_confirmation', 'unverified'].includes(dynStatus)) {
+      setDynLines(null);
+      setDynTotal(null);
+      setDynSalesOrder(null);
+      dynSnapshotRef.current = null;
+      return;
+    }
+    dynSnapshotRef.current = null;
+    let cancelled = false;
+    void loadDynStatus(false).then(() => { if (cancelled) return; });
+    // استطلاع صامت: أي تعديل بيتم على Dynamics/من التطبيق بيظهر هنا بإشعار.
+    // التاب في الخلفية = مفيش استطلاع (بيوفّر استهلاك Supabase لو المودال اتساب مفتوح).
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void loadDynStatus(true);
+    }, 30_000);
+    return () => { cancelled = true; clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, dynInvoiceId, dynOrderNo, dynStatus]);
+
+  // «تحديث من Dynamics»: فحص فعلي بالمرجع + إعادة قراءة البنود + حكم المطابقة.
+  const refreshDynamics = async () => {
+    if (!dynInvoiceId || dynBusy || typeof lookupDynamicsOrder !== 'function') return;
+    setDynBusy(true);
+    setDynNotice(null);
+    try {
+      const before = dynSnapshotRef.current;
+      const res: any = await lookupDynamicsOrder(dynInvoiceId);
+      const changed = await loadDynStatus(false);
+      if (res?.found === true) {
+        setDynNotice(changed || before !== dynSnapshotRef.current
+          ? '✅ تم التحديث من Dynamics — البنود والإجمالي محدثان الآن.'
+          : '✅ لا يوجد اختلاف — فاتورة التطبيق مطابقة لـ Dynamics بالكامل.');
+      } else if (res?.found === false) {
+        setDynNotice('لا يوجد أمر بيع في Dynamics بهذا المرجع بعد — الفحص هيبان عند الإنشاء.');
+      } else {
+        setDynNotice(res?.message || 'تعذر التحديث الآن — حاول مرة أخرى.');
+        await loadDynStatus(false);
+      }
+    } finally {
+      setDynBusy(false);
+    }
+  };
 
   const currentInv = activeInvoice || invoice;
+  const effectiveCompanyInfo = currentInv && getCompanyInfoForBranch
+    ? getCompanyInfoForBranch(currentInv.branchName)
+    : companyInfo;
+  const items = currentInv?.items || [];
 
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [syncSuccess, setSyncSuccess] = useState(false);
-  const [isDownloadingPDF, setIsDownloadingPDF] = useState(false);
-  const [showMoreTools, setShowMoreTools] = useState(false);
-  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
-  const [copiedInvoiceNo, setCopiedInvoiceNo] = useState(false);
-  const [showCancelModal, setShowCancelModal] = useState(false);
-  const [cancelReason, setCancelReason] = useState('طلب تعديل أو إلغاء الطلبية وفك الحجز');
-  const [cancelFeedback, setCancelFeedback] = useState<string | null>(null);
-  const [showCompanySettings, setShowCompanySettings] = useState(false);
-  const [showCreditAudit, setShowCreditAudit] = useState(false);
-  const [showExcelPreview, setShowExcelPreview] = useState(false);
-  const [isDownloadingBoth, setIsDownloadingBoth] = useState(false);
-  const [showReturnModal, setShowReturnModal] = useState(false);
-  const [returnSuccessMsg, setReturnSuccessMsg] = useState<string | null>(null);
+  const say = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(null), 4000);
+  };
 
-  // Microsoft Dynamics 365 Order Integration State
-  const [profileRole, setProfileRole] = useState<string | null>(null);
-  const [dynamicsStatus, setDynamicsStatus] = useState<'pending' | 'sending' | 'sent' | 'failed' | string>('pending');
-  const [dynamicsOrderNo, setDynamicsOrderNo] = useState<string | null>(null);
-  const [dynamicsError, setDynamicsError] = useState<string | null>(null);
-  const [isSendingDynamics, setIsSendingDynamics] = useState<boolean>(false);
-  const [dynamicsSuccessToast, setDynamicsSuccessToast] = useState<string | null>(null);
-  const [dynamicsErrorToast, setDynamicsErrorToast] = useState<string | null>(null);
-  // صف d365_push_status (بلا باركود) — polling كل 5 ثواني
-  const [queueRow, setQueueRow] = useState<DispatchStatusRow | null>(null);
-  // حالة أمر البيع في Dynamics بعد الرفع — يكتبها فلو مجدول، والتطبيق يعرض بس.
-  const [d365Status, setD365Status] = useState<string | null>(null);
-
-  // Strictly check logged-in user's role in the `profiles` table ('admin' or 'developer')
-  useEffect(() => {
-    let isMounted = true;
-    async function checkUserProfileRole() {
-      try {
-        const { data: authData } = await supabase.auth.getUser();
-        const userId = authData?.user?.id || currentUser?.id;
-        if (userId) {
-          const { data, error } = await supabase
-            .from('profiles')
-            .select('role')
-            .eq('id', userId)
-            .maybeSingle();
-
-          if (!error && data?.role && isMounted) {
-            setProfileRole(String(data.role).toLowerCase().trim());
-            return;
-          }
-        }
-      } catch (err) {
-        console.warn('Failed to query profiles table for role:', err);
-      }
-      if (isMounted) {
-        setProfileRole(currentUser?.role ? String(currentUser.role).toLowerCase().trim() : null);
-      }
+  const guardItemsReady = (): boolean => {
+    if (items.length === 0) {
+      say(itemsLoading ? 'جاري تحميل بنود الفاتورة…' : 'بنود هذه الفاتورة غير متاحة بعد — أعد فتح المعاينة.');
+      return false;
     }
-    checkUserProfileRole();
-    return () => { isMounted = false; };
-  }, [currentUser]);
-
-  const isAuthorizedRole = profileRole === 'admin' || profileRole === 'developer';
-  const isDeveloperRole = profileRole === 'developer' || currentUser?.role === 'developer';
-
-  // Fetch dynamics status, order number, and error from orders table
-  const fetchOrderDynamicsState = async (targetId?: string) => {
-    const orderId = targetId ?? currentInv?.id;
-    if (!orderId) return;
-    try {
-      let res: any = await supabase
-        .from('orders')
-        .select('dynamics_status, dynamics_order_no, dynamics_error, d365_status')
-        .eq('id', orderId)
-        .maybeSingle();
-      // العمود الجديد لسه ما اتنفذش (supabase/add_d365_status_tracking.sql).
-      if (res.error) {
-        res = await supabase
-          .from('orders')
-          .select('dynamics_status, dynamics_order_no, dynamics_error')
-          .eq('id', orderId)
-          .maybeSingle();
-      }
-      const { data, error } = res;
-
-      if (!error && data) {
-        setDynamicsStatus(data.dynamics_status || 'pending');
-        setDynamicsOrderNo(data.dynamics_order_no || null);
-        setDynamicsError(data.dynamics_error || null);
-        setD365Status(data.d365_status || null);
-      }
-    } catch (err) {
-      console.warn('Could not read dynamics state from orders table:', err);
-    }
-  };
-
-  useEffect(() => {
-    setDynamicsStatus(currentInv?.dynamicsStatus || 'pending');
-    setDynamicsOrderNo(currentInv?.dynamicsOrderNo || null);
-    setDynamicsError(currentInv?.dynamicsError || null);
-    setD365Status(currentInv?.d365Status || null);
-    setQueueRow(null);
-    if (currentInv?.id) {
-      fetchOrderDynamicsState(currentInv.id);
-    }
-  }, [currentInv?.id]);
-
-  // حالة الإرسال من الطابور: بانتظار الاعتماد / جاري الإرسال / تم SOxxxx /
-  // فشل / غير متوفر / يحتاج مراجعة — كل 5 ثواني (بلا أي باركود).
-  const refreshQueueRow = async () => {
-    if (!currentInv?.id) return;
-    setQueueRow(await fetchInvoiceDispatchStatus(currentInv.id));
-  };
-
-  useEffect(() => {
-    if (!isOpen || !currentInv?.id) return;
-    let cancelled = false;
-    const load = async () => {
-      const row = await fetchInvoiceDispatchStatus(currentInv.id);
-      if (!cancelled) setQueueRow(row);
-    };
-    load();
-    const timer = setInterval(load, 5000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [isOpen, currentInv?.id]);
-
-  const handleLookupOrder = async () => {
-    if (!currentInv?.id) return;
-    const res = await lookupInvoiceOrder(currentInv.id);
-    if (res.foundInDynamics === false) {
-      setDynamicsErrorToast('لا يوجد أوردر في Dynamics بالرقم ده — يمكنك تأكيد إعادة الإرسال.');
-    } else {
-      setDynamicsSuccessToast(res.message);
-    }
-    setTimeout(() => {
-      setDynamicsSuccessToast(null);
-      setDynamicsErrorToast(null);
-    }, 7000);
-    await refreshQueueRow();
-  };
-
-  const handleConfirmResend = async () => {
-    if (!currentInv?.id) return;
-    const ok = window.confirm('تأكيد أن الأوردر غير موجود في Dynamics وإعادة الإرسال مرة واحدة؟');
-    if (!ok) return;
-    const res = await confirmResendInvoice(currentInv.id);
-    if (res.state === 'sent') setDynamicsSuccessToast(res.message);
-    else if (res.state !== 'sending') setDynamicsErrorToast(res.message);
-    setTimeout(() => {
-      setDynamicsSuccessToast(null);
-      setDynamicsErrorToast(null);
-    }, 7000);
-    await refreshQueueRow();
-  };
-
-  const issueGate = invoiceIssueGate(currentInv);
-
-  const dispatchView = describeDispatchStatus({
-    queueStatus: queueRow?.status,
-    salesOrder: queueRow?.sales_order ?? dynamicsOrderNo,
-    invoiceApproved:
-      ['معتمدة', 'معتمدة ومصروفة من المخزن', 'تم التسليم', 'إغلاق الطلبية'].includes(
-        String(currentInv?.status || ''),
-      ) || Boolean(currentInv?.managementApprovedAt),
-    stockUnavailable:
-      currentInv?.reservationStatus === 'failed' || currentInv?.stockCheckStatus === 'waiting',
-    d365Status: queueRow?.d365_status ?? d365Status,
-    errorMessage: queueRow?.last_error ?? dynamicsError,
-    orderTotal: queueRow?.order_total ?? null,
-    estimatedTotal: currentInv?.estimatedGrandTotal ?? null,
-  });
-
-  // الرفع إلى Dynamics ثبت — السطر ده بيفضل ظاهر على الفاتورة.
-  const uploadedOrderNo = queueRow?.sales_order ?? dynamicsOrderNo;
-  const liveD365View = describeD365OrderStatus(queueRow?.d365_status ?? d365Status);
-  const uploadedToDynamics = isUploadedToDynamics({
-    dynamicsOrderNo: uploadedOrderNo,
-    d365Status: queueRow?.d365_status ?? d365Status,
-  });
-  const priceDiffText = formatPriceDifference(dispatchView.priceDifference);
-  const dispatchToneClass: Record<string, string> = {
-    ok: 'xls-note-ok',
-    warn: 'xls-note-warn',
-    risk: 'xls-note-risk',
-    muted: 'bg-slate-800 text-slate-300 border border-slate-700',
-  };
-  const dispatchDotClass: Record<string, string> = {
-    ok: 'bg-[var(--app-ok)]',
-    warn: 'bg-[var(--app-warn)]',
-    risk: 'bg-[var(--app-risk)]',
-    muted: 'bg-slate-400',
-  };
-
-  const handleSendToDynamics = async () => {
-    if (!currentInv?.id || isSendingDynamics) return;
-
-    const confirmed = window.confirm('إرسال الأمر إلى Dynamics؟');
-    if (!confirmed) return;
-
-    setIsSendingDynamics(true);
-    setDynamicsStatus('sending');
-    setDynamicsErrorToast(null);
-
-    try {
-      // المرحلة 2: الطلبية تدخل طابور السيرفر (`d365-push`) — المتصفح
-      // ما بيلمسش رابط Power Automate ولا الباركود.
-      const outcome = await enqueueInvoiceDispatch(currentInv.id);
-      await refreshQueueRow();
-
-      if (outcome.state === 'sending') {
-        setDynamicsStatus('sending');
-        setDynamicsSuccessToast(outcome.message);
-        setTimeout(() => setDynamicsSuccessToast(null), 7000);
-        return;
-      }
-
-      if (outcome.state !== 'sent') {
-        const msg = outcome.errors[0] || outcome.message || 'فشل إرسال الطلبية إلى Dynamics';
-        setDynamicsStatus(outcome.state === 'needs_review' ? 'needs_review' : 'failed');
-        setDynamicsError(msg);
-        setDynamicsErrorToast(`فشل إرسال الأمر: ${msg}`);
-        setTimeout(() => setDynamicsErrorToast(null), 7000);
-        return;
-      }
-
-      const returnedOrderNo = outcome.salesOrder || '';
-
-      setDynamicsStatus('sent');
-      if (returnedOrderNo) {
-        setDynamicsOrderNo(returnedOrderNo);
-      }
-      setDynamicsError(null);
-      setDynamicsSuccessToast(
-        returnedOrderNo
-          ? `تم إرسال الطلبية إلى Dynamics بنجاح! رقم الطلب: ${returnedOrderNo} ✅`
-          : 'تم إرسال الطلبية إلى Dynamics بنجاح! ✅'
-      );
-      setTimeout(() => setDynamicsSuccessToast(null), 7000);
-
-      // Refresh order record
-      await fetchOrderDynamicsState();
-    } catch (err: any) {
-      const msg = err?.message || 'حدث خطأ غير متوقع أثناء إرسال الأمر إلى Dynamics';
-      setDynamicsStatus('failed');
-      setDynamicsError(msg);
-      setDynamicsErrorToast(msg);
-      setTimeout(() => setDynamicsErrorToast(null), 7000);
-    } finally {
-      setIsSendingDynamics(false);
-    }
-  };
-
-  if (!isOpen || !currentInv) return null;
-
-  const effectiveCompanyInfo = getCompanyInfoForBranch ? getCompanyInfoForBranch(currentInv.branchName) : companyInfo;
-
-  const {
-    debtBefore,
-    creditLimit,
-    debtAfter,
-    isExceeded,
-    requiredDown,
-  } = resolveCustomerFinancials(currentInv, customers);
-
-  const linkedShortageInvoice = currentInv.shortageInvoiceNumber
-    ? invoices.find((i) => i.invoiceNumber === currentInv.shortageInvoiceNumber)
-    : undefined;
-
-  const linkedParentInvoice =
-    currentInv.parentInvoiceNumber || currentInv.parentInvoiceId
-      ? invoices.find((i) => i.invoiceNumber === currentInv.parentInvoiceNumber || i.id === currentInv.parentInvoiceId)
-      : undefined;
-
-  const isPending =
-    currentInv.status === 'قيد مراجعة المشرف' ||
-    currentInv.status === 'معلقة بانتظار اعتماد الفرع' ||
-    currentInv.status === 'قيد المراجعة' ||
-    currentInv.status === 'مسودة';
-
-  const isOwnerRep =
-    currentUser?.role === 'sales_rep' &&
-    (currentInv.repId === currentUser.id ||
-      currentInv.repName === currentUser.name ||
-      (currentUser.username && currentInv.repId?.toLowerCase() === currentUser.username.toLowerCase()) ||
-      isArabicNameMatch(currentInv.repName, currentUser.name));
-
-  const isRecent = currentInv.createdAt ? (Date.now() - new Date(currentInv.createdAt).getTime() < 48 * 3600 * 1000) : true;
-
-  const canEditOrder = Boolean(
-    onEditInvoice &&
-    (isPending || isRecent || isOwnerRep ||
-      currentUser?.role === 'supervisor' ||
-      currentUser?.role === 'branch_manager' ||
-      currentUser?.role === 'admin' ||
-      currentUser?.role === 'developer')
-  );
-
-  const canMakeReturn =
-    (currentUser?.role === 'supervisor' ||
-     currentUser?.role === 'branch_manager' ||
-     currentUser?.role === 'admin' ||
-     currentUser?.role === 'developer') &&
-    (currentInv.status === 'معتمدة ومصروفة من المخزن' ||
-     currentInv.status === 'معتمدة' ||
-     currentInv.status === 'جاري التجهيز' ||
-     currentInv.status === 'جاري تحضير المنتجات' ||
-     currentInv.status === 'تم وصول المنتجات' ||
-     currentInv.status === 'قيد التوصيل' ||
-     currentInv.status === 'تم التسليم' ||
-     currentInv.status === 'إغلاق الطلبية' ||
-     currentInv.status === 'مرتجع جزئي');
-
-  const canCancelOrder =
-    isPending
-      ? isOwnerRep ||
-        currentUser?.role === 'supervisor' ||
-        currentUser?.role === 'branch_manager' ||
-        currentUser?.role === 'admin' ||
-        currentUser?.role === 'developer'
-      : (currentUser?.role === 'supervisor' ||
-          currentUser?.role === 'branch_manager' ||
-          currentUser?.role === 'admin' ||
-          currentUser?.role === 'developer') &&
-        // أمر بيع مرفوع على Dynamics ممنوع يتلغى من التطبيق — الإلغاء في Dynamics بس.
-        !uploadedToDynamics &&
-        currentInv.status !== 'تم التسليم' &&
-        currentInv.status !== 'إغلاق الطلبية' &&
-        currentInv.status !== 'مرتجع' &&
-        currentInv.status !== 'مرفوضة / ملغاة' &&
-        currentInv.status !== 'ملغاة';
-
-  const handleCancelConfirm = () => {
-    if (!currentInv) return;
-    const res = rejectOrder(currentInv.id, cancelReason);
-    if (res.success) {
-      setCancelFeedback(res.message);
-      setShowCancelModal(false);
-      setTimeout(() => {
-        setCancelFeedback(null);
-        onClose();
-      }, 2000);
-    }
+    return true;
   };
 
   const handleDownloadPDF = async () => {
-    setIsDownloadingPDF(true);
+    if (!currentInv || !guardItemsReady()) return;
+    setBusy('pdf');
     try {
       await downloadInvoicePDF(currentInv);
-      setDownloadNotice(`تم تنزيل ملف PDF للفاتورة #${currentInv.invoiceNumber} مباشرة على جهازك بنجاح! 📥`);
-      setTimeout(() => setDownloadNotice(null), 4000);
+      say(`تم تنزيل ملف PDF للفاتورة #${currentInv.invoiceNumber} بنجاح!`);
     } catch (e) {
       console.error('Download PDF error:', e);
-      setDownloadNotice('تم إرسال أمر تنزيل الفاتورة إلى متصفحك.');
-      setTimeout(() => setDownloadNotice(null), 3000);
+      say('تعذّر توليد ملف PDF — حاول مرة أخرى.');
     } finally {
-      setIsDownloadingPDF(false);
+      setBusy(null);
     }
   };
 
-  const handleDownloadBoth = async () => {
-    if (!currentInv) return;
-    setIsDownloadingBoth(true);
-    try {
-      await downloadInvoiceBoth(currentInv, effectiveCompanyInfo);
-      setDownloadNotice(`تم تنزيل ملف PDF وملف Excel للفاتورة #${currentInv.invoiceNumber} مباشرة على جهازك بنجاح! 📥⚡`);
-      setTimeout(() => setDownloadNotice(null), 4500);
-    } catch (e) {
-      console.error('Download both error:', e);
-      setDownloadNotice('تم إرسال أمر تنزيل الفاتورة إلى جهازك.');
-      setTimeout(() => setDownloadNotice(null), 3000);
-    } finally {
-      setIsDownloadingBoth(false);
-    }
-  };
-
-  // شيت إلكتروني مبسط للفاتورة — الأصناف بالتفصبل + الموقف المالي (مصمم لنقل/رفع للنظام).
-  const handleDownloadSimplifiedExcel = () => {
+  const handleDownloadExcel = () => {
+    if (!currentInv || !guardItemsReady()) return;
+    setBusy('excel');
     try {
       exportInvoiceForERP(currentInv);
-      setDownloadNotice(`تم تحميل شيت إلكتروني مبسط للفاتورة #${currentInv.invoiceNumber} مباشرة على جهازك! 📑`);
-      setTimeout(() => setDownloadNotice(null), 4500);
+      say(`تم تنزيل ملف Excel للفاتورة #${currentInv.invoiceNumber} بنجاح!`);
     } catch (e) {
-      console.error('Simplified Excel download error:', e);
-      setDownloadNotice('تم إرسال أمر تنزيل الشيت الإلكتروني المبسط إلى متصفحك.');
-      setTimeout(() => setDownloadNotice(null), 3000);
+      console.error('Download Excel error:', e);
+      say('تعذّر توليد ملف Excel — حاول مرة أخرى.');
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -507,7 +257,6 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
       window.print();
       return;
     }
-
     const printRoot = document.createElement('div');
     printRoot.id = 'invoice-print-root';
     [
@@ -521,7 +270,6 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
       if (!internal) copy.querySelectorAll('[data-internal-only]').forEach((node) => node.remove());
       printRoot.appendChild(copy);
     });
-
     document.body.appendChild(printRoot);
     const cleanup = () => {
       printRoot.remove();
@@ -532,997 +280,628 @@ export const ElectronicInvoiceModal: React.FC<ElectronicInvoiceModalProps> = ({
     window.setTimeout(cleanup, 1000);
   };
 
-  const handleCopyInvoiceNumber = () => {
-    navigator.clipboard.writeText(invoice.invoiceNumber);
-    setCopiedInvoiceNo(true);
-    setTimeout(() => setCopiedInvoiceNo(false), 2500);
-  };
+  if (!isOpen || !currentInv) return null;
 
-  const handleAccountingSync = async () => {
-    // الترحيل للمحاسبة = فاتورة مالية: ممنوع قبل الاعتماد النهائي + الحجز.
-    if (!issueGate.allowed) {
-      setDownloadNotice(`لا يمكن الترحيل للمحاسبة: ${issueGate.reason}`);
-      setTimeout(() => setDownloadNotice(null), 4500);
-      return;
-    }
-    setIsSyncing(true);
-    const success = await syncToAccounting(invoice.id);
-    setIsSyncing(false);
-    if (success) {
-      setSyncSuccess(true);
-      setTimeout(() => setSyncSuccess(false), 3000);
-    }
+  const smallLabel = (it: Invoice['items'][number]) => smallUnitLabel(it.smallUnit);
+  const smallAbbr = (it: Invoice['items'][number]) => (smallUnitLabel(it.smallUnit) === 'طقم' ? 'ط' : 'ق');
+  const countText = [
+    currentInv.totalCartons ? `${currentInv.totalCartons} كرتونة` : '',
+    currentInv.totalPieces ? `${currentInv.totalPieces} وحدة` : '',
+  ].filter(Boolean).join(' • ');
+
+  // حالة أمر البيع الإجمالية من حالات سطور Dynamics + أسطر ناقصة في Dynamics.
+  const dynLineStatusLabel = (s?: string): string => {
+    const v = String(s || '').trim().toLowerCase();
+    if (!v) return '—';
+    if (v.includes('invoic')) return 'تمت الفوترة النهائية';
+    if (v.includes('deliver')) return 'تم الشحن للعميل';
+    if (v.includes('backorder')) return 'محجوز — لم يُشحن بعد';
+    if (v.includes('open')) return 'مفتوح';
+    return String(s).trim();
   };
+  const dynStatuses = (dynLines || []).map((l: any) => String(l.status ?? '').trim().toLowerCase());
+  const dynOrderStatusLabel = dynLines && dynLines.length > 0
+    ? dynStatuses.every((s) => s.includes('invoic'))
+      ? 'تمت الفوترة النهائية في Dynamics'
+      : dynStatuses.every((s) => s.includes('deliver') || s.includes('invoic'))
+        ? 'تم الشحن للعميل'
+        : dynStatuses.some((s) => s.includes('deliver') || s.includes('invoic'))
+          ? 'شحن جزئي'
+          : dynStatuses.some((s) => s.includes('backorder'))
+            ? 'محجوز (فاتورة حجز)'
+            : null
+    : null;
+
+  // ── مطابقة متدرجة: كود+وحدة+لون+حجم ← كود+وحدة ← كود ← كود موحد ← اسم (احتياط) ──
+  const dynMatchNorm = (s?: string | null): string =>
+    normalizeArabicText(String(s || '')).trim().toLowerCase();
+  const dynCodeNorm = (s?: string | null): string =>
+    String(s || '').trim().replace(/^#/, '').toLowerCase();
+  const dynUnitNorm = (s?: string | null): string => {
+    const raw = String(s || '');
+    if (/طقم|set/i.test(raw)) return 'set';
+    if (/قطعة|قطع|حبة|piece/i.test(raw)) return 'piece';
+    if (/كرتونة|كرتون|carton/i.test(raw)) return 'carton';
+    return dynMatchNorm(raw);
+  };
+  const localMatchRows = items.map((it) => ({
+    raw: it,
+    code: dynCodeNorm(it.productCode),
+    unified: dynCodeNorm((it as any).unifiedCode),
+    name: dynMatchNorm(it.productName),
+    color: dynMatchNorm(it.color || (it as any).product?.color),
+    size: dynMatchNorm((it as any).size || (it as any).product?.size),
+    barcode: String((it as any).barcode || (it as any).product?.barcode || '').trim(),
+    unit: dynUnitNorm(invoiceItemUnitLabel(it)),
+    qty: Number((it as any).totalUnits ?? (it as any).totalPieces ?? (((it as any).cartonCount || 0) + ((it as any).pieceCount || 0))),
+    price: Number((it as any).unitPrice ?? (it as any).appliedPrice ?? (it as any).pricePerPiece ?? NaN),
+  }));
+  const dynColorSizePresent =
+    (dynLines || []).some((l: any) => l.color || l.size) ||
+    localMatchRows.some((r) => r.color || r.size);
+  const dynBarcodePresent =
+    (dynLines || []).some((l: any) => l.barcode) ||
+    localMatchRows.some((r) => r.barcode);
+  const usedLocalIdx = new Set<number>();
+  const dynMatches: Array<{
+    localIdx: number | null;
+    matchedBy: string;
+    qtyDiff: boolean;
+    priceDiff: boolean;
+  }> = (dynLines || []).map((l: any) => {
+    const code = dynCodeNorm(l.item_number ?? l.itemNumber);
+    const unit = dynUnitNorm(l.unit);
+    const color = dynMatchNorm(l.color);
+    const size = dynMatchNorm(l.size);
+    const name = dynMatchNorm(l.description);
+    const dynQty = Number(l.ordered_sales_quantity ?? l.quantity ?? NaN);
+    const dynPrice = Number(l.unit_price ?? NaN);
+    const findIdx = (pred: (r: (typeof localMatchRows)[number]) => boolean): number => {
+      for (let i = 0; i < localMatchRows.length; i++) {
+        if (!usedLocalIdx.has(i) && pred(localMatchRows[i])) return i;
+      }
+      return -1;
+    };
+    const colorSizeOk = (r: (typeof localMatchRows)[number]) =>
+      (!color || !r.color || color === r.color) && (!size || !r.size || size === r.size);
+    const dynBarcode = String(l.barcode ?? '').trim();
+    // الباركود أولًا: فريد لكل مقاس/متغير — بيحسم السطر الصح حتى لو الكود متكرر.
+    let idx = dynBarcode ? findIdx((r) => r.barcode === dynBarcode) : -1;
+    let matchedBy = 'barcode';
+    if (idx < 0) { idx = findIdx((r) => r.code === code && r.unit === unit && colorSizeOk(r)); matchedBy = 'code+unit'; }
+    if (idx < 0) { idx = findIdx((r) => r.unified === code && code !== '' && r.unit === unit && colorSizeOk(r)); matchedBy = 'unified+unit'; }
+    if (idx < 0) { idx = findIdx((r) => r.code === code && r.unit === unit); matchedBy = 'code+unit'; }
+    if (idx < 0) { idx = findIdx((r) => r.code === code); matchedBy = 'code'; }
+    if (idx < 0 && name) { idx = findIdx((r) => r.name === name && colorSizeOk(r)); matchedBy = 'name'; }
+    if (idx < 0 && name) { idx = findIdx((r) => r.name !== '' && (r.name.includes(name) || name.includes(r.name))); matchedBy = 'name~'; }
+    if (idx < 0) return { localIdx: null, matchedBy: '', qtyDiff: false, priceDiff: false };
+    usedLocalIdx.add(idx);
+    const loc = localMatchRows[idx];
+    return {
+      localIdx: idx,
+      matchedBy,
+      qtyDiff: Number.isFinite(dynQty) && Number.isFinite(loc.qty) && Math.abs(dynQty - loc.qty) > 0.001,
+      priceDiff: Number.isFinite(dynPrice) && Number.isFinite(loc.price) && Math.abs(dynPrice - loc.price) > 0.01,
+    };
+  });
+  const missingLocalIdxs = localMatchRows
+    .map((_, i) => i)
+    .filter((i) => !usedLocalIdx.has(i));
+  const dynMatchSummary = {
+    matched: dynMatches.filter((m) => m.localIdx !== null && !m.qtyDiff && !m.priceDiff).length,
+    diffs: dynMatches.filter((m) => m.localIdx !== null && (m.qtyDiff || m.priceDiff)).length,
+    extra: dynMatches.filter((m) => m.localIdx === null).length,
+    missing: missingLocalIdxs.length,
+  };
+  // إجمالي Dynamics: من رد الفلو/الطلبية، أو مجموع البنود (سعر×كمية احتياط/سطر).
+  const dynLineAmount = (l: any): number => {
+    const la = Number(l?.line_amount);
+    if (Number.isFinite(la)) return la;
+    const p = Number(l?.unit_price);
+    const q = Number(l?.ordered_sales_quantity ?? l?.quantity);
+    return Number.isFinite(p) && Number.isFinite(q) ? p * q : 0;
+  };
+  const dynSumLines = (dynLines || []).reduce((s: number, l: any) => s + dynLineAmount(l), 0);
+  const dynGrandTotal: number | null =
+    dynTotal ?? currentInv?.dynamicsGrandTotal ?? (dynLines && dynLines.length > 0 ? dynSumLines : null);
+  // تفاصيل المطابقة (باركود/كود/وحدة/مسمى سطر بسطر) للمطور فقط — للتأكد من صحة الأصناف والباركودات.
+  // باقي الأدوار بيشوفوا الشريط المبسط بس (رقم أمر البيع + الإجمالي + حكم: مطابقة/اختلاف).
+  const isDeveloperView = currentUser?.role === 'developer';
+  const showDynPanel = Boolean(
+    isDeveloperView &&
+    ((dynLines && dynLines.length > 0) || dynSalesOrder || currentInv?.dynamicsOrderNo || dynGrandTotal !== null),
+  );
+
+  // لقطة الموقف المالي وقت إصدار الفاتورة (من بيانات العميل في الشيت)
+  const balanceBefore = Number(currentInv.customerBalanceBefore || 0);
+  const grandTotal = Number(currentInv.estimatedGrandTotal || 0);
+  const balanceAfter = balanceBefore + grandTotal;
+  const creditLimit = Number(currentInv.customerCreditLimit || 0);
+  const overdueAmount = Number(currentInv.customerOverdueBalance || 0);
+  const downPayment = Number(currentInv.requiredDownPayment || 0);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-2 sm:p-4 overflow-y-auto" dir="rtl">
-      <div role="dialog" aria-modal="true" className="modal-full-mobile bg-[var(--einv-paper)] rounded-3xl max-w-full sm:max-w-2xl w-full max-h-[95vh] md:h-[92dvh] flex flex-col shadow-2xl border border-[var(--einv-line)] overflow-hidden print:max-h-none print:shadow-none print:border-none print:w-full">
-        
-        {/* Top Control Bar (Hidden in Print) */}
-        <header className="ein-head print:hidden">
-          <div className="ein-head__top">
-            <span className="ein-head__brand" aria-hidden="true">
-              <FileText />
-            </span>
-            <div className="ein-head__titlewrap">
-              <div className="ein-head__title">
-                <span>معاينة أمر البيع</span>
-                <span className="ein-head__no">{currentInv.invoiceNumber}</span>
-              </div>
-              <div className="ein-head__sub">
-                {currentInv.status || 'قيد المراجعة'} • {currentInv.branchName || 'الفرع'} •{' '}
-                {currentInv.date}{currentInv.time ? ` (${currentInv.time})` : ''}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="ein-iconbtn"
-              aria-label="إغلاق معاينة الفاتورة"
-              title="إغلاق"
-            >
-              <X aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="ein-toolbar" role="toolbar" aria-label="أدوات أمر البيع">
-            <button
-              type="button"
-              onClick={handleDownloadPDF}
-              disabled={isDownloadingPDF}
-              className="ein-tool ein-tool--primary"
-              title="تحميل ملف PDF مباشرة"
-            >
-              <Download aria-hidden="true" />
-              {isDownloadingPDF ? 'جاري التحميل...' : 'تحميل PDF'}
-            </button>
-            <button type="button" onClick={handlePrint} className="ein-tool" title="طباعة نسختين: العميل والمندوب">
-              <Printer aria-hidden="true" />
-              طباعة
-            </button>
-            {canEditOrder && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  if (onEditInvoice) onEditInvoice(invoice);
-                }}
-                className="ein-tool ein-tool--gold"
-                title="تعديل الطلبية وإضافة أصناف جديدة في السلة"
-              >
-                <Pencil aria-hidden="true" />
-                تعديل الطلبية
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowMoreTools((v) => !v)}
-              className="ein-tool ein-tool--more"
-              aria-expanded={showMoreTools}
-              title="باقي الأدوات"
-            >
-              <ChevronDown aria-hidden="true" />
-              المزيد
-            </button>
-          </div>
-          {showMoreTools && (
-            <div className="ein-toolbar ein-toolbar--more" role="toolbar" aria-label="باقي أدوات أمر البيع">
-            <button
-              type="button"
-              onClick={handleDownloadBoth}
-              disabled={isDownloadingBoth}
-              className="ein-tool"
-              title="تحميل PDF وملف Excel معاً"
-            >
-              <Sparkles aria-hidden="true" />
-              {isDownloadingBoth ? 'جاري التحميل...' : 'PDF + Excel'}
-            </button>
-            <button type="button" onClick={() => setShowExcelPreview(true)} className="ein-tool" title="معاينة شيت Excel">
-              <FileSpreadsheet aria-hidden="true" />
-              معاينة Excel
-            </button>
-            <button type="button" onClick={handleDownloadSimplifiedExcel} className="ein-tool" title="شيت ERP المبسط بالأصناف">
-              <FileText aria-hidden="true" />
-              شيت ERP
-            </button>
-            <button type="button" onClick={handleCopyInvoiceNumber} className="ein-tool" title="نسخ رقم الفاتورة">
-              <Copy aria-hidden="true" />
-              {copiedInvoiceNo ? 'تم النسخ' : 'نسخ الرقم'}
-            </button>
-            <button type="button" onClick={() => setShowCreditAudit(true)} className="ein-tool" title="تدقيق الائتمان والمديونية">
-              <ShieldCheck aria-hidden="true" />
-              تدقيق الائتمان
-            </button>
-            {['admin', 'developer', 'supervisor', 'branch_manager'].includes(currentUser?.role || '') && (
-              <button type="button" onClick={() => setShowCompanySettings(true)} className="ein-tool" title="إعدادات بيانات الفاتورة للفرع">
-                <Settings aria-hidden="true" />
-                إعدادات الفاتورة
-              </button>
-            )}
-            </div>
-          )}
-        </header>
-
-        {/* حالة الإرسال إلى Dynamics — تُقرأ من d365_push_status كل 5 ثواني.
-            بلا باركود ولا رابط فلو: العرض الآمن فقط. */}
+    <div className="fixed inset-0 z-50 flex p-2 sm:p-4 bg-black/60 overflow-hidden" onClick={onClose}>
+      <div
+        className="m-auto bg-[var(--einv-paper)] text-[var(--einv-ink)] w-full max-w-4xl max-h-full flex flex-col rounded-2xl shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="معاينة أمر البيع"
+      >
+        {/* ===== الهيدر ===== */}
         <div
-          className="ein-head--sub px-3.5 sm:px-4 py-2 flex flex-wrap items-center gap-2 text-xs print:hidden"
-          dir="rtl"
+          className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-6 pt-4 pb-3 border-b border-[var(--einv-line)]"
+          style={stageHeaderGradient(currentInv.status)
+            ? { background: stageHeaderGradient(currentInv.status), color: '#ffffff' }
+            : undefined}
         >
-          <span className="text-slate-400 font-bold inline-flex items-center gap-1.5">
-            <Server className="w-3.5 h-3.5 text-[#60a5fa]" aria-hidden="true" />
-            <span>حالة الإرسال:</span>
-          </span>
-          <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black shadow-xs ${
-              dispatchToneClass[dispatchView.tone] || dispatchToneClass.muted
-            }`}
-          >
-            <span className={`w-2 h-2 rounded-full ${dispatchDotClass[dispatchView.tone] || dispatchDotClass.muted}`} />
-            <span>{dispatchView.label}</span>
-          </span>
-          {uploadedOrderNo && (
-            <span
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black xls-note-ok"
-              title="رقم أمر البيع داخل Dynamics — بيتحفظ على الطلبية ويفضل ظاهر"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span dir="ltr" className="font-mono">{uploadedOrderNo}</span>
-            </span>
-          )}
-          {priceDiffText && (
-            <span
-              className="text-[11px] font-bold text-[var(--app-warn)]"
-              title="فرق إجمالي Dynamics عن السعر التقديري للمندوب"
-            >
-              فرق السعر: {priceDiffText}
-            </span>
-          )}
-          {dispatchView.detail && (
-            <span className="text-[11px] text-slate-400 max-w-md truncate" title={dispatchView.detail}>
-              {dispatchView.detail}
-            </span>
-          )}
-          {isAuthorizedRole &&
-            (queueRow?.status === 'needs_review' ||
-              (queueRow?.status === 'failed' && Number(queueRow?.attempt_count ?? 0) >= 3)) && (
-            <span className="inline-flex items-center gap-1.5 mr-auto">
-              <button
-                type="button"
-                onClick={handleLookupOrder}
-                className="ein-tool"
-                title="اسأل Dynamics عن أوردر بنفس رقم الطلبية (CustomersOrderReference)"
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-base sm:text-lg font-black">معاينة أمر البيع</h3>
+              <span
+                className="text-[11px] font-black font-mono bg-[var(--einv-chip)] border border-[var(--einv-line)] rounded-full px-2.5 py-0.5"
+                style={stageHeaderGradient(currentInv.status)
+                  ? { background: 'rgba(255,255,255,.18)', borderColor: 'rgba(255,255,255,.35)', color: '#ffffff' }
+                  : undefined}
               >
-                فحص في Dynamics
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmResend}
-                className="ein-tool"
-                title="بعد التأكد أن الأوردر غير موجود في Dynamics"
-              >
-                تأكيد إعادة الإرسال
-              </button>
-            </span>
-          )}
-        </div>
-
-        {/* Dynamics 365 Integration Status & Action Bar (Hidden for all except Developer) */}
-        {/* مخفي بقرار الإدارة: لا يظهر زر/حالة Dynamics لأي دور */}
-        {false && isDeveloperRole && (
-          <div className="ein-head--sub px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="text-slate-400 font-bold flex items-center gap-1.5">
-                <Server className="w-3.5 h-3.5 text-[#60a5fa]" />
-                <span>حالة ربط Dynamics:</span>
+                #{currentInv.invoiceNumber}
               </span>
-
-              {/* Status Badge:
-                  pending = رمادي "لم يُرسل"
-                  sending = أصفر "جاري الإرسال"
-                  sent = أخضر "تم الإرسال" + dynamics_order_no
-                  failed = أحمر "فشل" (error text visible to developer only) */}
-              {dynamicsStatus === 'sent' && (
-                <span className="xls-note-ok inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black shadow-xs">
-                  <span className="w-2 h-2 rounded-full bg-[var(--app-ok)]"></span>
-                  <span>تم الإرسال</span>
-                  {dynamicsOrderNo && (
-                    <span className="font-mono bg-[var(--app-ok)] text-[#0d9488] px-1.5 py-0.5 rounded text-[11px] border border-[var(--app-ok)]">
-                      #{dynamicsOrderNo}
-                    </span>
-                  )}
-                </span>
-              )}
-
-              {dynamicsStatus === 'sending' && (
-                <span className="xls-note-warn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black shadow-xs">
-                  <span className="w-2 h-2 rounded-full bg-[var(--app-warn)]"></span>
-                  <span>جاري الإرسال</span>
-                </span>
-              )}
-
-              {dynamicsStatus === 'failed' && (
-                <span className="xls-note-risk inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black shadow-xs">
-                  <span className="w-2 h-2 rounded-full bg-[var(--app-risk)]"></span>
-                  <span>فشل</span>
-                  {dynamicsError && (
-                    <span className="text-[11px] font-normal text-[#ef4444] max-w-sm truncate" title={dynamicsError}>
-                      ({dynamicsError})
-                    </span>
-                  )}
-                </span>
-              )}
-
-              {dynamicsStatus !== 'sent' && dynamicsStatus !== 'sending' && dynamicsStatus !== 'failed' && (
-                <span className="inline-flex items-center gap-1.5 bg-slate-800 text-slate-300 border border-slate-700 px-2.5 py-1 rounded-lg text-xs font-bold">
-                  <span className="w-2 h-2 rounded-full bg-slate-400"></span>
-                  <span>لم يُرسل</span>
-                </span>
-              )}
-            </div>
-
-            {/* Button: Show ONLY for developer role when dynamics_status is pending or failed */}
-            {(dynamicsStatus === 'pending' || dynamicsStatus === 'failed') && (
-              <button
-                type="button"
-                onClick={handleSendToDynamics}
-                disabled={isSendingDynamics}
-                className="btn-ondark font-black px-3.5 py-1.5 text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 shrink-0"
-                title="إرسال الطلبية إلى نظام Microsoft Dynamics (مخصص للمطور فقط)"
+              <span
+                className="text-[10px] font-extrabold bg-[var(--einv-chip)] border border-[var(--einv-line)] rounded-full px-2 py-0.5"
+                style={stageHeaderGradient(currentInv.status)
+                  ? { background: 'rgba(255,255,255,.18)', borderColor: 'rgba(255,255,255,.35)', color: '#ffffff' }
+                  : undefined}
               >
-                {isSendingDynamics ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-                    <span>جاري الإرسال...</span>
-                  </>
-                ) : (
-                  <>
-                    <CloudUpload className="w-3.5 h-3.5 text-white" />
-                    <span>إرسال لـ Dynamics 🚀</span>
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Dynamics Success Toast */}
-        {dynamicsSuccessToast && (
-          <div className="panel-ok px-4 py-2.5 text-xs sm:text-sm font-black flex items-center justify-between shadow-md animate-fade-in print:hidden">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{dynamicsSuccessToast}</span>
+                {currentInv.status}
+              </span>
+              {currentInv.dynamicsOrderNo && (
+                <span className="text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full px-2 py-0.5">
+                  Dynamics: {currentInv.dynamicsOrderNo}
+                </span>
+              )}
             </div>
-            <button
-              onClick={() => setDynamicsSuccessToast(null)}
-              className="text-[#0d9488] hover:text-white text-xs underline cursor-pointer"
+            <p
+              className="text-[11px] font-bold text-[var(--einv-muted)] mt-1 truncate"
+              style={stageHeaderGradient(currentInv.status) ? { color: 'rgba(255,255,255,.88)' } : undefined}
             >
-              إغلاق
-            </button>
-          </div>
-        )}
-
-        {/* Dynamics Error Toast */}
-        {dynamicsErrorToast && (
-          <div className="tint-risk border-b border-[rgba(179,74,74,.28)] px-4 py-2.5 text-xs sm:text-sm font-black flex items-center justify-between shadow-md animate-fade-in print:hidden">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>{dynamicsErrorToast}</span>
-            </div>
-            <button
-              onClick={() => setDynamicsErrorToast(null)}
-              className="text-[#ef4444] hover:text-white text-xs underline cursor-pointer"
-            >
-              إغلاق
-            </button>
-          </div>
-        )}
-
-        {/* Download Notice Notification */}
-        {downloadNotice && (
-          <div className="panel-ok px-4 py-2.5 text-xs sm:text-sm font-black flex items-center justify-between shadow-sm animate-fade-in print:hidden">
-            <div className="flex items-center gap-2">
-              <Download className="w-4 h-4" />
-              <span>{downloadNotice}</span>
-            </div>
-            <button
-              onClick={() => setDownloadNotice(null)}
-              className="text-[#0d9488] hover:text-white text-xs underline cursor-pointer"
-            >
-              إغلاق
-            </button>
-          </div>
-        )}
-
-        {/* Printable Official Electronic Invoice Body */}
-        <div className="ein-preview">
-          <div
-            className="ein-paper p-4 sm:p-7 space-y-5 text-[var(--einv-ink)] print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none"
-            id="printable-invoice"
-          >
-          
-          {/* Header Banner - Company Identity */}
-          <div className="border-b-2 border-[var(--einv-ink-strong)] pb-4 relative group">
-            
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-              
-              {/* Right: Company Logo & Details */}
-              <div className="text-center sm:text-right space-y-1">
-                <div className="flex items-center justify-center sm:justify-start gap-2">
-                  <div className="w-8 h-8 rounded-lg icon-brass flex items-center justify-center font-black text-sm shadow-xs">
-                    {effectiveCompanyInfo.logoLetter || 'D'}
-                  </div>
-                  <div>
-                    <h1 className="text-lg sm:text-2xl font-black text-[var(--einv-ink-strong)] tracking-tight">
-                      {effectiveCompanyInfo.nameArabic || effectiveCompanyInfo.name || 'شركة دريم للتجارة والتوزيع'}
-                    </h1>
-                    <div className="text-[10px] sm:text-xs font-bold text-[var(--einv-soft)] font-sans tracking-wide">
-                      {effectiveCompanyInfo.nameEnglish || effectiveCompanyInfo.commercialNameEn || 'Dream Trading & Distribution Co.'}
-                    </div>
-                  </div>
-                </div>
-
-                <p className="text-[11px] sm:text-xs text-[var(--einv-muted)] font-medium pt-1">
-                  {effectiveCompanyInfo.activity || 'تجارة وتوزيع الأدوات المنزلية والزجاج والمستلزمات'} • {effectiveCompanyInfo.headquarters || effectiveCompanyInfo.address || 'المنطقة الصناعية الرابعة، مدينة 6 أكتوبر، الجيزة'}
-                </p>
-
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 sm:gap-3 text-[11px] text-[var(--einv-muted)] pt-0.5">
-                  <span className="bg-[var(--einv-chip)] px-2 py-0.5 rounded text-[var(--einv-ink)] border border-[var(--einv-line)]">
-                    س.ت: <strong>{effectiveCompanyInfo.commercialRegister || '184920 - الجيزة'}</strong>
-                  </span>
-                  <span className="bg-[var(--einv-chip)] px-2 py-0.5 rounded text-[var(--einv-ink)] border border-[var(--einv-line)]">
-                    ب.ض: <strong>{effectiveCompanyInfo.taxNumber || '200-482-991'}</strong>
-                  </span>
-                  <span className="tint-brass border px-2 py-0.5 rounded font-bold">
-                    الخط الساخن: <strong>{effectiveCompanyInfo.customerService || '19000 / 01000000001'}</strong>
-                  </span>
-                </div>
-              </div>
-
-              {/* Left: Official Invoice Tag & Stamp Badge */}
-              <div className="flex items-center gap-3">
-                <div className="text-center sm:text-left">
-                  <div
-                    className="inline-block bg-slate-900 text-[#d97706] font-black text-xs px-3.5 py-1 rounded-lg shadow-xs"
-                    title={issueGate.allowed ? undefined : issueGate.reason}
-                  >
-                    {issueGate.allowed ? 'فاتورة مبيعات معتمدة' : 'أمر بيع مبدئي — ليس فاتورة معتمدة'}
-                  </div>
-                  <div className="text-base font-black text-[var(--einv-ink-strong)] mt-1 font-mono tracking-wider">
-                    {invoice.invoiceNumber}
-                  </div>
-                  <div className="text-[10px] text-[var(--einv-soft)] font-medium">
-                    تاريخ: {invoice.date} {invoice.time ? `(${invoice.time})` : ''}
-                  </div>
-                </div>
-
-                {/* QR Code Identification */}
-                <div className="w-16 h-16 bg-[var(--einv-card)] p-1 rounded-xl border-2 border-[var(--einv-ink-strong)] flex flex-col items-center justify-center text-center shrink-0 shadow-xs" title="كود التحقق من الفاتورة">
-                  <QrCode className="w-8 h-8 text-[var(--einv-ink-strong)]" />
-                  <span className="text-[11px] font-black text-[var(--einv-ink)] pt-0.5 font-mono">{effectiveCompanyInfo.logoLetter || 'DREAM'} DIST</span>
-                </div>
-              </div>
-
-            </div>
-          </div>
-
-          {/* Customer Appreciation Banner */}
-          <div className="tint-brass border rounded-2xl p-2.5 text-center shadow-xs">
-            <p className="text-xs sm:text-sm font-black flex items-center justify-center gap-1.5">
-              <span>✨ شكراً لتعاملكم واختياركم {companyInfo.nameArabic || 'شركة دريم للتجارة والتوزيع'} ❤️</span>
+              العميل: <b>{currentInv.customerName || '—'}</b>
+              {currentInv.customerCode ? ` • كود: ${currentInv.customerCode}` : ''}
+              {currentInv.branchName ? ` • ${currentInv.branchName}` : ''}
+              {` • ${formatArabicDate(currentInv.date)}`}
+              {currentInv.repName ? ` • المندوب: ${currentInv.repName}` : ''}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق"
+            className="shrink-0 w-9 h-9 rounded-xl bg-[var(--einv-chip)] border border-[var(--einv-line)] flex items-center justify-center cursor-pointer hover:opacity-80 transition"
+            style={stageHeaderGradient(currentInv.status)
+              ? { background: 'rgba(255,255,255,.16)', borderColor: 'rgba(255,255,255,.35)', color: '#ffffff' }
+              : undefined}
+          >
+            <X size={17} />
+          </button>
+        </div>
 
-          {/* Unified Invoice & October Supply Notice Banner */}
-          {currentInv.hasOctoberShortages && (
-            <div className="panel-warn border-2 rounded-2xl p-3 sm:p-3.5 space-y-1.5 text-xs shadow-xs">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <span className="text-xl">🚚</span>
-                  <span className="font-black text-xs sm:text-sm">
-                    فاتورة مبيعات موحدة (تتضمن أصنافاً مطلوب توريدها من مخزن 6 أكتوبر المركزي)
-                  </span>
-                </div>
-                <span className="tint-brass border font-black px-2.5 py-0.5 rounded-full text-[11px]">
-                  {currentInv.shortageItemsCount || 0} أصناف نواقص ({currentInv.shortageCartonsCount || 0} كرتونة)
-                </span>
+        {/* ===== جسم الفاتورة (قابل للطباعة) — منطقة تمرير داخلية ===== */}
+        <div className="overflow-y-auto flex-1 min-h-0">
+        <div id="printable-invoice" className="px-4 sm:px-6 py-4">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b-2 border-[var(--einv-line)]">
+            <div>
+              <div className="font-black text-sm">{effectiveCompanyInfo?.nameArabic || effectiveCompanyInfo?.name || 'شركة دريم للتجارة والتوزيع'}</div>
+              <div className="text-[10px] font-bold text-[var(--einv-muted)]">
+                س.ت: {effectiveCompanyInfo?.commercialRegister || '184920 - الجيزة'}
+                {' '}• ب.ض: {effectiveCompanyInfo?.taxNumber || '200-482-991'}
+                {' '}• الخط الساخن: {effectiveCompanyInfo?.customerService || '19000'}
               </div>
-              <p className="text-[11px] leading-relaxed">
-                تم تثبيت الطلبية كـ <strong>فاتورة واحدة معتمدة</strong> للعميل؛ الأصناف المتوفرة بـ <strong>{currentInv.branchName}</strong> تصرف مباشرة، والأصناف الموضحة بالجدول أدناه كـ <strong>«طلب توريد من المخزن»</strong> تم رفع إشعار توريدها لمشرف المندوب ومدير الفرع لسحبها من مخزن 6 أكتوبر المركزي.
-              </p>
             </div>
-          )}
-
-          {/* Customer and Invoice Details Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-[var(--einv-card)] p-3.5 rounded-2xl border border-[var(--einv-line)] text-xs">
-            <div>
-              <span className="text-[var(--einv-soft)] block text-[10px] font-bold">اسم العميل / المنشأة:</span>
-              <strong className="text-[var(--einv-ink-strong)] text-xs sm:text-sm font-black flex items-center gap-1 mt-0.5">
-                <Store className="w-3.5 h-3.5 text-[var(--app-warn-text)] shrink-0" />
-                <span>{currentInv.customerName}</span>
-              </strong>
-            </div>
-
-            <div>
-              <span className="text-[var(--einv-soft)] block text-[10px] font-bold">كود العميل:</span>
-              <strong className="text-[var(--einv-ink-strong)] font-mono font-bold block mt-0.5">
-                {currentInv.customerCode || '---'}
-              </strong>
-            </div>
-
-            <div>
-              <span className="text-[var(--einv-soft)] block text-[10px] font-bold">هاتف العميل:</span>
-              <strong className="text-[var(--einv-ink-strong)] font-mono font-bold block mt-0.5">
-                {currentInv.customerPhone || '---'}
-              </strong>
-            </div>
-
-            <div>
-              <span className="text-[var(--einv-soft)] block text-[10px] font-bold">عنوان التسليم:</span>
-              <strong className="text-[var(--einv-ink-strong)] font-semibold block mt-0.5 truncate" title={currentInv.customerAddress || ''}>
-                {currentInv.customerAddress || '---'}
-              </strong>
-            </div>
-
-            <div className="pt-2 border-t border-[var(--einv-line)]">
-              <span className="text-[var(--einv-soft)] block text-[10px] font-bold">المندوب المسئول:</span>
-              <strong className="text-[var(--einv-ink-strong)] font-bold block mt-0.5">
-                {currentInv.repName}
-              </strong>
-            </div>
-
-            <div className="pt-2 border-t border-[var(--einv-line)]">
-              <span className="text-[var(--einv-soft)] block text-[10px] font-bold">المشرف المسؤول:</span>
-              <strong className="text-[var(--einv-ink-strong)] font-bold block mt-0.5">
-                {currentInv.supervisorName || 'الإدارة العامة'}
-              </strong>
-            </div>
-
-            <div className="pt-2 border-t border-[var(--einv-line)]">
-              <span className="text-[var(--einv-soft)] block text-[10px] font-bold">فرع الصرف:</span>
-              <strong className="text-[var(--einv-ink-strong)] font-bold block mt-0.5">
-                {currentInv.branchName}
-              </strong>
-            </div>
-
-            <div className="pt-2 border-t border-[var(--einv-line)]">
-              <span className="text-[var(--einv-soft)] block text-[10px] font-bold">طريقة السداد:</span>
-              <span className="inline-block bg-[var(--einv-chip)] text-[var(--einv-ink-strong)] px-2 py-0.5 rounded-md font-black text-[10px] mt-0.5">
-                {currentInv.paymentMethod}
-              </span>
-            </div>
-
-            <div className="pt-2 border-t border-[var(--einv-line)]">
-              <span className="text-[var(--einv-soft)] block text-[10px] font-bold">حالة ربط Dynamics:</span>
-              <div className="mt-0.5">
-                {dynamicsStatus === 'sent' ? (
-                  <span className="app-badge ok">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--app-ok)]"></span>
-                    <span>تم الرفع على Dynamics</span>
-                    {dynamicsOrderNo && <span className="font-mono text-[10px]">({dynamicsOrderNo})</span>}
-                  </span>
-                ) : dynamicsStatus === 'sending' ? (
-                  <span className="app-badge warn">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--app-warn)]"></span>
-                    <span>جاري الإرسال</span>
-                  </span>
-                ) : dynamicsStatus === 'failed' ? (
-                  <span className="app-badge risk">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--app-risk)]"></span>
-                    <span>فشل</span>
-                    {isAuthorizedRole && dynamicsError && (
-                      <span className="text-[10px] text-[var(--app-risk-text)] font-normal">({dynamicsError})</span>
-                    )}
-                  </span>
-                ) : (
-                  <span className="app-badge neutral">
-                    <span className="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-                    <span>لم يُرسل</span>
-                  </span>
-                )}
-                {liveD365View && (
-                  <span
-                    className={`app-badge mr-1 mt-0.5 ${
-                      liveD365View.tone === 'risk' ? 'risk' : liveD365View.tone === 'ok' ? 'ok' : liveD365View.tone === 'warn' ? 'warn' : 'neutral'
-                    }`}
-                    title={liveD365View.hint}
-                  >
-                    {liveD365View.label}
-                  </span>
-                )}
-                {uploadedOrderNo && (
-                  <span className="block mt-0.5 text-[10px] font-bold text-[var(--einv-soft)]">
-                    {formatDynamicsUploadLine(uploadedOrderNo)}
-                  </span>
-                )}
-              </div>
+            <div className="text-left shrink-0">
+              <div className="text-[10px] font-bold text-[var(--einv-muted)]">رقم أمر البيع</div>
+              <div className="font-black font-mono text-sm">{currentInv.invoiceNumber}</div>
             </div>
           </div>
 
-          {/* Unified Financial Position Card (Synchronized with All Customers database and POS Cashier) */}
-          <CustomerFinancialSummaryCard
-            customer={{
-              id: currentInv.customerId,
-              code: currentInv.customerCode,
-              name: currentInv.customerName,
-              phone: currentInv.customerPhone,
-              address: currentInv.customerAddress,
-              branchName: currentInv.branchName,
-              currentBalance: currentInv.customerBalanceBefore,
-              creditLimit: currentInv.customerCreditLimit,
-              totalOverdueAndDue: currentInv.customerOverdueBalance,
-            }}
-            currentInvoiceAmount={currentInv.estimatedGrandTotal}
-            theme="light"
-            initiallyOpen={true}
-            title="الموقف المالي والائتماني المعتمد للعميل (كافة العملاء)"
-          />
-
-          {/* تعليق المندوب (repComment) — يُكتب عند إنشاء أمر البيع ويُعرض هنا وفي شيت الإكسل */}
-          {String((currentInv as any).repComment || '').trim() && (
-            <div className="rounded-2xl border border-[var(--einv-warn-line)] bg-[var(--einv-warn-tint)] p-3 flex items-start gap-2.5 shadow-xs">
-              <div className="w-8 h-8 rounded-xl bg-[var(--einv-warn-line)]/40 text-[var(--einv-warn-text)] flex items-center justify-center shrink-0">
-                <MessageSquareText className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[11px] font-black text-[var(--einv-warn-text)] mb-0.5">تعليق المندوب على أمر البيع</div>
-                <p className="text-xs text-[var(--einv-warn-text)] leading-relaxed break-words">{String((currentInv as any).repComment).trim()}</p>
-              </div>
-            </div>
-          )}
-
-          {/* جدول أصناف واحد لكل الشاشات (موبايل/تاب/لاب) — مفيش كروت. */}
-
-          {/* Items Table */}
-          <div className="border border-[var(--einv-line)] rounded-2xl overflow-x-auto shadow-xs">
-            <table className="w-full min-w-[920px] text-right text-xs">
+          {/* بنود الفاتورة — جدول للشاشات الكبيرة */}
+          <div className="einv-items-scroll hidden sm:block mt-3 border border-[var(--einv-line)] rounded-2xl overflow-x-auto overflow-y-auto max-h-[44dvh]">
+            <table className="w-full text-right text-xs">
               <thead className="bg-slate-900 text-white font-bold">
                 <tr>
                   <th className="p-2.5 text-center w-8">م</th>
-                  <th className="p-2.5">كود الصنف</th>
-                  <th className="p-2.5 text-center">الكود الموحد</th>
-                  <th className="p-2.5">اسم وبيان الصنف</th>
+                  <th className="p-2.5 text-right">كود الصنف</th>
+                  <th className="p-2.5 text-right">الصنف</th>
                   <th className="p-2.5 text-center">الوحدة</th>
-                  <th className="p-2.5 text-center">شدة الكرتونة</th>
-                  <th className="p-2.5 text-center">عدد الكرتون</th>
-                  <th className="p-2.5 text-center">عدد القطع</th>
-                  <th className="p-2.5 text-left">سعر القطعة</th>
-                  <th className="p-2.5 text-left">سعر الكرتونة</th>
-                  <th className="p-2.5 text-left">المبلغ الصافي</th>
-                  <th className="p-2.5 text-center">التوفر بـ {currentInv.branchName || 'الفرع'} ومخزن أكتوبر</th>
+                  <th className="p-2.5 text-center">الشدة</th>
+                  <th className="p-2.5 text-center">الكمية</th>
+                  <th className="p-2.5 text-left">سعر الوحدة</th>
+                  <th className="p-2.5 text-left">الإجمالي</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--einv-line)]">
-                {invoice.items.map((item, index) => {
-                  const unified = item.unifiedCode || (item.product as any)?.unifiedCode;
+                {items.map((item, index) => {
                   const cQty = item.cartonQuantity || 1;
-                  const saleUnit = String(item.saleUnit || (item.product as any)?.saleUnit || 'كرتونة');
-                  const smallUnit = String((item as any).smallUnit || (item.product as any)?.smallUnit || '');
-                  const isSmallSet = saleUnit === 'طقم' && smallUnit === 'طقم';
-                  const smallAbbr = smallUnit === 'طقم' ? 'طقم' : 'ق';
                   const pPrice = item.pricePerPiece || (cQty > 0 ? Math.round((item.pricePerCarton / cQty) * 100) / 100 : item.pricePerCarton);
-                  const displayBundlePrice =
-                    saleUnit === 'قطعة' || isSmallSet
-                      ? Number(item.appliedPrice || pPrice)
-                      : Number(item.appliedPrice || item.pricePerCarton || (pPrice * cQty));
-                  const hasRealDiscount =
-                    saleUnit !== 'قطعة' &&
-                    !isSmallSet &&
-                    Boolean(item.appliedPrice && item.pricePerCarton && item.appliedPrice < item.pricePerCarton && item.appliedPrice !== pPrice);
-                  const bStock = typeof item.branchStockAtOrder === 'number' ? item.branchStockAtOrder : ((item.product as any)?.branchStockActual ?? 0);
-                  const oStock = typeof item.octoberStockAtOrder === 'number' ? item.octoberStockAtOrder : ((item.product as any)?.mainWarehouseActual ?? 0);
-                  const isShortage = item.isShortage || item.needsOctoberSupply || (item.cartonCount || 0) > bStock;
-                  const shortageC = item.shortageCartons && item.shortageCartons > 0 ? item.shortageCartons : Math.max(0, (item.cartonCount || 0) - Math.max(0, bStock));
-
                   return (
                     <tr key={index} className={index % 2 === 0 ? 'bg-[var(--einv-paper)]' : 'bg-[var(--einv-card)]'}>
-                      <td className="p-2.5 text-center text-[var(--einv-soft)] font-mono text-[11px]">{index + 1}</td>
-                      <td className="p-2.5 font-black font-mono text-[var(--einv-ink)]">{item.productCode}</td>
-                      <td className="p-2.5 text-center font-mono font-bold t-navy">
-                        {unified ? (
-                          <span className="tint-navy px-2 py-0.5 rounded border border-slate-border-deep text-[11px]">
-                            {unified}
-                          </span>
-                        ) : (
-                          '—'
-                        )}
+                      <td className="p-2.5 text-center font-mono text-[11px] text-[var(--einv-soft)]">{index + 1}</td>
+                      <td className="p-2.5 font-black font-mono">
+                        {item.productCode}
+                        {item.unifiedCode ? <span className="block text-[10px] font-bold text-[var(--einv-muted)]">#{String(item.unifiedCode).replace(/^#/, '')}</span> : null}
                       </td>
-                      <td className="p-2.5 font-bold text-[var(--einv-ink-strong)]">
-                        <div>
-                          <span>{item.productName}</span>
-                          {item.color && (
-                            <span className="text-[11px] font-medium text-[var(--einv-muted)] mr-1.5">
-                              ({item.color})
-                            </span>
-                          )}
-                        </div>
+                      <td className="p-2.5 font-bold">
+                        {item.productName}
+                        {item.color ? <span className="text-[11px] font-medium text-[var(--einv-muted)]"> ({item.color})</span> : null}
                       </td>
-                      <td className="p-2.5 text-center font-bold text-[var(--einv-ink)] whitespace-nowrap">
-                        {saleUnit}
+                      <td className="p-2.5 text-center font-bold">{invoiceItemUnitLabel(item)}</td>
+                      <td className="p-2.5 text-center font-bold">{cQty} {smallAbbr(item)}</td>
+                      <td className="p-2.5 text-center font-black">
+                        {item.cartonCount > 0 ? `${item.cartonCount} ك` : ''}
+                        {item.cartonCount > 0 && item.pieceCount > 0 ? ' + ' : ''}
+                        {item.pieceCount > 0 ? `${item.pieceCount} ${smallAbbr(item)}` : ''}
+                        {!item.cartonCount && !item.pieceCount ? '—' : ''}
                       </td>
-                      <td className="p-2.5 text-center text-[var(--einv-muted)] font-bold">{cQty} ق</td>
-                      <td className="p-2.5 text-center font-black tint-brass">
-                        {saleUnit === 'قطعة' ? `${item.totalUnits || item.pieceCount || 0} ق` : `${item.cartonCount} ${saleUnit === 'طقم' ? 'طقم' : 'ك'}`}
-                      </td>
-                      <td className="p-2.5 text-center font-bold text-[var(--einv-ink)] font-mono">
-                        {item.pieceCount && item.pieceCount > 0 ? `${item.pieceCount} ${smallAbbr}` : '—'}
-                      </td>
-                      <td className="p-2.5 text-left font-mono text-[var(--einv-muted)] text-[11px]">
-                        {formatCurrency(pPrice)}
-                      </td>
-                      <td className="p-2.5 text-left font-bold text-[var(--einv-ink-strong)] font-mono">
-                        {hasRealDiscount ? (
-                          <div>
-                            <span className="t-risk font-black block">{formatCurrency(item.appliedPrice)}</span>
-                            <span className="text-[10px] text-[var(--einv-soft)] line-through">{formatCurrency(item.pricePerCarton)}</span>
-                          </div>
-                        ) : (
-                          formatCurrency(displayBundlePrice)
-                        )}
-                      </td>
-                      <td className="p-2.5 text-left font-black text-[var(--einv-ink-strong)] font-mono bg-[var(--app-ok-tint)]">
-                        {formatCurrency(item.netTotal)}
-                      </td>
-                      <td className="p-2.5 text-center text-[11px]">
-                        {!isShortage ? (
-                          <span className="app-badge ok text-[10px]">
-                            متوفر بالفرع ✓
-                          </span>
-                        ) : oStock > 0 ? (
-                          <div className="flex flex-col items-center gap-0.5">
-                            <span className="tint-navy border border-slate-border-deep text-[10px] font-black px-1.5 py-0.5 rounded">
-                              متوفر في مخزن أكتوبر ({oStock} ك)
-                            </span>
-                            <span className="tint-brass border text-[9px] font-black px-1.5 py-0.2 rounded shadow-2xs">
-                              🏷️ طلب توريد من المخزن ({shortageC} ك)
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="app-badge risk text-[10px]">
-                            عجز بالمخازن
-                          </span>
-                        )}
-                      </td>
+                      <td className="p-2.5 text-left font-mono">{formatCurrency(pPrice)}</td>
+                      <td className="p-2.5 text-left font-black font-mono">{formatCurrency(item.netTotal)}</td>
                     </tr>
                   );
                 })}
+                {items.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="p-6 text-center text-[var(--einv-muted)] font-bold text-xs">
+                      {itemsLoading ? 'جاري تحميل بنود الفاتورة…' : 'لا توجد بنود مسجلة لهذه الفاتورة'}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
 
-          {/* Returned Items & Credit Vouchers Summary (If any returns registered) */}
-          {invoice.returnRecords && invoice.returnRecords.length > 0 && (
-            <div className="panel-navy border rounded-3xl p-4 space-y-3 print:border-slate-300">
-              <div className="flex items-center justify-between border-b border-slate-border-deep pb-2">
-                <div className="flex items-center gap-2 font-black text-xs">
-                  <RotateCcw className="w-4 h-4 t-navy" />
-                  <span>سجل قسائم المرتجعات المعتمدة على الفاتورة ({invoice.returnRecords.length} حركة)</span>
+          {/* بنود الفاتورة — كروت للموبايل */}
+          <div className="einv-items-scroll sm:hidden mt-3 space-y-2 max-h-[44dvh] overflow-y-auto pe-1">
+            {items.map((item, index) => (
+              <div key={index} className="border border-[var(--einv-line)] rounded-xl p-3 bg-[var(--einv-card)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-xs">{item.productName}</span>
+                  <span className="font-mono font-black text-xs">{formatCurrency(item.netTotal)}</span>
                 </div>
-                <span className="tint-brass border text-[11px] font-black px-2.5 py-0.5 rounded-full">
-                  إجمالي المرتجع: -{formatCurrency(invoice.totalRefundedAmount || 0)}
-                </span>
+                <div className="text-[10px] font-bold text-[var(--einv-muted)] mt-1">
+                  كود: <span className="font-mono">{item.productCode}</span>
+                  {' '}• الكمية: {item.cartonCount > 0 ? `${item.cartonCount} ك` : ''}{item.cartonCount > 0 && item.pieceCount > 0 ? ' + ' : ''}{item.pieceCount > 0 ? `${item.pieceCount} ${smallLabel(item)}` : ''}
+                  {' '}• الوحدة: {invoiceItemUnitLabel(item)}
+                  {' '}• سعر {smallLabel(item)}: {formatCurrency(item.pricePerPiece || 0)}
+                </div>
               </div>
-
-              <div className="space-y-2.5">
-                {invoice.returnRecords.map((record, idx) => (
-                  <div key={record.id || idx} className="bg-white p-3 rounded-2xl border border-slate-border-deep shadow-2xs space-y-2 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <div className="flex items-center gap-2">
-                        <span className="tint-navy border border-slate-border-deep font-mono font-black px-2 py-0.5 rounded">
-                          إذن مرتجع #{record.returnVoucherNumber}
-                        </span>
-                        <span className="text-slate-500 font-medium">
-                          {record.date} {record.time ? `(${record.time})` : ''} • المنفذ: {record.handledBy}
-                        </span>
-                      </div>
-                      <div className="font-black app-ink-brass">
-                        مبلغ الرد الدائن: {formatCurrency(record.totalRefundAmount)}
-                      </div>
-                    </div>
-
-                    <div className="text-[11px] text-slate-700 bg-slate-50 p-2 rounded-xl border border-slate-100 flex items-center justify-between">
-                      <div>
-                        <strong>سبب الإرجاع:</strong> {record.reason}
-                      </div>
-                      <div className="t-ok font-bold">
-                        {record.restockedToInventory ? '✓ تم إرجاع الكميات للمخزن الفعلي' : '⚠️ لم يتم الإرجاع للمخزن (أصناف تالفة)'}
-                      </div>
-                    </div>
-
-                    {/* Returned items breakdown */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 pt-1">
-                      {record.returnedItems.map((rItem, rIdx) => (
-                        <div key={rIdx} className="row-brass p-2 rounded-xl border border-slate-border-deep text-[11px] flex items-center justify-between">
-                          <div>
-                            <div className="font-bold text-slate-900">{rItem.productName}</div>
-                            <div className="text-[10px] text-slate-500 font-mono">{rItem.productCode}</div>
-                          </div>
-                          <div className="text-left">
-                            <span className="font-black t-navy block">{rItem.cartonCount} كرتونة</span>
-                            <span className="text-[10px] font-bold text-slate-600">({rItem.pieceCount} ق)</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+            ))}
+            {items.length === 0 && (
+              <div className="border border-dashed border-[var(--einv-line)] rounded-xl p-5 text-center text-[var(--einv-muted)] font-bold text-xs">
+                {itemsLoading
+                  ? <span className="inline-flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> جاري تحميل بنود الفاتورة…</span>
+                  : 'لا توجد بنود مسجلة لهذه الفاتورة'}
               </div>
+            )}
+          </div>
+
+          {/* الإجماليات */}
+          <div className="mt-4 flex flex-col items-end gap-1 text-xs font-bold">
+            {countText && <div className="text-[var(--einv-muted)]">إجمالي الكميات: <b className="text-[var(--einv-ink)]">{countText}</b></div>}
+            <div>المجموع الفرعي: <b className="font-mono">{formatCurrency(currentInv.subtotal || 0)}</b></div>
+            {(currentInv.discountAmount || 0) > 0 && (
+              <div>الخصم: <b className="font-mono text-emerald-700">− {formatCurrency(currentInv.discountAmount || 0)}</b></div>
+            )}
+            {(currentInv.taxAmount || 0) > 0 && (
+              <div>الضريبة: <b className="font-mono">{formatCurrency(currentInv.taxAmount || 0)}</b></div>
+            )}
+            <div className="text-base font-black mt-1">
+              الإجمالي المستحق: <span className="font-mono text-emerald-700">{formatCurrency(currentInv.estimatedGrandTotal || 0)}</span>
+            </div>
+          </div>
+
+          {/* شريط حالة Dynamics المبسط — بيظهر للمندوب والمشرف والإدارة (من غير باركود/تفاصيل مطابقة). */}
+          {(currentInv.dynamicsOrderNo || dynSalesOrder) && (
+            <div className="mt-4 rounded-2xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+              <div className="text-[11px] font-black text-emerald-900 dark:text-emerald-200">
+                ✅ أمر بيع Dynamics: <span className="font-mono">{dynSalesOrder || currentInv.dynamicsOrderNo}</span>
+                {dynGrandTotal !== null && <> • الإجمالي المعتمد: <b className="font-mono">{formatCurrency(dynGrandTotal)}</b></>}
+                {dynOrderStatusLabel && <> • {dynOrderStatusLabel}</>}
+                {dynLines && dynLines.length > 0 && (
+                  <> • {dynMatchSummary.diffs === 0 && dynMatchSummary.missing === 0 && dynMatchSummary.extra === 0
+                    ? 'الفاتورة مطابقة بالكامل مع Dynamics ✅ لا يوجد اختلاف'
+                    : '⚠️ توجد فروق عن Dynamics — راجع الإدارة'}</>
+                )}
+              </div>
+              {canSeeD365EditUI(currentUser?.role) && (currentUser?.role === 'admin' || currentUser?.role === 'developer') && currentInv.dynamicsOrderNo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    try { localStorage.setItem('d365_audit_open_order', currentInv.id); } catch { /* ignore */ }
+                    window.dispatchEvent(new CustomEvent('tantawy:navigate-audit'));
+                    onClose();
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-[11px] font-black shrink-0"
+                >
+                  ✏️ تعديل أمر البيع في Dynamics
+                </button>
+              )}
+              <button type="button" disabled={dynBusy} onClick={() => void refreshDynamics()} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black disabled:opacity-50 shrink-0">
+                {dynBusy ? 'جاري التحديث…' : '🔄 تحديث من Dynamics'}
+              </button>
+            </div>
+          )}
+          {dynNotice && (
+            <div className="mt-2 text-[11px] font-bold rounded-xl border border-indigo-200 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-900 dark:text-indigo-200 px-3 py-2">
+              {dynNotice}
             </div>
           )}
 
-          {/* Financial Summary & Stamp Breakdown */}
-          <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
-            
-            {/* Notes & Stamps */}
-            <div className="w-full sm:w-1/2 space-y-3">
-              <div className="bg-[var(--einv-card)] p-3 rounded-2xl border border-[var(--einv-line)] text-xs space-y-1">
-                <span className="font-bold text-[var(--einv-ink)] block text-[11px]">شروط وإقرار الاستلام لشركة دريم:</span>
-                <p className="text-[var(--einv-soft)] text-[10px] leading-relaxed">
-                  البضاعة المباعة تخضع لمطابقة الكود والعدد عند الاستلام. يعتبر توقيع العميل إقراراً بالاستلام بحالة ممتازة ومطابقة لكشف الحساب.
-                </p>
-                {invoice.notes && (
-                  <div className="pt-1 text-[var(--einv-ink)] font-bold text-[11px]">
-                    ملاحظات: {invoice.notes}
-                  </div>
-                )}
-              </div>
-
-              {/* Official Signatures & Stamp */}
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <div className="text-center p-2 border border-dashed border-[var(--einv-line)] rounded-2xl">
-                  <div className="h-10 flex items-center justify-center font-black text-[var(--einv-soft)] text-xs">
-                    ختم شركة دريم
-                  </div>
-                  <span className="text-[10px] font-bold text-[var(--einv-muted)] border-t border-[var(--einv-line)] pt-1 block">
-                    اعتماد الإدارة / المشرف
-                  </span>
-                </div>
-
-                <div className="text-center p-2 border border-dashed border-[var(--einv-line)] rounded-2xl">
-                  <div className="h-10 flex items-center justify-center font-black text-[var(--einv-soft)] text-xs">
-                    توقيع المستلم
-                  </div>
-                  <span className="text-[10px] font-bold text-[var(--einv-muted)] border-t border-[var(--einv-line)] pt-1 block">
-                    استلام وختم العميل
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Calculations Totals Box */}
-            <div className="w-full sm:w-96 navy-panel text-white p-4 rounded-3xl space-y-2.5 text-xs shadow-md">
-              <div className="flex justify-between items-center text-slate-300">
-                <span>إجمالي الكراتين المطلوبة:</span>
-                <strong className="text-white dream-amt text-sm">{invoice.totalCartons} كرتونة</strong>
-              </div>
-
-              <div className="flex justify-between items-center text-slate-300">
-                <span>المجموع الفرعي (قبل الخصم):</span>
-                <span className="dream-amt">{formatCurrency(invoice.subtotal)}</span>
-              </div>
-
-              {invoice.discountAmount > 0 && (
-                <div className="flex justify-between items-center text-[#0d9488]">
-                  <span>الخصم الممنوح ({invoice.discountPercentage}%):</span>
-                  <span className="dream-amt">-{formatCurrency(invoice.discountAmount)}</span>
-                </div>
-              )}
-
-              <div className="pt-2 border-t border-[rgba(255,255,255,.14)] flex justify-between items-center">
-                <span className="font-bold text-slate-200 text-xs">إجمالي الفاتورة الصافي:</span>
-                <div className="text-lg dream-amt text-[#d97706] font-mono">
-                  {formatCurrency(invoice.estimatedGrandTotal)}
-                </div>
-              </div>
-
-              {/* Customer Debt & Credit Limit Breakdown */}
-              <div className="pt-2 border-t border-[rgba(255,255,255,.14)] space-y-1.5 text-[11px]">
-                <div className="flex justify-between items-center text-slate-300">
-                  <span>مديونية العميل السابقة:</span>
-                  <span className="dream-amt font-mono">{formatCurrency(debtBefore)}</span>
-                </div>
-                <div className="flex justify-between items-center text-slate-300">
-                  <span>المديونية الإجمالية بعد الفاتورة:</span>
-                  <span className={`dream-amt font-mono ${isExceeded ? 'text-[#ef4444]' : 'text-[#0d9488]'}`}>
-                    {formatCurrency(debtAfter)}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-slate-400">
-                  <span>الحد الائتماني المعتمد:</span>
-                  {creditLimit <= 0 ? (
-                    <span className="font-bold text-amber-300 text-[10px] bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 rounded">
-                      لا يوجد حد ائتماني (سداد نقدي)
-                    </span>
-                  ) : (
-                    <span className="dream-amt font-mono text-[#60a5fa]">{formatCurrency(creditLimit)}</span>
+          {/* فاتورة Dynamics المعتمدة (تفاصيل المطابقة للمطور بس): البنود والإجمالي كما هما مسجلان فعليًا على أمر البيع،
+              مع مطابقة كل سطر بالمبدئي فوق (سعر/كمية). فاتورة الحجز الرسمية بتتبع لاحقًا من النظام. */}
+          {showDynPanel && (
+            <div className="mt-4 border border-emerald-300 rounded-2xl overflow-hidden">
+              <div className="bg-emerald-50 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+                <div className="text-xs font-black text-emerald-900">
+                  فاتورة Dynamics المعتمدة والمسجلة للعميل
+                  {(dynSalesOrder || currentInv.dynamicsOrderNo) && (
+                    <span className="font-mono font-black"> • {(dynSalesOrder || currentInv.dynamicsOrderNo)}</span>
                   )}
                 </div>
-                {isExceeded && (
-                  <div className="xls-note-risk border p-2 rounded-xl text-[10px] space-y-0.5 mt-1">
-                    <div className="font-black text-[#ef4444] flex items-center gap-1">
-                      <ShieldAlert className="w-3.5 h-3.5 text-[#ef4444]" />
-                      <span>⚠️ تم تجاوز الحد الائتماني للعميل</span>
-                    </div>
-                    <div>
-                      مبلغ السداد النقدي المطلوب فوراً:{' '}
-                      <strong className="text-[#d97706] dream-amt font-mono font-black">{formatCurrency(requiredDown)}</strong>
-                    </div>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowCreditAudit(true)}
-                  className="btn-ondark w-full mt-2 py-1.5 px-2.5 text-[10px] cursor-pointer"
-                >
-                  <CreditCard className="w-3.5 h-3.5 text-[#60a5fa]" />
-                  <span>فتح جدول تدقيق الائتمان والمديونية الشامل 🔍</span>
-                </button>
+                <div className="text-[10px] font-bold text-emerald-700 flex items-center gap-2 flex-wrap">
+                  {dynOrderStatusLabel && (
+                    <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-300 text-emerald-800 font-black">{dynOrderStatusLabel}</span>
+                  )}
+                  {dynGrandTotal !== null && <span>إجمالي Dynamics: {formatCurrency(dynGrandTotal)}</span>}
+                </div>
+              </div>
+              {dynLines && dynLines.length > 0 && (
+                <div className="px-3 py-1.5 bg-[var(--einv-card)] border-b border-[var(--einv-line)] text-[10.5px] font-black flex flex-wrap gap-x-3 gap-y-1">
+                  <span className="text-emerald-700">✅ أسطر متطابقة: {dynMatchSummary.matched}</span>
+                  <span className="text-amber-700">⚠️ فروق (كمية/سعر): {dynMatchSummary.diffs}</span>
+                  <span className="text-rose-700">❌ ناقص في Dynamics: {dynMatchSummary.missing}</span>
+                  <span className="text-indigo-700">➕ موجود في Dynamics فقط: {dynMatchSummary.extra}</span>
+                </div>
+              )}
+              {dynLines && dynLines.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-[11px]">
+                  <thead className="bg-slate-900 text-white font-bold">
+                    <tr>
+                      <th className="p-2 text-center">م</th>
+                      <th className="p-2 text-right">كود الصنف</th>
+                      <th className="p-2 text-right">الصنف</th>
+                      {dynColorSizePresent && <th className="p-2 text-center">اللون</th>}
+                      {dynColorSizePresent && <th className="p-2 text-center">الحجم</th>}
+                      {dynBarcodePresent && <th className="p-2 text-center">باركود</th>}
+                      <th className="p-2 text-center">الوحدة</th>
+                      <th className="p-2 text-center">الكمية (تطبيق / Dynamics)</th>
+                      <th className="p-2 text-left">السعر (تطبيق / Dynamics)</th>
+                      <th className="p-2 text-left">الإجمالي</th>
+                      <th className="p-2 text-center">حالة الصنف</th>
+                      <th className="p-2 text-center">المطابقة بالمبدئي</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--einv-line)]">
+                    {dynLines.map((l: any, i: number) => {
+                      const code = String(l.item_number ?? l.itemNumber ?? '').trim();
+                      const match = dynMatches[i];
+                      const localRow = match && match.localIdx !== null ? localMatchRows[match.localIdx] : null;
+                      const local = localRow?.raw ?? null;
+                      const dynQty = Number(l.ordered_sales_quantity ?? l.quantity ?? NaN);
+                      const dynPrice = Number(l.unit_price ?? NaN);
+                      const localPrice = localRow ? localRow.price : NaN;
+                      const localQty = localRow ? localRow.qty : NaN;
+                      const priceDiff = Boolean(match?.priceDiff);
+                      const qtyDiff = Boolean(match?.qtyDiff);
+                      const dynBarcode = String(l.barcode ?? '').trim();
+                      const localBarcode = String(localRow?.barcode ?? '').trim();
+                      const barcodeDiff = Boolean(dynBarcode && localBarcode && dynBarcode !== localBarcode);
+                      const codeOfLocal = localRow ? String((localRow.raw as any).productCode || '').trim() : '';
+                      const codeDiff = Boolean(local && code && codeOfLocal && code.toLowerCase() !== codeOfLocal.toLowerCase());
+                      const badge = !local
+                        ? <span className="px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-black text-[9px]">➕ موجود في Dynamics فقط</span>
+                        : barcodeDiff
+                          ? <span className="px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-black text-[9px]">⚠️ الكود مطابق والباركود مختلف</span>
+                          : codeDiff
+                            ? <span className="px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-black text-[9px]">⚠️ الباركود مطابق والكود مختلف</span>
+                            : priceDiff || qtyDiff
+                              ? <span className="px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-black text-[9px]">⚠️ {[qtyDiff ? 'فرق كمية' : '', priceDiff ? 'فرق سعر' : ''].filter(Boolean).join(' + ')}</span>
+                              : match?.matchedBy === 'name' || match?.matchedBy === 'name~'
+                                ? <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-black text-[9px]">✅ مطابق بالاسم</span>
+                                : <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-black text-[9px]">✅ مطابق</span>;
+                      const reason = !local
+                        ? 'موجودة في Dynamics ومش في طلب التطبيق'
+                        : barcodeDiff
+                          ? 'الكود متطابق والباركود مختلف — غالبًا مقاس/متغير تاني: راجع الصنف في التطبيق'
+                          : codeDiff
+                            ? 'الباركود متطابق والكود مختلف — كود الصنف في التطبيق غلط'
+                            : qtyDiff || priceDiff
+                              ? [qtyDiff ? 'الكمية المسجلة مختلفة' : '', priceDiff ? 'السعر المسجل مختلف' : ''].filter(Boolean).join(' + ')
+                              : match?.matchedBy === 'name' || match?.matchedBy === 'name~'
+                                ? 'اتطابقت بالاسم (الكود/الوحدة مختلفين)'
+                                : 'اتسجلت مطابقة';
+                      return (
+                        <tr key={i} className={i % 2 === 0 ? 'bg-[var(--einv-paper)]' : 'bg-[var(--einv-card)]'}>
+                          <td className="p-2 text-center font-mono text-[10px] text-[var(--einv-soft)]">{i + 1}</td>
+                          <td className="p-2 font-black font-mono">{code || '—'}</td>
+                          <td className="p-2 font-bold">{String(l.description ?? '')}</td>
+                          {dynColorSizePresent && (
+                            <>
+                              <td className="p-2 text-center font-bold">{String(l.color ?? localRow?.color ?? '—') || '—'}</td>
+                              <td className="p-2 text-center font-bold">{String(l.size ?? localRow?.size ?? '—') || '—'}</td>
+                            </>
+                          )}
+                          {dynBarcodePresent && (
+                            <td className="p-2 text-center font-mono text-[10px]">{String(l.barcode ?? localRow?.barcode ?? '—').trim() || '—'}</td>
+                          )}
+                          <td className="p-2 text-center font-bold">{String(l.unit ?? '—')}</td>
+                          <td className="p-2 text-center font-black" title="كمية التطبيق / كمية Dynamics">
+                            {local ? `${Number.isFinite(localQty) ? localQty : '—'} / ${Number.isFinite(dynQty) ? dynQty : '—'}` : (Number.isFinite(dynQty) ? dynQty : '—')}
+                          </td>
+                          <td className="p-2 text-left font-mono" title="سعر التطبيق / سعر Dynamics">
+                            {local && Number.isFinite(localPrice)
+                              ? `${formatCurrency(localPrice)} / ${formatCurrency(Number.isFinite(dynPrice) ? dynPrice : 0)}`
+                              : formatCurrency(Number.isFinite(dynPrice) ? dynPrice : 0)}
+                          </td>
+                          <td className="p-2 text-left font-black font-mono">{formatCurrency(Number(l.line_amount ?? 0))}</td>
+                          <td className="p-2 text-center font-bold">{dynLineStatusLabel(l.status)}</td>
+                          <td className="p-2 text-center">
+                            {badge}
+                            <div className="text-[9px] font-bold text-[var(--einv-muted)] mt-0.5">{reason}</div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {missingLocalIdxs.map((idx, i) => {
+                      const it = items[idx];
+                      const locRow = localMatchRows[idx];
+                      return (
+                      <tr key={`missing-${i}`} className="bg-rose-50/60">
+                        <td className="p-2 text-center font-mono text-[10px] text-[var(--einv-soft)]">—</td>
+                        <td className="p-2 font-black font-mono">{it.productCode}</td>
+                        <td className="p-2 font-bold">{it.productName}</td>
+                        {dynColorSizePresent && (
+                          <>
+                            <td className="p-2 text-center font-bold">{locRow?.color || '—'}</td>
+                            <td className="p-2 text-center font-bold">{locRow?.size || '—'}</td>
+                          </>
+                        )}
+                        {dynBarcodePresent && (
+                          <td className="p-2 text-center font-mono text-[10px]">{locRow?.barcode || '—'}</td>
+                        )}
+                        <td className="p-2 text-center font-bold">{invoiceItemUnitLabel(it)}</td>
+                        <td className="p-2 text-center font-black">{Number((it as any).totalUnits ?? (it as any).totalPieces ?? (((it as any).cartonCount || 0) + ((it as any).pieceCount || 0))) || '—'} / —</td>
+                        <td className="p-2 text-left font-mono">{formatCurrency(Number((it as any).unitPrice ?? (it as any).appliedPrice ?? (it as any).pricePerPiece ?? 0))} / —</td>
+                        <td className="p-2 text-left font-black font-mono">{formatCurrency(Number((it as any).netTotal ?? 0))}</td>
+                        <td className="p-2 text-center font-bold">—</td>
+                        <td className="p-2 text-center">
+                          <span className="px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-black text-[9px]">❌ ناقص في Dynamics</span>
+                          <div className="text-[9px] font-bold text-rose-600 mt-0.5">
+                            {!it.productCode ? 'بدون كود صنف' : !locRow?.barcode ? 'بدون باركود مسجل — غالبًا اترفضت عند الإنشاء' : 'لم تظهر في بنود Dynamics المرجعة — راجع فلو الإنشاء'}
+                          </div>
+                        </td>
+                      </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              ) : (
+                <div className="px-3 py-3 text-[11px] font-bold text-[var(--einv-muted)] bg-[var(--einv-card)]">
+                  بنود Dynamics وإجماليها لم يرجعا من الفلو بعد (وصل رقم الأمر بس) — دوس «فحص في Dynamics» من خط الطلبات مرة تانية لجلب البنود المسجلة فعليًا.
+                </div>
+              )}
+              {dynGrandTotal !== null && (
+                <div className="px-3 py-2 flex items-center justify-between gap-2 flex-wrap bg-[var(--einv-card)] border-t border-[var(--einv-line)] text-[11px] font-black">
+                  <span>إجمالي التطبيق (مبدئي): <b className="font-mono">{formatCurrency(currentInv.estimatedGrandTotal || 0)}</b></span>
+                  <span>إجمالي Dynamics: <b className="font-mono text-emerald-700">{formatCurrency(dynGrandTotal)}</b></span>
+                  <span className={Math.abs(dynGrandTotal - (currentInv.estimatedGrandTotal || 0)) > 0.001 ? 'text-rose-700' : 'text-emerald-700'}>
+                    الفرق: {formatCurrency(dynGrandTotal - (currentInv.estimatedGrandTotal || 0))}
+                  </span>
+                </div>
+              )}
+              <div className="px-3 py-1.5 text-[9.5px] font-bold text-[var(--einv-muted)] bg-[var(--einv-card)]">
+                دي البنود والإجمالي كما هما مسجلان فعليًا على أمر البيع في Dynamics (فاتورة الحجز المعتمدة). البنود فوق دي النسخة المبدئية من التطبيق قبل الاعتماد — الفاتورة النهائية المسجلة بتتعمل في Dynamics عند الترحيل (Invoice ← Post) وتظهر حالتها «تمت الفوترة النهائية» هنا.
               </div>
             </div>
-
-          </div>
-          </div>
-
+          )}
         </div>
 
-        {/* Modal Footer Controls (Hidden in Print) */}
-        <footer className="ein-foot print:hidden">
-          <div className="ein-foot__note">
-            {cancelFeedback
-              ? cancelFeedback
-              : 'المعاينة محدّثة من بيانات أمر البيع — استخدم «تعديل الطلبية» لتغيير الأصناف قبل الاعتماد.'}
-          </div>
-          <div className="ein-foot__actions">
-            {canMakeReturn && (
-              <button
-                type="button"
-                onClick={() => setShowReturnModal(true)}
-                className="ein-footbtn"
-                title="تسجيل إذن مرتجع كلي أو جزئي وإعادة المخزون"
-              >
-                <RotateCcw aria-hidden="true" />
-                مرتجع
-              </button>
-            )}
-            {canCancelOrder && (
-              <button
-                type="button"
-                onClick={() => setShowCancelModal(true)}
-                className="ein-footbtn ein-footbtn--danger"
-                title="إلغاء الطلبية وفك حجز المخزون"
-              >
-                <XCircle aria-hidden="true" />
-                إلغاء الطلبية
-              </button>
-            )}
-            {uploadedToDynamics && liveD365View?.key !== 'canceled' && (
-              <span className="text-[11px] font-bold text-[var(--app-text-muted)] px-2 max-w-xs">
-                الإلغاء يتم في Dynamics فقط — الطلبية مرفوعة على {uploadedOrderNo || 'Dynamics'}.
-              </span>
-            )}
-            <button type="button" onClick={onClose} className="ein-footbtn ein-footbtn--primary">
-              إغلاق المعاينة
-            </button>
-          </div>
-        </footer>
-
-        {/* Cancel Modal Confirmation for Manager/Supervisor */}
-        {showCancelModal && (
-          <div className="fixed inset-0 z-60 bg-slate-950/80 flex items-center justify-center p-4">
-            <div role="dialog" aria-modal="true" aria-label="تأكيد إلغاء الطلبية وفك الحجز" className="bg-[var(--app-card)] rounded-3xl max-w-md w-full p-5 shadow-2xl border border-[var(--app-risk-line)] space-y-4">
-              <div className="flex items-center gap-3 text-[var(--app-risk-text)]">
-                <div className="p-2.5 tint-risk rounded-2xl">
-                  <XCircle className="w-6 h-6" />
+        {showFinancials && (
+          <div className="px-4 sm:px-6 pb-4" data-internal-only>
+            <div className="rounded-2xl border border-[var(--einv-line)] bg-[var(--einv-card)] p-3">
+              <div className="text-[11px] font-black mb-2 flex items-center gap-1.5">
+                <Wallet size={13} /> الموقف المالي للعميل
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-center">
+                <div className="rounded-xl bg-[var(--einv-chip)] px-2 py-2">
+                  <div className="text-[9.5px] font-bold text-[var(--einv-muted)]">طريقة الدفع</div>
+                  <div className="text-xs font-black mt-0.5">{currentInv.paymentMethod || '—'}</div>
                 </div>
-                <div>
-                  <h3 className="font-black text-base text-[var(--app-text)]">إلغاء الطلبية واسترجاع المخزون</h3>
-                  <p className="text-xs text-[var(--app-text-muted)]">فاتورة رقم: {invoice.invoiceNumber}</p>
+                <div className="rounded-xl bg-[var(--einv-chip)] px-2 py-2">
+                  <div className="text-[9.5px] font-bold text-[var(--einv-muted)]">المديونية قبل الفاتورة</div>
+                  <div className="text-xs font-black mt-0.5 font-mono">{formatCurrency(balanceBefore)}</div>
+                </div>
+                <div className="rounded-xl bg-[var(--einv-chip)] px-2 py-2">
+                  <div className="text-[9.5px] font-bold text-[var(--einv-muted)]">قيمة الفاتورة</div>
+                  <div className="text-xs font-black mt-0.5 font-mono">{formatCurrency(grandTotal)}</div>
+                </div>
+                <div className="rounded-xl bg-[var(--einv-chip)] px-2 py-2">
+                  <div className="text-[9.5px] font-bold text-[var(--einv-muted)]">المديونية بعد الفاتورة</div>
+                  <div className="text-xs font-black mt-0.5 font-mono">{formatCurrency(balanceAfter)}</div>
                 </div>
               </div>
-
-              <p className="text-xs text-[var(--app-text)] font-medium">
-                بصفتك (مشرف أو مدير الفرع)، يمكنك إلغاء هذه الطلبية في أي وقت. سيتم فوراً فك حجز الكراتين وإرجاع الأرصدة لمخزن الفرع.
-              </p>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-[var(--app-text)]">سبب الإلغاء:</label>
-                <textarea
-                  rows={2}
-                  value={cancelReason}
-                  onChange={(e) => setCancelReason(e.target.value)}
-                  className="w-full p-2.5 bg-[var(--app-card-secondary)] border rounded-xl text-xs font-bold text-[var(--app-text)]"
-                  placeholder="اكتب سبب الإلغاء..."
-                />
+              <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[10.5px] font-bold text-[var(--einv-muted)]">
+                <span>الحد الائتماني: <b className="text-[var(--einv-ink)]">{creditLimit > 0 ? formatCurrency(creditLimit) : 'كاش فقط (لا يوجد حد)'}</b></span>
+                {overdueAmount > 0 && (
+                  <span>متأخرات مستحقة: <b className="text-[var(--einv-ink)]">{formatCurrency(overdueAmount)}</b></span>
+                )}
+                {Boolean(currentInv.creditLimitExceeded) && (
+                  <span className="text-rose-700">تجاوز الائتمان{downPayment > 0 ? ` — مطلوب مقدم ${formatCurrency(downPayment)}` : ''}</span>
+                )}
               </div>
-
-              <div className="flex items-center gap-2 pt-2">
-                <button
-                  onClick={handleCancelConfirm}
-                  className="btn-danger flex-1 py-2.5 text-xs cursor-pointer"
-                >
-                  <XCircle className="w-4 h-4" />
-                  <span>تأكيد الإلغاء وفك الحجز</span>
-                </button>
-                <button
-                  onClick={() => setShowCancelModal(false)}
-                  className="btn-ghost px-4 py-2.5 text-xs cursor-pointer"
-                >
-                  تراجع
-                </button>
-              </div>
+              {currentInv.notes && (
+                <div className="text-[11px] font-bold text-[var(--einv-muted)] mt-2">ملاحظات: {currentInv.notes}</div>
+              )}
             </div>
           </div>
         )}
+        </div>
 
-        {/* Company Header & Identity Settings Modal */}
-        {showCompanySettings && (
-          <CompanySettingsModal
-            isOpen={showCompanySettings}
-            onClose={() => setShowCompanySettings(false)}
-            targetBranchName={invoice.branchName}
-          />
-        )}
+        {/* ===== أزرار التنزيل والطباعة ===== */}
+        <div className="shrink-0 px-4 sm:px-6 py-3 border-t border-[var(--einv-line)] flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void handleDownloadPDF()}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer transition disabled:opacity-60"
+          >
+            {busy === 'pdf' ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
+            تحميل PDF
+          </button>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={handleDownloadExcel}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer transition disabled:opacity-60"
+          >
+            {busy === 'excel' ? <Loader2 size={14} className="animate-spin" /> : <FileSpreadsheet size={14} />}
+            تحميل Excel
+          </button>
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-black cursor-pointer transition"
+          >
+            <Printer size={14} />
+            طباعة
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowFinancials((v) => !v)}
+            aria-expanded={showFinancials}
+            className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black cursor-pointer transition border ${showFinancials ? 'bg-slate-800 text-white border-slate-800' : 'bg-[var(--einv-chip)] text-[var(--einv-ink)] border-[var(--einv-line)] hover:opacity-80'}`}
+          >
+            <Wallet size={14} />
+            الموقف المالي
+          </button>
+          <span className="flex-1" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[var(--einv-line)] bg-[var(--app-card)] text-[var(--einv-ink)] text-xs font-black cursor-pointer hover:opacity-80 transition"
+          >
+            إغلاق
+          </button>
+        </div>
 
-        {/* Credit & Financial Audit Modal */}
-        {showCreditAudit && (
-          <CreditAuditModal
-            invoice={invoice}
-            isOpen={showCreditAudit}
-            onClose={() => setShowCreditAudit(false)}
-          />
-        )}
-
-        {/* Excel Invoice Preview & Direct Download Modal */}
-        {showExcelPreview && (
-          <ExcelInvoicePreviewModal
-            invoice={currentInv}
-            isOpen={showExcelPreview}
-            onClose={() => setShowExcelPreview(false)}
-          />
-        )}
-
-        {/* Advanced Itemized Order Return Modal */}
-        {showReturnModal && invoice && (
-          <OrderReturnModal
-            invoice={invoice}
-            isOpen={showReturnModal}
-            onClose={() => setShowReturnModal(false)}
-            onSuccess={(msg) => {
-              setReturnSuccessMsg(msg);
-              setTimeout(() => setReturnSuccessMsg(null), 6000);
-            }}
-          />
-        )}
-
-        {returnSuccessMsg && (
-          <div className="panel-ok fixed bottom-6 right-6 z-50 font-black px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 text-xs">
-            <CheckCircle className="w-4 h-4 t-ok" />
-            <span>{returnSuccessMsg}</span>
+        {notice && (
+          <div className="mx-4 sm:mx-6 mb-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2 text-[11px] font-black flex items-center gap-2">
+            <Package size={14} className="shrink-0" />
+            <span>{notice}</span>
           </div>
         )}
-
       </div>
     </div>
   );
 };
+
+export default ElectronicInvoiceModal;

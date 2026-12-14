@@ -22,11 +22,6 @@ import {
 import { useApp } from '../context/AppContext';
 import { useTheme } from '../context/themeContext';
 import { changeOwnPassword } from '../services/authService';
-import {
-  getMicrosoftWebhookUrl,
-  setMicrosoftWebhookUrl,
-  testMicrosoftWebhookConnection
-} from '../services/microsoftSyncService';
 import { CANONICAL_BRANCHES } from '../services/branchDirectory';
 import '../styles/settings-center.css';
 import '../styles/settings-polish.css';
@@ -94,12 +89,6 @@ export const SettingsCenterView: React.FC<SettingsCenterViewProps> = ({ onNaviga
   const { currentUser } = useApp();
   const { isDark, setTheme } = useTheme();
   const [tab, setTab] = useState<SettingsTab>('profile');
-  const [powerAutomateUrl, setPowerAutomateUrl] = useState(() => getMicrosoftWebhookUrl());
-  const [integrationSaved, setIntegrationSaved] = useState(false);
-  const [integrationTesting, setIntegrationTesting] = useState(false);
-  const [integrationTestResult, setIntegrationTestResult] = useState<
-    { ok: boolean; text: string } | null
-  >(null);
   // المندوب: ملف شخصي + مظهر + إشعارات فقط (بدون الفروع والبيانات والصلاحيات)
   // الفروع والبيانات والصلاحيات للأدمن/المطور بس. باقي الأدوار (مدير فرع، مشرف، مندوب، كهرباء...) ملف + مظهر + إشعارات
   const isRepUser = currentUser?.role !== 'admin' && currentUser?.role !== 'developer';
@@ -713,64 +702,13 @@ export const SettingsCenterView: React.FC<SettingsCenterViewProps> = ({ onNaviga
                 <Shield size={15} />
               </div>
               <div className="sc-row__body">
-                <div className="sc-row__title">رابط إشعارات مايكروسوفت</div>
+                <div className="sc-row__title">الربط مع Dynamics 365</div>
                 <div className="sc-row__sub">
-                  يُحفظ على هذا الجهاز فقط • يُرفع الطلب تلقائيًا بعد اعتماد الإدارة
+                  أوامر البيع المعتمدة بتترفع تلقائيًا من السيرفر بعد اعتماد الإدارة
                 </div>
                 <p className="mt-1 text-[11px] leading-relaxed text-[var(--app-text-muted)]">
-                  دليل التركيب خطوة بخطوة: <code dir="ltr">docs/dynamics-365/sales-order-flow.md</code>
+                  الإرسال لـ Dynamics 365 بيتم من السيرفر بس (<span dir="ltr" className="font-mono">d365-push</span>)، وروابط الفلوات محفوظة في أسرار السيرفر. مفيش أي إعداد مطلوب هنا.
                 </p>
-                <input
-                  type="password"
-                  value={powerAutomateUrl}
-                  onChange={(e) => setPowerAutomateUrl(e.target.value)}
-                  placeholder="https://...powerplatform.com/...&sig=..."
-                  dir="ltr"
-                  className="mt-2 w-full rounded-xl border border-[var(--app-border)] bg-[var(--app-card)] px-3 py-2 text-xs font-mono text-[var(--app-text)] focus:outline-none focus:border-[var(--app-warn)]"
-                />
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    className="sc-btn sc-btn--teal"
-                    onClick={() => {
-                      setMicrosoftWebhookUrl(powerAutomateUrl);
-                      setIntegrationSaved(true);
-                      setTimeout(() => setIntegrationSaved(false), 3000);
-                    }}
-                  >
-                    {integrationSaved ? 'تم الحفظ على هذا الجهاز ✓' : 'حفظ الرابط'}
-                  </button>
-                  <button
-                    type="button"
-                    className="sc-btn sc-btn--ghost"
-                    disabled={integrationTesting}
-                    onClick={async () => {
-                      // احفظ الرابط أولاً عشان الاختبار يقرأ نفس القيمة اللي في الخانة
-                      setMicrosoftWebhookUrl(powerAutomateUrl);
-                      setIntegrationTestResult(null);
-                      setIntegrationTesting(true);
-                      try {
-                        const res = await testMicrosoftWebhookConnection();
-                        setIntegrationTestResult({
-                          ok: res.success,
-                          text: res.success ? res.message : `${res.message}${res.error ? ` — ${res.error}` : ''}`
-                        });
-                      } finally {
-                        setIntegrationTesting(false);
-                      }
-                    }}
-                  >
-                    {integrationTesting ? 'جارٍ الاختبار...' : 'اختبار الاتصال'}
-                  </button>
-                </div>
-                {integrationTestResult && (
-                  <p
-                    className="mt-2 text-[11px] leading-relaxed"
-                    style={{ color: integrationTestResult.ok ? 'var(--app-success-text, #059669)' : 'var(--app-risk-text, #dc2626)' }}
-                  >
-                    {integrationTestResult.text}
-                  </p>
-                )}
               </div>
             </div>
           </section>

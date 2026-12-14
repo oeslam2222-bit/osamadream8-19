@@ -4,10 +4,10 @@ import {
   BadgeCheck,
   Ban,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ClipboardCheck,
   Clock3,
+  Copy,
+  ArrowLeftRight,
   CreditCard,
   Eye,
   Check,
@@ -21,16 +21,22 @@ import {
   Search,
   ShieldCheck,
   Truck,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatArabicDate, formatCurrency } from '../services/invoiceService';
 import { buildShortageReport, downloadShortageReport } from '../services/shortageReportService';
 import { fetchInvoiceRowById } from '../services/supabaseService';
+import { fetchInvoiceDispatchStatus } from '../services/d365PushQueueService';
+import { lookupBarcodesForCodes, type DebugBarcodeRow } from '../services/barcodeLookupService';
 import { lifecycleOfInvoice } from '../services/microsoftSyncService';
 import {
   ORDER_LIFECYCLE,
+  canChangeInvoiceCustomer,
   canEditOrder,
+  canForceDeleteDispatchedInvoiceTest,
+  canPermanentlyDeleteInvoice,
   type EditCheck,
   type OrderLifecycleState,
 } from '../services/orderLifecycle';
@@ -41,7 +47,7 @@ import {
   hasSupervisorStage,
 } from '../services/orderIntegrationPersistence';
 import { describeD365OrderStatus } from '../services/d365OrderStatus';
-import { InvoiceItemsTable } from './InvoiceItemsTable';
+import { CustomerSearchSelect } from './CustomerSearchSelect';
 import { buildPreliminaryOrderCopy, buildFinalOrderCopy } from '../services/preliminaryOrderCopy';
 import { downloadOrderCopyPDF } from '../services/pdfService';
 import { downloadSimpleInvoiceExcel } from '../services/excelService';
@@ -132,8 +138,9 @@ const CHIP_CLS: Record<ChipTone, string> = {
 function orderItemToCopyInput(it: Invoice['items'][number]) {
   return {
     productCode: it.productCode,
-    unifiedCode: it.unifiedCode || it.product?.unifiedCode,
     productName: it.productName,
+    color: it.color,
+    size: (it as any).size || it.product?.size,
     saleUnit: it.saleUnit,
     cartonCount: it.cartonCount,
     pieceCount: it.pieceCount,
@@ -150,7 +157,7 @@ function orderItemToCopyInput(it: Invoice['items'][number]) {
     netTotal: it.netTotal,
     totalPrice: it.totalPrice,
     barcode: it.barcode,
-    product: it.product ? { code: it.product.code, unifiedCode: it.product.unifiedCode, barcode: it.product.barcode, saleUnit: it.product.saleUnit, name: it.product.name } : undefined,
+    product: it.product ? { code: it.product.code, barcode: it.product.barcode, saleUnit: it.product.saleUnit, name: it.product.name } : undefined,
   };
 }
 
@@ -178,7 +185,7 @@ function lifecycleTone(state: OrderLifecycleState): ChipTone {
       return 'muted';
   }
 }
-const canAdminFinal = (role?: string) => ['admin', 'developer'].includes(role || '');
+const canAdminFinal = (role?: string) => ['admin', 'developer', 'technical_support'].includes(role || '');
 const canOperate = (role?: string) => ['supervisor', 'branch_manager', 'admin', 'developer', 'warehouse_keeper'].includes(role || '');
 
 /**
@@ -188,15 +195,16 @@ const canOperate = (role?: string) => ['supervisor', 'branch_manager', 'admin', 
  *   failed   → فشل أو انقطع (...needs_review) ويحتاج مراجعة/إعادة.
  *   pending  → لم يُرسل بعد.
  */
-type DispatchPhase = 'uploaded' | 'sending' | 'unverified' | 'review' | 'failed' | 'pending';
+type DispatchPhase = 'uploaded' | 'sending' | 'unverified' | 'review' | 'failed' | 'pending' | 'not_found';
 function dispatchPhase(inv: Invoice): DispatchPhase {
   const st = String(inv.dynamicsStatus || '').toLowerCase();
   if (inv.dynamicsOrderNo || st === 'sent') return 'uploaded';
-  if (st === 'sending') return 'sending';
+  if (st === 'sending' || st === 'pending_confirmation') return 'sending';
   // الرفع حصل لكن إنشاء أمر البيع غير مؤكَّد — ممنوع نعامله كأنه «لم يُرسل».
   if (st === 'unverified') return 'unverified';
   // الإرسال انقطع بعد احتمال إنشاء الأوردر: مراجعة يدوية، مفيش إعادة إرسال تلقائية.
   if (st === 'needs_review') return 'review';
+  if (st === 'not_found') return 'not_found';
   if (st === 'failed') return 'failed';
   return 'pending';
 }
@@ -214,6 +222,13 @@ export const OrdersPipelineView: React.FC<{
     updateOrderStatus,
     rejectOrder,
     dispatchOrderToMicrosoft,
+    lookupDynamicsOrder,
+    confirmResendDynamicsOrder,
+    reassignInvoiceCustomer,
+    duplicateInvoiceToCustomer,
+    permanentlyDeleteInvoice,
+    forceDeleteDispatchedInvoice,
+    getVisibleCustomers,
     refreshInvoicesNow,
     isOffline,
     offlineQueueCount,
@@ -224,15 +239,30 @@ export const OrdersPipelineView: React.FC<{
   } = useApp() as any;
 
   const [search, setSearch] = useState('');
+  // فتح طلبية من صفحة متابعة Dynamics: البحث مسبق التعبئة برقم الطلبية.
+  useEffect(() => {
+    try {
+      const prefill = localStorage.getItem('orders_search_prefill');
+      if (prefill) {
+        localStorage.removeItem('orders_search_prefill');
+        setSearch(prefill);
+      }
+    } catch { /* ignore */ }
+  }, []);
   const [activeStage, setActiveStage] = useState<StageKey | 'all'>('all');
-  const [expanded, setExpanded] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [cancelFor, setCancelFor] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('إلغاء الطلب');
   const [deliverWarnFor, setDeliverWarnFor] = useState<string | null>(null);
+  const [custTransferFor, setCustTransferFor] = useState<{ invoiceId: string; mode: 'reassign' | 'duplicate' } | null>(null);
+  const [permDeleteFor, setPermDeleteFor] = useState<string | null>(null);
+  const [forceDeleteFor, setForceDeleteFor] = useState<string | null>(null);
   const [hydratedItemsById, setHydratedItemsById] = useState<Record<string, any[]>>({});
-  const [hydratingIds, setHydratingIds] = useState<Record<string, boolean>>({});
+  // تشخيص المطور وقت الفشل: باركودات الأصناف من الأساس المعتمد (RPC محمي بالدور).
+  const [devBarcodeFor, setDevBarcodeFor] = useState<string | null>(null);
+  const [devBarcodes, setDevBarcodes] = useState<Record<string, DebugBarcodeRow[]>>({});
+  const [devBarcodeLoading, setDevBarcodeLoading] = useState(false);
 
   const base: Invoice[] = useMemo(() => {
     // includeArchived=true لما يبعت المستخدم بحث (باش يرجع الفواتير المؤرشفة
@@ -292,24 +322,6 @@ export const OrdersPipelineView: React.FC<{
     }
   };
 
-  useEffect(() => {
-    if (!expanded) return;
-    const inv = base.find((x) => x.id === expanded);
-    if (!inv) return;
-    const hasItems = Array.isArray((inv as any).items) && (inv as any).items.length > 0;
-    const hasHydrated = Array.isArray(hydratedItemsById[inv.id]);
-    if (hasItems || hasHydrated || hydratingIds[inv.id]) return;
-    let cancelled = false;
-    setHydratingIds((prev) => ({ ...prev, [inv.id]: true }));
-    (async () => {
-      try {
-        await ensureInvoiceItems(inv);
-      } finally {
-        if (!cancelled) setHydratingIds((prev) => ({ ...prev, [inv.id]: false }));
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [expanded, base]);
 
   const openView = async (inv: Invoice) => {
     if (!onViewInvoice) return;
@@ -360,6 +372,37 @@ export const OrdersPipelineView: React.FC<{
   const doSendToDynamics = (inv: Invoice) => run(inv.id, async () => {
     const res = await dispatchOrderToMicrosoft?.(inv.id);
     say(res?.message || (res?.success ? 'تم إرسال الطلبية إلى النظام' : 'تعذر إرسال الطلبية'));
+  });
+
+  // مراجعة Dynamics بعد انقطاع الإرسال: فحص وجود الأمر بالمرجع، أو تأكيد إعادة الإرسال.
+  const doLookupDynamics = (inv: Invoice) => run(inv.id, async () => {
+    const res = await lookupDynamicsOrder?.(inv.id);
+    say(res?.message || 'تم الفحص');
+  });
+
+  const doConfirmResend = (inv: Invoice) => run(inv.id, async () => {
+    const res = await confirmResendDynamicsOrder?.(inv.id);
+    say(res?.message || (res?.success ? 'تمت إعادة الإرسال' : 'تعذر إعادة الإرسال'));
+  });
+
+  // تشخيص المطور وقت الفشل: جلب الباركودات المعتمدة لأكواد أصناف الطلبية
+  // من الأساس السري (RPC بيرفض أي دور غير developer) لمقارنة الكود/الوحدة/الباركود.
+  const loadDevBarcodes = (inv: Invoice) => run(inv.id, async () => {
+    setDevBarcodeLoading(true);
+    try {
+      const full = await ensureInvoiceItems(inv);
+      const lines: any[] = Array.isArray((full as any).items) ? (full as any).items : [];
+      const codes = lines.flatMap((it) => [String(it.productCode || ''), String(it.unifiedCode || '')]);
+      const rows = await lookupBarcodesForCodes(codes);
+      if (rows === null) {
+        say('دالة تشخيص الباركودات غير منفّذة بعد — شغّل supabase/add_d365_dev_barcodes.sql');
+        return;
+      }
+      setDevBarcodes((prev) => ({ ...prev, [inv.id]: rows }));
+      setDevBarcodeFor((cur) => (cur === inv.id ? null : inv.id));
+    } finally {
+      setDevBarcodeLoading(false);
+    }
   });
 
   const doReject = (inv: Invoice, reason: string) => run(inv.id, async () => {
@@ -458,14 +501,22 @@ export const OrdersPipelineView: React.FC<{
     );
   };
 
-  /** نسخة مبدئية للعميل (PDF غير-فاتورة، أسعار متزامنة، قبل اعتماد الإدارة). */
+  /** نسخة مبدئية للعميل (PDF غير-فاتورة، أسعار متزامنة، قبل اعتماد الإدارة).
+   *  البنود بتتحمّل من السيرفر الأول (الكارت الخفيف في القائمة من غير بنود) —
+   *  من غير التحميل كانت الطباعة بتطلع فاضية. */
   const printPreliminaryCopy = async (inv: Invoice) => {
     try {
+      const full = await ensureInvoiceItems(inv);
+      const items = (full.items || []) as any[];
+      if (items.length === 0) {
+        say('بنود هذا الطلب غير محمّلة من النظام — تحقق من الاتصال ثم حاول مرة أخرى (لن تُطبع نسخة فاضية).');
+        return;
+      }
       const copy = buildPreliminaryOrderCopy({
-        customerName: inv.customerName || '',
-        customerCode: (inv as any).customerCode,
-        orderNumber: inv.invoiceNumber || '',
-        items: (inv.items || []).map(orderItemToCopyInput),
+        customerName: full.customerName || '',
+        customerCode: (full as any).customerCode,
+        orderNumber: full.invoiceNumber || '',
+        items: items.map(orderItemToCopyInput),
         awaitingAdminApproval: true,
       });
       await downloadOrderCopyPDF(copy);
@@ -475,19 +526,51 @@ export const OrdersPipelineView: React.FC<{
   /** النسخة النهائية المعتمدة بعد مراجعة Dynamics (ليست فاتورة رسمية). */
   const printFinalCopy = async (inv: Invoice) => {
     try {
+      const full = await ensureInvoiceItems(inv);
+      const fullItems = (full.items || []) as any[];
+      if (fullItems.length === 0) {
+        say('بنود هذا الطلب غير محمّلة من النظام — تحقق من الاتصال ثم حاول مرة أخرى (لن تُطبع نسخة فاضية).');
+        return;
+      }
       const preliminary = buildPreliminaryOrderCopy({
-        customerName: inv.customerName || '', orderNumber: inv.invoiceNumber || '',
-        items: (inv.items || []).map(orderItemToCopyInput), awaitingAdminApproval: false,
+        customerName: full.customerName || '', orderNumber: full.invoiceNumber || '',
+        items: fullItems.map(orderItemToCopyInput), awaitingAdminApproval: false,
       });
-      const lines = (inv.items || []).map((it) => ({
-        itemNumber: it.productCode, quantity: it.totalUnits ?? it.totalPieces ?? (it.cartonCount + (it.pieceCount || 0)),
-        salesUnit: it.saleUnit, salesPrice: it.unitPrice ?? it.appliedPrice ?? it.pricePerCarton ?? it.pricePerPiece ?? 0,
-        lineAmount: it.netTotal ?? it.totalPrice ?? it.totalBeforeTax ?? 0, lineDescription: it.productName, currencyCode: 'EGP',
-      }));
+      // البنود الحقيقية المسجلة في Dynamics من رد الفلو (المحفوظ في طابور السيرفر)
+      // — لو موجودة بنستخدمها للمراجعة صنف صنف، وإلا بنود التطبيق كاحتياط.
+      let serverLines: any[] = [];
+      let serverTotal: number | undefined;
+      let serverSalesOrder: string | undefined;
+      try {
+        const st = await fetchInvoiceDispatchStatus(full.id);
+        if (Array.isArray(st?.lines)) serverLines = st.lines;
+        if (st?.order_total !== null && st?.order_total !== undefined) serverTotal = Number(st.order_total);
+        if (st?.sales_order) serverSalesOrder = String(st.sales_order);
+      } catch {
+        // احتياط: بنود التطبيق
+      }
+      const lines = serverLines.length > 0
+        ? serverLines.map((l: any) => ({
+            itemNumber: String(l.item_number ?? l.itemNumber ?? ''),
+            quantity: Number(l.ordered_sales_quantity ?? l.quantity ?? 0),
+            salesUnit: String(l.unit ?? ''),
+            salesPrice: Number(l.unit_price ?? l.salesPrice ?? 0),
+            lineAmount: Number(l.line_amount ?? l.amount ?? 0),
+            lineDescription: String(l.description ?? ''),
+            salesOrderLineStatus: String(l.status ?? l.sales_order_line_status ?? '').trim() || undefined,
+            color: String(l.color ?? '').trim() || undefined,
+            size: String(l.size ?? '').trim() || undefined,
+            currencyCode: 'EGP',
+          }))
+        : fullItems.map((it) => ({
+            itemNumber: it.productCode, quantity: it.totalUnits ?? it.totalPieces ?? (it.cartonCount + (it.pieceCount || 0)),
+            salesUnit: it.saleUnit, salesPrice: it.unitPrice ?? it.appliedPrice ?? it.pricePerCarton ?? it.pricePerPiece ?? 0,
+            lineAmount: it.netTotal ?? it.totalPrice ?? it.totalBeforeTax ?? 0, lineDescription: it.productName, currencyCode: 'EGP',
+          }));
       const copy = buildFinalOrderCopy({
-        preliminary, customerName: inv.customerName || '', orderNumber: inv.invoiceNumber || '',
-        salesOrderNumber: inv.dynamicsOrderNo, lines,
-        totalAmount: (inv as any).dynamicsGrandTotal ?? inv.estimatedGrandTotal ?? inv.totalAmount,
+        preliminary, customerName: full.customerName || '', orderNumber: full.invoiceNumber || '',
+        salesOrderNumber: serverSalesOrder || full.dynamicsOrderNo, lines,
+        totalAmount: serverTotal ?? (full as any).dynamicsGrandTotal ?? full.estimatedGrandTotal ?? full.totalAmount,
         // الباركود لا يُطبع على نسخة العميل إطلاقًا (لا للعميل ولا للمندوب).
         showBarcode: false,
       });
@@ -526,6 +609,23 @@ export const OrdersPipelineView: React.FC<{
         {(mgmt || Boolean(inv.dynamicsStatus) || Boolean(inv.dynamicsOrderNo)) &&
           pill('dyn', dynLabel, dynTone, inv.dynamicsError || liveD365?.hint || dyn.label)}
         {inv.dynamicsOrderNo && pill('sno', `تم الرفع على Dynamics · ${inv.dynamicsOrderNo}`, 'ok', 'رقم أمر البيع داخل Dynamics 365')}
+        {(() => {
+          // حالة أمر البيع الكلية من حالات سطور Dynamics المسجلة على الطلبية نفسها.
+          const sts = (inv.d365Lines || []).map((l: any) => String(l?.status || '').trim().toLowerCase()).filter(Boolean);
+          if (!sts.length) return null;
+          const label = sts.every((s) => s.includes('invoic'))
+            ? 'تمت الفوترة النهائية'
+            : sts.every((s) => s.includes('deliver') || s.includes('invoic'))
+              ? 'تم الشحن'
+              : sts.some((s) => s.includes('deliver') || s.includes('invoic'))
+                ? 'شحن جزئي'
+                : sts.some((s) => s.includes('backorder'))
+                  ? 'محجوز (فاتورة حجز)'
+                  : null;
+          if (!label) return null;
+          const tone: ChipTone = label === 'تمت الفوترة النهائية' || label === 'تم الشحن' ? 'ok' : 'warn';
+          return pill('dynord', label, tone, 'حالة أمر البيع في Dynamics مشتقة من حالات سطوره');
+        })()}
       </div>
     );
   };
@@ -617,6 +717,22 @@ export const OrdersPipelineView: React.FC<{
       ? b('إلغاء طلبي', () => { setCancelFor(inv.id); setCancelReason('إلغاء الطلب'); }, 'bg-[var(--app-card)] text-rose-700 border-rose-200', <Ban size={14}/>)
       : null;
 
+    // تبديل عميل الطلبية / نسخها لعميل آخر — قبل اعتماد الإدارة والرفع فقط.
+    const transferBtns = () => canChangeInvoiceCustomer(inv) ? (<>
+      {b('تبديل العميل', () => setCustTransferFor({ invoiceId: inv.id, mode: 'reassign' }), 'text-sky-700', <ArrowLeftRight size={14}/>)}
+      {b('نسخ لعميل آخر', () => setCustTransferFor({ invoiceId: inv.id, mode: 'duplicate' }), 'text-violet-700', <Copy size={14}/>)}
+    </>) : null;
+
+    // حذف نهائي: إدارة/مشرف فقط، وقبل الرفع لـDynamics فقط (مع تأكيد تحت).
+    const permDeleteBtn = () => canPermanentlyDeleteInvoice(inv, role)
+      ? b('حذف نهائي', () => setPermDeleteFor(inv.id), 'text-rose-700', <Trash2 size={14}/>)
+      : null;
+
+    // حذف قسري تجريبي: للمطور فقط ولطلبية مرفوعة فعلًا (لها SO) — تنظيف تجارب.
+    const forceDeleteBtn = () => canForceDeleteDispatchedInvoiceTest(inv, role)
+      ? b('حذف تجريبي قسري', () => setForceDeleteFor(inv.id), 'text-rose-700', <Trash2 size={14}/>)
+      : null;
+
     if (st === 'cancelled') return <div className="text-xs font-bold text-slate-500">طلب منتهٍ — {inv.cancellationReason || inv.status}</div>;
 
     if (st === 'supervisor') {
@@ -624,6 +740,9 @@ export const OrdersPipelineView: React.FC<{
         {canActApprove(role) && b('اعتماد المرحلة الأولى (1/2)', () => doApprove(inv), 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700', <BadgeCheck size={14}/>)}
         {cancelBtn()}
         {repCancelBtn()}
+        {transferBtns()}
+        {permDeleteBtn()}
+        {forceDeleteBtn()}
         {editButton(inv)}
         {onViewInvoice && b('عرض', () => { void openView(inv); }, 'bg-[var(--app-card)] text-[var(--tg-ink)] border-[var(--tg-line)] hover:bg-[var(--app-card-hover)]', <Eye size={14}/>)}
       </div>;
@@ -636,6 +755,9 @@ export const OrdersPipelineView: React.FC<{
             ? b('اعتماد الإدارة (2/2)', () => doApprove(inv), 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700', <ShieldCheck size={14}/>)
             : <span className="text-xs font-extrabold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">بانتظار اعتماد الإدارة</span>}
         {canAdminFinal(role) && cancelBtn()}
+        {transferBtns()}
+        {permDeleteBtn()}
+        {forceDeleteBtn()}
         {onViewInvoice && b('عرض', () => { void openView(inv); }, 'bg-[var(--app-card)] text-[var(--tg-ink)] border-[var(--tg-line)] hover:bg-[var(--app-card-hover)]', <Eye size={14}/>)}
       </div>;
     }
@@ -653,10 +775,61 @@ export const OrdersPipelineView: React.FC<{
       const dynNote =
         phase === 'sending' ? 'جاري إرسال الطلبية للنظام…'
           : phase === 'unverified' ? 'أُرسل — بانتظار تأكيد Dynamics'
-            : phase === 'review' ? 'الإرسال انقطع — يحتاج مراجعة في Dynamics'
-              : null;
+            : null;
+      // انقطاع بعد احتمال إنشاء الأمر: ممنوع إعادة إرسال عمياء — فحص بالمرجع الأول،
+      // ولو مش موجود تأكيد صريح يعيد الإرسال مرة واحدة.
+      const reviewStep = phase === 'review' ? (
+        <span key="review" className="inline-flex flex-wrap items-center gap-2">
+          <span className="text-xs font-extrabold rounded-lg px-2 py-1 border text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-400/30">
+            الإرسال انقطع — يحتاج مراجعة في Dynamics (قد يكون الأمر اتعمل فعلاً)
+          </span>
+          {canAdminFinal(role) && (
+            <>
+              {b('فحص وجود الأمر في Dynamics', () => doLookupDynamics(inv), 'bg-[var(--app-card)] text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-500/40 hover:bg-indigo-50 dark:hover:bg-indigo-500/10', <Search size={14} />)}
+              {b('تأكيد: غير موجود — إعادة إرسال', () => {
+                if (window.confirm(`تأكيد أن أمر البيع للطلبية #${inv.invoiceNumber} غير موجود في Dynamics؟ سيتم إرسال طلبية واحدة جديدة، وإعادة المحاولة بعد كده بتتطلب فحص جديد.`)) doConfirmResend(inv);
+              }, 'bg-amber-600 text-white border-amber-600 hover:bg-amber-700', <ShieldCheck size={14} />)}
+            </>
+          )}
+        </span>
+      ) : null;
+      // فحص أكد عدم الوجود: إعادة الإرسال مسموحة للإدارة بس وبعد تأكيد صريح.
+      const notFoundStep = phase === 'not_found' ? (
+        <span key="notfound" className="inline-flex flex-wrap items-center gap-2">
+          <span className="text-xs font-extrabold rounded-lg px-2 py-1 border text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-400/30">
+            لا يوجد أمر بيع في Dynamics بهذا المرجع
+          </span>
+          {canAdminFinal(role) && b('إعادة إرسال الطلبية', () => {
+            if (window.confirm('لا يوجد أمر بيع في Dynamics بهذا المرجع — هل تريد إعادة الإرسال؟')) doConfirmResend(inv);
+          }, 'bg-amber-600 text-white border-amber-600 hover:bg-amber-700', <ShieldCheck size={14} />)}
+        </span>
+      ) : null;
+      // خطأ واضح (4xx): رسالة الخطأ بس — إعادة الإرسال ممنوعة (الاستثناء الوحيد:
+      // خطأ إعداد D365_FLOW_URL يعني الطلب ما اتبعتش أصلًا).
+      const failedIsConfigError = /D365_FLOW_URL|غير مضبوط/.test(String((inv as any).dynamicsError || ''));
+      // فشل تحقق محلي (باركود/بيانات) قبل أي اتصال بـDynamics: إعادة الإرسال
+      // بعد التصحيح آمنة — مفيش أمر بيع اتعمل أصلًا فمفيش تكرار ممكن.
+      const failedIsLocalValidation = /باركود|BARCODE|كود الصنف مفقود|الكمية لازم|وحدة البيع غير معروفة|اسم الصنف مفقود|اعتماد الإدارة غير مسجّل/.test(String((inv as any).dynamicsError || ''));
+      const failedStep = phase === 'failed' && !failedIsConfigError ? (
+        <span key="failed" className="inline-flex flex-wrap items-center gap-2 text-xs font-extrabold rounded-lg px-2 py-1 border text-rose-800 dark:text-rose-200 bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-400/30">
+          {(inv as any).dynamicsError || 'فشل الإرسال إلى Dynamics'}
+          {failedIsLocalValidation && canAdminFinal(role) && b('إعادة إرسال الطلبية للنظام', () => {
+            if (window.confirm(`خطأ التحقق كان محليًا قبل الإرسال (لم يُنشأ أمر بيع). تأكيد إعادة إرسال الطلبية #${inv.invoiceNumber} بعد تصحيح البيانات؟`)) doSendToDynamics(inv);
+          }, 'bg-amber-600 text-white border-amber-600 hover:bg-amber-700', <ShieldCheck size={14} />)}
+          {failedIsLocalValidation && role === 'developer' && b(
+            devBarcodeFor === inv.id ? 'إخفاء الباركودات' : '🔍 باركودات الأصناف (للمطور)',
+            () => loadDevBarcodes(inv),
+            'bg-[var(--app-card)] text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-500/40 hover:bg-indigo-50 dark:hover:bg-indigo-500/10',
+            <Search size={14} />,
+            devBarcodeLoading,
+          )}
+        </span>
+      ) : null;
       const dispatchStep =
         phase === 'uploaded' ? null
+        : reviewStep ? reviewStep
+        : notFoundStep ? notFoundStep
+        : failedStep ? failedStep
         : dynNote ? (
             <span key="send" className={`text-xs font-extrabold rounded-lg px-2 py-1 border ${phase === 'review' ? 'text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-400/30' : 'text-[var(--tg-muted)] bg-[var(--app-card)] border-[var(--tg-line)]'}`}>{dynNote}</span>
           ) : canAdminFinal(role) ? (
@@ -683,7 +856,55 @@ export const OrdersPipelineView: React.FC<{
         {canOperate(role) && b('تجهيز الطلبية', () => doStatus(inv, 'جاري التجهيز' as OrderStatus, 'تم تحويل الطلب إلى تجهيز الطلبية'), 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700', <Package size={14}/>)}
         {canOperate(role) && b('توصيل', toDelivery, 'bg-[#102b4e] text-white border-[#102b4e] hover:bg-[#16365f]', <Truck size={14}/>)}
         {cancelBtn()}
+        {permDeleteBtn()}
+        {forceDeleteBtn()}
         {onViewInvoice && b('عرض', () => { void openView(inv); }, 'bg-[var(--app-card)] text-[var(--tg-ink)] border-[var(--tg-line)] hover:bg-[var(--app-card-hover)]', <Eye size={14}/>)}
+        {devBarcodeFor === inv.id && (
+          <div className="w-full mt-1 rounded-xl border border-indigo-200 dark:border-indigo-500/40 overflow-hidden">
+            <div className="bg-indigo-50 dark:bg-indigo-500/10 px-3 py-1.5 text-[11px] font-black text-indigo-900 dark:text-indigo-200 flex items-center justify-between gap-2 flex-wrap">
+              <span>🔍 باركودات الأصناف من الأساس المعتمد (للمطور فقط — غير مرئي لباقي الأدوار)</span>
+              <span className="text-[10px] font-bold">RPC: d365_debug_barcodes</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-[11px]">
+                <thead className="bg-slate-900 text-white font-bold">
+                  <tr>
+                    <th className="p-2 text-center">م</th>
+                    <th className="p-2 text-right">كود الصنف</th>
+                    <th className="p-2 text-right">الباركود</th>
+                    <th className="p-2 text-center">الوحدة</th>
+                    <th className="p-2 text-center">الحالة</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--tg-line)]">
+                  {(devBarcodes[inv.id] || []).map((r, i) => (
+                    <tr key={i} className={i % 2 === 0 ? 'bg-[var(--app-card)]' : ''}>
+                      <td className="p-2 text-center font-mono text-[10px] text-[var(--tg-muted)]">{i + 1}</td>
+                      <td className="p-2 font-black font-mono">{r.productCode}</td>
+                      <td className="p-2 font-mono font-bold">{r.barcode || '—'}</td>
+                      <td className="p-2 text-center font-bold">{r.unit || '—'}</td>
+                      <td className="p-2 text-center">
+                        {r.isActive
+                          ? <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-black text-[9px]">✅ نشط</span>
+                          : <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 font-black text-[9px]">معطّل</span>}
+                      </td>
+                    </tr>
+                  ))}
+                  {(devBarcodes[inv.id] || []).length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="p-3 text-center font-black text-rose-700 dark:text-rose-300">
+                        ❌ مفيش أي صف باركود مسجّل لهذه الأكواد في الأساس المعتمد — (نفس سبب رفض الإرسال)
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="px-3 py-1.5 text-[10px] font-bold text-[var(--tg-muted)] bg-[var(--app-card)] border-t border-[var(--tg-line)]">
+              المقارنة: كود الصنف في الطلبية ↔ الكود المسجّل هنا. لو الكود الموحد (الألوان) مش موجود صفّه — سجّله من «سجل أصناف Dynamics» أو أعد رفع الشيت.
+            </div>
+          </div>
+        )}
       </div>;
     }
     if (st === 'delivery') {
@@ -870,7 +1091,6 @@ export const OrdersPipelineView: React.FC<{
       <div className="space-y-3">
         {visibleList.map(inv => {
           const st = getStage(inv);
-          const isOpen = expanded === inv.id;
           const val = Number(inv.estimatedGrandTotal || inv.totalAmount || 0);
           return (
             <article key={inv.id} data-stage={st} className="tg-card ord-card overflow-hidden">
@@ -882,7 +1102,6 @@ export const OrdersPipelineView: React.FC<{
                     <div className="ord-hd__no" dir="ltr">#{inv.invoiceNumber}</div>
                   </div>
                   {stageBadge(inv)}
-                  <button onClick={()=>setExpanded(isOpen?null:inv.id)} aria-label={isOpen ? 'طي التفاصيل' : 'عرض التفاصيل'} className="ord-hd__toggle">{isOpen?<ChevronUp size={16}/>:<ChevronDown size={16}/>}</button>
                 </div>
                 <div className="ord-chips">
                   <span><User size={13} aria-hidden="true" />{inv.repName || '—'}</span>
@@ -905,24 +1124,24 @@ export const OrdersPipelineView: React.FC<{
 
               {flowSteps(inv)}
               <div>{actionArea(inv)}</div>
-
-
-              {/* جدول الأصناف والمنتجات — يُحمّل عند التوسيع لتقليل تحميل القوائم */}
-              {isOpen ? (
-                hydratingIds[inv.id] ? (
-                  <div className="text-xs font-bold text-[var(--tg-muted)] px-1 py-2">جاري تحميل بنود الفاتورة...</div>
-                ) : (
-                  <InvoiceItemsTable invoice={{ ...inv, items: (Array.isArray((inv as any).items) && (inv as any).items.length > 0 ? (inv as any).items : (hydratedItemsById[inv.id] || [])) } as any} />
-                )
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setExpanded(inv.id)}
-                  className="ord-items-btn"
-                >
-                  عرض بنود الفاتورة
+              <div className="flex flex-wrap gap-2">
+                {(st === 'supervisor' || st === 'admin') && (
+                  <button type="button" onClick={() => { void printPreliminaryCopy(inv); }} className="ord-btn ord-btn--ghost" title="نسخة مبدئية للعميل — ليست فاتورة ضريبية ولا سعرًا نهائيًا ملزمًا">
+                    <FileText size={13}/>تأكيد طلب مبدئي (PDF)
+                  </button>
+                )}
+                {inv.dynamicsOrderNo && (
+                  <button type="button" onClick={() => { void printFinalCopy(inv); }} className="ord-btn ord-btn--ghost" title="النسخة النهائية المعتمدة بعد مراجعة Dynamics — ليست فاتورة رسمية">
+                    <FileText size={13}/>النسخة النهائية المعتمدة (PDF)
+                  </button>
+                )}
+                <button type="button" onClick={() => { downloadSimpleInvoiceExcel(inv); }} className="ord-btn ord-btn--ghost" title="فاتورة Excel مبسطة: وحدة/عدد/مبلغ قطعة/مبلغ شدة/إجمالي — بلا باركود وبلا تنسيق فخم">
+                  <FileSpreadsheet size={13}/>Excel مبسط
                 </button>
-              )}
+              </div>
+
+
+
 
                 {cancelFor === inv.id && (
                   <div className="bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-400/30 rounded-xl p-3 space-y-2">
@@ -944,45 +1163,51 @@ export const OrdersPipelineView: React.FC<{
                     </div>
                   </div>
                 )}
-
-                {isOpen && (
-                  <div className="ord-info-grid">
-                    <div className="ord-info ord-info--details">
-                      <div className="ord-info__title">تفاصيل</div>
-                      <div>الحالة: <b className="text-[var(--tg-ink)]">{inv.status}</b></div>
-                      <div>الدفع: <b className="text-[var(--tg-ink)]">{inv.paymentMethod || '—'}</b></div>
-                      <div>ملاحظات: <b className="text-[var(--tg-ink)]">{inv.notes || '—'}</b></div>
-                      {inv.cancellationReason && <div className="text-rose-700 dark:text-rose-300">سبب الإلغاء: <b>{inv.cancellationReason}</b></div>}
-                      {integrationInfo(inv)}
+                {custTransferFor?.invoiceId === inv.id && (
+                  <div className="bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-400/30 rounded-xl p-3 space-y-2">
+                    <div className="text-xs font-extrabold text-sky-900 dark:text-sky-200">
+                      {custTransferFor.mode === 'reassign'
+                        ? `تبديل عميل الطلبية #${inv.invoiceNumber} — اختر العميل الصحيح:`
+                        : `نسخ الطلبية #${inv.invoiceNumber} إلى عميل آخر — اختر العميل:`}
                     </div>
-                    <div className="ord-info ord-info--credit">
-                      <div className="ord-info__title">الائتمان/النواقص</div>
-                      <div>تجاوز ائتماني: <b className={inv.creditLimitExceeded?'text-rose-700 dark:text-rose-300':'text-[var(--tg-ink)]'}>{inv.creditLimitExceeded ? 'نعم' : 'لا'}</b></div>
-                      <div>استثناء ائتماني: <b className="text-[var(--tg-ink)]">{inv.creditOverrideStatus || (inv.creditOverrideRequested ? 'مطلوب' : '—')}</b></div>
-                      <div>نواقص/توريد أكتوبر: <b className={inv.hasOctoberShortages?'text-amber-700 dark:text-amber-300':'text-[var(--tg-ink)]'}>{inv.hasOctoberShortages ? (inv.octoberSupplyDispatched ? 'تم التوريد' : 'مطلوب/قيد التوريد') : 'لا يوجد'}</b></div>
-                    </div>
-                    <div className="ord-info ord-info--actions">
-                      <div className="ord-info__title">إجراءات</div>
-                      <div className="flex flex-wrap gap-2">
-                        {onViewInvoice && <button onClick={()=>{ void openView(inv); }} className="ord-btn ord-btn--ghost"><Eye size={13}/>عرض التفاصيل</button>}
-                        {editButton(inv)}
-                        <button type="button" onClick={()=>{ void printPreliminaryCopy(inv); }} className="ord-btn ord-btn--ghost" title="نسخة مبدئية للعميل — ليست فاتورة ضريبية ولا سعرًا نهائيًا ملزمًا">
-                          <FileText size={13}/>تأكيد طلب مبدئي (PDF)
-                        </button>
-                        {inv.dynamicsOrderNo && (
-                          <button type="button" onClick={()=>{ void printFinalCopy(inv); }} className="ord-btn ord-btn--ghost" title="النسخة النهائية المعتمدة بعد مراجعة Dynamics — ليست فاتورة رسمية">
-                            <FileText size={13}/>النسخة النهائية المعتمدة (PDF)
-                          </button>
-                        )}
-                        <button type="button" onClick={()=>{ downloadSimpleInvoiceExcel(inv); }} className="ord-btn ord-btn--ghost" title="فاتورة Invoice Excel مبسطة: وحدة/عدد/مبلغ قطعة/مبلغ شدة/إجمالي — بلا باركود وبلا تنسيق فخم">
-                          <FileSpreadsheet size={13}/>Excel مبسط
-                        </button>
-                        {/* تصدير PDF/إكسل مش هنا: موجود في شاشة معاينة الفاتورة اللي بتفتح من «عرض التفاصيل» — أمر واحد في مكان واحد. */}
-                      </div>
-                      <div className="text-[11px] text-[var(--tg-muted)] mt-1">الاعتماد والتجهيز والتسليم والإغلاق متاحة حسب الصلاحية والحالة.</div>
+                    <CustomerSearchSelect
+                      customers={getVisibleCustomers()}
+                      valueId={null}
+                      onSelect={(c) => {
+                        const res = custTransferFor.mode === 'reassign'
+                          ? reassignInvoiceCustomer(inv.id, c)
+                          : duplicateInvoiceToCustomer(inv.id, c);
+                        say(res.message);
+                        setCustTransferFor(null);
+                      }}
+                      placeholder="ابحث بالاسم، كود العميل، أو الهاتف..."
+                      compact
+                    />
+                    <button onClick={() => setCustTransferFor(null)} className="px-3 py-2 rounded-lg border border-[var(--tg-line)] text-xs font-extrabold bg-[var(--app-card)] text-[var(--tg-ink)]">تراجع</button>
+                  </div>
+                )}
+                {permDeleteFor === inv.id && (
+                  <div className="bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-400/30 rounded-xl p-3 space-y-2">
+                    <div className="text-xs font-extrabold text-rose-800 dark:text-rose-200">تأكيد الحذف النهائي للطلبية #{inv.invoiceNumber}؟</div>
+                    <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300/90">سيتم حذفها نهائيًا من النظام والسيرفر ولن يمكن استرجاعها. الطلبية لم تُرفع إلى Microsoft Dynamics 365.</div>
+                    <div className="flex gap-2">
+                      <button disabled={busy===inv.id} onClick={async () => { const res = await permanentlyDeleteInvoice(inv.id); say(res.message); setPermDeleteFor(null); }} className="px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-extrabold disabled:opacity-50">حذف نهائي</button>
+                      <button onClick={() => setPermDeleteFor(null)} className="px-3 py-2 rounded-lg border border-[var(--tg-line)] text-xs font-extrabold bg-[var(--app-card)] text-[var(--tg-ink)]">تراجع</button>
                     </div>
                   </div>
                 )}
+                {forceDeleteFor === inv.id && (
+                  <div className="bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-400/30 rounded-xl p-3 space-y-2">
+                    <div className="text-xs font-extrabold text-rose-800 dark:text-rose-200">حذف تجريبي قسري للطلبية #{inv.invoiceNumber}؟</div>
+                    <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300/90">الطلبية دي مرفوعة فعلًا على Microsoft Dynamics برقم أمر بيع {inv.dynamicsOrderNo || ''}. الحذف من التطبيق مش هيمسح أمر البيع في Dynamics — لازم تلغيه/تمسحه هناك كمان. ده للتنظيف التجريبي بس، ولن يمكن استرجاع الطلبية من التطبيق بعد الحذف.</div>
+                    <div className="flex gap-2">
+                      <button disabled={busy===inv.id} onClick={async () => { const res = await forceDeleteDispatchedInvoice(inv.id); say(res.message); setForceDeleteFor(null); }} className="px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-extrabold disabled:opacity-50">حذف من التطبيق</button>
+                      <button onClick={() => setForceDeleteFor(null)} className="px-3 py-2 rounded-lg border border-[var(--tg-line)] text-xs font-extrabold bg-[var(--app-card)] text-[var(--tg-ink)]">تراجع</button>
+                    </div>
+                  </div>
+                )}
+
+
               </div>
             </article>
           );

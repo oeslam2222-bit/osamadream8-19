@@ -1,9 +1,14 @@
 import '../styles/customer-select.css';
-import React, { useDeferredValue, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Search, User, X } from 'lucide-react';
 import type { Customer } from '../types';
 import { useApp } from '../context/AppContext';
 import { normalizeArabicText } from '../services/arabicMatchingService';
+import {
+  customerPickerOptions,
+  filterCustomersByPicker,
+  type CustomerSectorFilter,
+} from '../services/customerPickerFilters';
 
 /** تطبيع للبحث: همزات/تاء مربوطة/ى + أرقام عربية → إنجليزي، عشان «احمد» تلاقي «أحمد». */
 const ARABIC_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g;
@@ -11,6 +16,19 @@ function normalizeSearch(value: unknown): string {
   const text = String(value ?? '').replace(ARABIC_DIGITS, (d) => String(d.charCodeAt(0) & 0xf));
   return normalizeArabicText(text);
 }
+
+/** اسم تكميلي من الاستيراد («عميل رقم CUST…» / «محل / سوبر ماركت …») — مش اسم حقيقي. */
+export const isPlaceholderCustomerName = (n?: string | null): boolean => {
+  const t = String(n || '').trim();
+  return !t || t.startsWith('عميل رقم') || t.startsWith('محل / سوبر ماركت');
+};
+
+/** الاسم المعروض في المنتقي والبانر: الحقيقي أولًا، وإلا الكود وحده من غير تكرار. */
+export const customerDisplayName = (c: Customer): string => {
+  if (!isPlaceholderCustomerName(c.name)) return String(c.name).trim();
+  if (!isPlaceholderCustomerName(c.storeName)) return String(c.storeName).trim();
+  return c.code || 'عميل بدون اسم';
+};
 
 interface CustomerSearchSelectProps {
   customers: Customer[];
@@ -56,25 +74,30 @@ export const CustomerSearchSelect: React.FC<CustomerSearchSelectProps> = ({
 
   const selected = useMemo(() => (valueId ? customers.find((c) => c.id === valueId) || null : null), [customers, valueId]);
 
-  const repOptions = useMemo(() => {
-    if (!showRepFilter) return [];
-    const set = new Set<string>();
-    customers.forEach((c) => {
-      const r = c.salesRepName || c.repName;
-      if (r) set.add(r);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'));
-  }, [customers, showRepFilter]);
+  const [sector, setSector] = useState<CustomerSectorFilter>('all');
 
-  const branchOptions = useMemo(() => {
-    if (!showBranchFilter) return [];
-    const set = new Set<string>();
-    customers.forEach((c) => {
-      const b = (c.branchName || '').trim();
-      if (b) set.add(b);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'));
-  }, [customers, showBranchFilter]);
+  // فلاتر متسلسلة: القطاع ← الفرع ← المندوب. اختيار فرع بيقصّر المناديب على
+  // مناديب الفرع ده بس (كانت القايمة بتعرض كل مناديب كل الفروع).
+  const pickerOptions = useMemo(
+    () => customerPickerOptions(customers, {
+      sector,
+      branch: showBranchFilter ? branch : 'all',
+      rep: 'all',
+    }),
+    [customers, sector, branch, showBranchFilter],
+  );
+  const showSectorFilter = showBranchFilter && pickerOptions.hasBothSectors;
+  // مراجع ثابتة: مصفوفة جديدة كل render كانت بتشغّل الـeffects اللي تحت كل مرة.
+  const repOptions = useMemo(() => (showRepFilter ? pickerOptions.reps : []), [showRepFilter, pickerOptions]);
+  const branchOptions = useMemo(() => (showBranchFilter ? pickerOptions.branches : []), [showBranchFilter, pickerOptions]);
+
+  // لو الاختيار الحالي مبقاش موجود بعد تغيير فلتر أعلى منه، يرجع «الكل».
+  useEffect(() => {
+    if (branch !== 'all' && !branchOptions.includes(branch)) setBranch('all');
+  }, [branch, branchOptions]);
+  useEffect(() => {
+    if (rep !== 'all' && !repOptions.includes(rep)) setRep('all');
+  }, [rep, repOptions]);
 
   // نص بحث مطبَّع لكل عميل، بيتحسب مرة واحدة لكل نسخة من قائمة العملاء (مش مع كل حرف).
   const searchIndex = useMemo(() => {
@@ -96,13 +119,11 @@ export const CustomerSearchSelect: React.FC<CustomerSearchSelectProps> = ({
   const deferredQuery = useDeferredValue(query);
 
   const filtered = useMemo(() => {
-    let list = customers;
-    if (showRepFilter && rep !== 'all') {
-      list = list.filter((c) => (c.salesRepName || c.repName) === rep);
-    }
-    if (showBranchFilter && branch !== 'all') {
-      list = list.filter((c) => (c.branchName || '').trim() === branch);
-    }
+    let list: Customer[] = filterCustomersByPicker(customers, {
+      sector: showSectorFilter ? sector : 'all',
+      branch: showBranchFilter ? branch : 'all',
+      rep: showRepFilter ? rep : 'all',
+    });
     const q = normalizeSearch(deferredQuery);
     if (q) {
       const compactQ = q.replace(/\s+/g, '');
@@ -120,7 +141,7 @@ export const CustomerSearchSelect: React.FC<CustomerSearchSelectProps> = ({
       list = [...list].sort((a, b) => Number(b.currentBalance ?? b.balance ?? 0) - Number(a.currentBalance ?? a.balance ?? 0));
     }
     return list;
-  }, [customers, searchIndex, deferredQuery, rep, branch, showRepFilter, showBranchFilter, sortBy]);
+  }, [customers, searchIndex, deferredQuery, rep, branch, sector, showSectorFilter, showRepFilter, showBranchFilter, sortBy]);
 
   return (
     <div className={`csel space-y-2 ${className}`} dir="rtl">
@@ -157,16 +178,23 @@ export const CustomerSearchSelect: React.FC<CustomerSearchSelectProps> = ({
               className="w-full h-10 pr-9 pl-3 rounded-xl border border-slate-200 bg-white text-xs font-bold focus:outline-none focus:border-[#102b4e] disabled:opacity-60"
             />
           </div>
-          {showRepFilter && (
-            <select value={rep} onChange={(e) => setRep(e.target.value)} disabled={disabled} className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold focus:outline-none">
-              <option value="all">كل المناديب</option>
-              {repOptions.map((r) => <option key={r} value={r}>{r}</option>)}
+          {showSectorFilter && (
+            <select value={sector} onChange={(e) => setSector(e.target.value as CustomerSectorFilter)} disabled={disabled} className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold focus:outline-none">
+              <option value="all">كل القطاعات</option>
+              <option value="home">منزلي</option>
+              <option value="electrical">كهرباء</option>
             </select>
           )}
           {showBranchFilter && (
             <select value={branch} onChange={(e) => setBranch(e.target.value)} disabled={disabled} className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold focus:outline-none">
               <option value="all">كل المناطق / الفروع</option>
               {branchOptions.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+          )}
+          {showRepFilter && (
+            <select value={rep} onChange={(e) => setRep(e.target.value)} disabled={disabled} className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold focus:outline-none">
+              <option value="all">كل المناديب</option>
+              {repOptions.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           )}
           <div className={`csel-list overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-white ${compact ? 'max-h-40' : 'max-h-56'}`}>
@@ -183,8 +211,12 @@ export const CustomerSearchSelect: React.FC<CustomerSearchSelectProps> = ({
                 <span className="min-w-0 flex items-center gap-2.5">
                   <span className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center shrink-0"><User size={14} /></span>
                   <span className="min-w-0">
-                    <span className="block text-xs font-black text-slate-900 truncate">{c.name || 'عميل بدون اسم'}</span>
-                    <span className="block text-[10px] font-bold text-slate-500 truncate">{c.code || 'بدون كود'} · {c.branchName || '—'}{(c.salesRepName || c.repName) ? ` · ${c.salesRepName || c.repName}` : ''}</span>
+                    <span className="block text-xs font-black text-slate-900 truncate">{customerDisplayName(c)}</span>
+                    <span className="block text-[10px] font-bold text-slate-500 truncate">
+                      {isPlaceholderCustomerName(c.name) && isPlaceholderCustomerName(c.storeName)
+                        ? `بدون اسم مسجل · ${c.branchName || '—'}${(c.salesRepName || c.repName) ? ` · ${c.salesRepName || c.repName}` : ''}`
+                        : `${c.code || 'بدون كود'} · ${c.branchName || '—'}${(c.salesRepName || c.repName) ? ` · ${c.salesRepName || c.repName}` : ''}`}
+                    </span>
                   </span>
                 </span>
                 <span className="text-[10px] font-extrabold text-[var(--app-text)] shrink-0">اختيار</span>

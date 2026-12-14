@@ -1,8 +1,5 @@
 import React, { useContext, useState } from 'react';
-import {
-  AlertCircle, ArrowLeft, Eye, EyeOff, Lock, User as UserIcon,
-  Building2, BarChart3, ShoppingCart, Users, Sparkles,
-} from 'lucide-react';
+import { AlertCircle, ArrowLeft, Eye, EyeOff, Lock, User as UserIcon, Building2, BarChart3, ShoppingCart, Users, Sparkles, Link2, CheckCircle2 } from 'lucide-react';
 import { AppContext } from '../context/AppContext';
 
 const REMEMBER_ID_KEY = 'tantawy_remembered_login_id';
@@ -214,6 +211,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                 )}
               </button>
             </form>
+
+            {/* تنويه الربط مع Dynamics 365 — وصف للتكامل الفعلي، مش ادعاء اعتماد من مايكروسوفت. */}
+            <section className="tg-d365" role="note" aria-label="الربط مع Microsoft Dynamics 365">
+              <div className="tg-d365__head">
+                <span className="tg-d365__icon" aria-hidden="true">
+                  <Link2 size={18} />
+                </span>
+                <div className="tg-d365__titles">
+                  <span className="tg-d365__kicker">ربط مباشر</span>
+                  <span className="tg-d365__title" dir="ltr">Microsoft Dynamics 365</span>
+                </div>
+              </div>
+              <ul className="tg-d365__list">
+                <li>
+                  <CheckCircle2 size={15} aria-hidden="true" />
+                  <span>أوامر البيع بتترفع على النظام مباشرة</span>
+                </li>
+                <li>
+                  <CheckCircle2 size={15} aria-hidden="true" />
+                  <span>حالة كل طلبية بتتحدّث من النظام تلقائيًا</span>
+                </li>
+              </ul>
+            </section>
 
             <p className="tg-login__note">
               يتم إنشاء الحسابات وإعادة تعيين كلمات المرور حصرياً من قِبل إدارة النظام مباشرة دون الحاجة لبريد إلكتروني.

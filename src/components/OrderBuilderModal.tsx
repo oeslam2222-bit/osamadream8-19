@@ -37,31 +37,27 @@ import {
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
-import { CartItem, Customer, Invoice, PaymentMethod, Product } from '../types';
+import { Customer, Invoice, PaymentMethod, Product } from '../types';
 import { ProductImage } from './ProductImage';
-import { CustomerSearchSelect } from './CustomerSearchSelect';
+import { CustomerSearchSelect, customerDisplayName } from './CustomerSearchSelect';
 import { formatCurrency } from '../services/invoiceService';
 import { shouldFlagZeroStockShortage } from '../services/stockPolicy';
 import {
+  cartQuantitiesByUnit,
+  formatCartUnits,
   normalizeSaleUnit,
+  quickAddUnitOptions,
   resolveSellingUnit,
   saleUnitLabel,
   smallUnitLabel,
   sellingFactor,
 } from '../services/productPricing';
-import { findCustomerMatch, getBranchStockForProduct } from '../services/arabicMatchingService';
+import { findCustomerMatch, getBranchStockForProduct, isBranchMatch } from '../services/arabicMatchingService';
+import { formatCartonsPieces, lineCartons, reservationFor, reservedInBranch } from '../services/stockReservation';
 import { getDepartmentMeta } from '../data/departmentMeta';
 import { resolveCustomerDuesValue } from '../services/customerDues';
 import { filterPromotionsForUser, resolveProductPromotion } from '../services/promotionService';
-import { BarcodeVariantSelector } from './BarcodeVariantSelector';
-import { useBarcodeVariants } from '../hooks/useBarcodeVariants';
-import {
-  availableUnits,
-  isSelectionComplete,
-  reconcileVariantSelection,
-  variantsForCode,
-  type VariantSelection,
-} from '../services/variantSelection';
+import { lookupBarcodesForCodes, type DebugBarcodeRow } from '../services/barcodeLookupService';
 
 interface OrderBuilderModalProps {
   isOpen: boolean;
@@ -71,43 +67,15 @@ interface OrderBuilderModalProps {
 }
 
 /**
- * سطر «أصناف الطلبية» = بند السلة كما هو. ممنوع دمج الوحدات أو الألوان:
- * كل بند في السلة يمثل باركود/وحدة/لون مستقل، والباركود نفسه سري ولا يظهر هنا.
- * الدوال دي بس بتحوّل تخزين السلة (كراتين + قطع) لوحدة البيع الحقيقية للعرض.
- */
-const orderRowUnit = (item: CartItem): 'طقم' | 'قطعة' | 'كرتونة' => {
-  const unit = normalizeSaleUnit(item.product.saleUnit);
-  if (unit === 'set') return 'طقم';
-  if (unit === 'piece') return 'قطعة';
-  if (unit === 'carton') return 'كرتونة';
-  return (item.product.cartonQuantity || item.product.factor || 1) <= 1 ? 'قطعة' : 'كرتونة';
-};
-
-const orderRowQuantity = (item: CartItem): number => {
-  const unit = orderRowUnit(item);
-  if (unit === 'كرتونة') return Number(item.cartonCount || 0);
-  if (unit === 'قطعة') {
-    return Number(
-      item.totalPieces ??
-        (Number(item.cartonCount || 0) * (item.product.cartonQuantity || item.product.factor || 1) +
-          Number(item.pieceCount || 0)),
-    );
-  }
-  return Number(item.cartonCount || 0) + Number(item.pieceCount || 0);
-};
-
-const orderRowUnitPrice = (item: CartItem): number => {
-  if (orderRowUnit(item) === 'قطعة') return Number(item.pricePerPiece || 0);
-  return Number(item.unitPrice || 0);
-};
-
-/**
  * خانة بحث الكتالوج — معزولة عن باقي المودال عمدًا (أداء موبايل).
  * كانت الكتابة بتحدّث state المودال الرئيسي مع كل حرف، فالمودال كله
  * (سلة + كتالوج + حسابات البرومو والمخزن) كان بيرندر من الأول مع كل ضغطة
  * زرار وده كان بيهنّج الموبايل. دلوقتي الكتابة فورية محليًا، والفلتر
  * بيوصل للمودال مرة واحدة بعد توقّف الكتابة بـ 250ms.
  */
+/** مطابقة اسم فرع الطلبية مع الفرع المعروض ("فرع المنيا" = "المنيا"). */
+const branchMatchLoose = (a: string, b: string) => isBranchMatch(a, b, { allowUnassigned: false });
+
 const CatalogSearchInput: React.FC<{ onSearch: (v: string) => void }> = ({ onSearch }) => {
   const [localValue, setLocalValue] = useState('');
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -141,77 +109,13 @@ const CatalogSearchInput: React.FC<{ onSearch: (v: string) => void }> = ({ onSea
  * تاني مع كل ضغطة «+ كرتونة». الفلاتر والبحث حالتهم هنا من جوه،
  * والكومبوننت بيرندر تاني بس لما المنتجات أو البروموهات أو الفرع يتغيروا فعلًا.
  */
-/**
- * أزرار الإضافة السريعة مع اختيار الوحدة/اللون/المقاس المسجّلين للصنف.
- * وحدة واحدة → تظهر وحدها؛ أكتر من لون/مقاس → لازم اختيار صريح قبل الإضافة.
- * الباركود نفسه لا يظهر هنا — الاختيار هو اللي بيحدده على السيرفر.
- */
-const QuickAddControls: React.FC<{
-  product: Product;
-  onQuickAdd: (product: Product, count: number, orderType: 'carton' | 'piece', selection?: VariantSelection) => void;
-}> = ({ product, onQuickAdd }) => {
-  const barcodeVariants = useBarcodeVariants();
-  const cardVariants = useMemo(() => variantsForCode(barcodeVariants, product.code), [barcodeVariants, product.code]);
-  const [selection, setSelection] = useState<VariantSelection>({});
-  useEffect(() => {
-    if (cardVariants.length === 0) return;
-    setSelection((prev) => reconcileVariantSelection(cardVariants, prev));
-  }, [cardVariants]);
-
-  if (cardVariants.length === 0) {
-    return (
-      <div className="flex items-center justify-end gap-1.5 shrink-0 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-700/60">
-        <button
-          type="button"
-          onClick={() => onQuickAdd(product, 1, 'carton')}
-          className="osama-btn osama-btn--green flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-[#0f2b38] hover:bg-[#0D9488] text-white text-[11px] font-black transition cursor-pointer shadow-xs whitespace-nowrap text-center"
-          title="إضافة 1 كرتونة"
-        >
-          + كرتونة
-        </button>
-        <button
-          type="button"
-          onClick={() => onQuickAdd(product, 1, 'piece')}
-          className="osama-btn osama-btn--ghost flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-white text-[11px] font-bold transition cursor-pointer whitespace-nowrap text-center"
-          title="إضافة 1 قطعة"
-        >
-          + قطعة
-        </button>
-      </div>
-    );
-  }
-
-  const units = availableUnits(cardVariants, selection.color, selection.size);
-  const ready = isSelectionComplete(cardVariants, selection) && units.length > 0;
-  const orderType: 'carton' | 'piece' = selection.saleUnit === 'كرتونة' ? 'carton' : 'piece';
-
-  return (
-    <div className="flex flex-col justify-center gap-1.5 shrink-0 w-full sm:w-44 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-700/60">
-      <BarcodeVariantSelector
-        variants={barcodeVariants}
-        code={product.code}
-        value={selection}
-        onChange={setSelection}
-      />
-      <button
-        type="button"
-        disabled={!ready}
-        onClick={() => onQuickAdd(product, 1, orderType, selection)}
-        className="osama-btn osama-btn--green px-3 py-1.5 rounded-lg bg-[#0f2b38] hover:bg-[#0D9488] text-white text-[11px] font-black transition cursor-pointer shadow-xs whitespace-nowrap text-center disabled:opacity-60 disabled:cursor-not-allowed"
-        title={ready ? `إضافة 1 ${selection.saleUnit || ''}` : 'اختر اللون/المقاس أولاً'}
-      >
-        {ready ? `+ ${selection.saleUnit}` : 'اختر اللون/المقاس'}
-      </button>
-    </div>
-  );
-};
-
 const CatalogQuickPicker: React.FC<{
   products: Product[];
   promotions: Parameters<typeof resolveProductPromotion>[1];
   activeBranch: string;
-  onQuickAdd: (product: Product, count: number, orderType: 'carton' | 'piece', selection?: VariantSelection) => void;
+  onQuickAdd: (product: Product, count: number, orderType: 'carton' | 'piece') => void;
 }> = React.memo(({ products, promotions, activeBranch, onQuickAdd }) => {
+  const { stockReservations } = useApp();
   const [catalogGroup, setCatalogGroup] = useState('all');
   const [catalogFamily, setCatalogFamily] = useState('all');
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -325,8 +229,11 @@ const CatalogQuickPicker: React.FC<{
       {/* Matching Products Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pt-1">
         {filteredCatalogProducts.map((p) => {
-          const branchStock = getBranchStockForProduct(p, activeBranch);
-          const octoberStock = p.mainWarehouseActual || 0;
+          const pReserved = reservationFor(stockReservations, p);
+          // المتاح = الرصيد المرفوع − المحجوز بطلبيات بعد آخر رفع رصيد (كل المناديب).
+          const branchStock = getBranchStockForProduct(p, activeBranch) - reservedInBranch(pReserved, activeBranch, branchMatchLoose);
+          const octoberStock = (p.mainWarehouseActual || 0) - (pReserved?.main || 0);
+          const pFactor = Number(p.cartonQuantity || p.factor || 1) || 1;
           const pPromo = resolveProductPromotion(p, promotions);
 
           return (
@@ -382,13 +289,31 @@ const CatalogQuickPicker: React.FC<{
                   )}
                 </div>
                 <div className="text-[10px] text-slate-500 font-bold mt-1 flex items-center gap-2 whitespace-nowrap">
-                  <span>الفرع: <strong className={branchStock > 0 ? 'text-emerald-600 font-black' : 'text-slate-400'}>{branchStock} ك</strong></span>
+                  <span>متاح الفرع: <strong className={branchStock > 0 ? 'text-emerald-600 font-black' : 'text-red-500 font-black'}>{formatCartonsPieces(branchStock, pFactor, p.smallUnit === 'طقم' ? 'ط' : 'ق')}</strong></span>
                   <span>•</span>
-                  <span>أكتوبر: <strong className="text-blue-600 font-black">{octoberStock} ك</strong></span>
+                  <span>أكتوبر: <strong className="text-blue-600 font-black">{formatCartonsPieces(octoberStock, pFactor, p.smallUnit === 'طقم' ? 'ط' : 'ق')}</strong></span>
                 </div>
               </div>
 
-              <QuickAddControls product={p} onQuickAdd={onQuickAdd} />
+              <div className="flex items-center justify-end gap-1.5 shrink-0 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-700/60">
+                {/* أزرار الإضافة من وحدات الصنف نفسه (الوحده 1 / الوحده 2) — مش
+                    «+كرتونة / +قطعة» ثابتين: وحدة من غير باركود متسجل بتترفض عند الإرسال. */}
+                {quickAddUnitOptions(p).map((opt, idx) => (
+                  <button
+                    key={opt.orderType}
+                    type="button"
+                    onClick={() => onQuickAdd(p, 1, opt.orderType)}
+                    className={
+                      idx === 0
+                        ? 'osama-btn osama-btn--green flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-[#0f2b38] hover:bg-[#0D9488] text-white text-[11px] font-black transition cursor-pointer shadow-xs whitespace-nowrap text-center'
+                        : 'osama-btn osama-btn--ghost flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-white text-[11px] font-bold transition cursor-pointer whitespace-nowrap text-center'
+                    }
+                    title={`إضافة 1 ${opt.unit}`}
+                  >
+                    + {opt.unit}
+                  </button>
+                ))}
+              </div>
             </div>
           );
         })}
@@ -416,7 +341,25 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
     updateCustomer,
     editingInvoiceId,
     cancelOrderEditing,
+    stockReservations,
+    refreshStockReservations,
   } = useApp();
+
+  // حجوزات باقي المناديب: تحديث عند فتح الشاشة وكل ٣ ساعات طول ما هي مفتوحة
+  // (ضغط أقل على السيرفر) — والتحديث المضمون بيحصل عند تأكيد الطلبية نفسها
+  // داخل createOrder قبل حساب المنع والنواقص.
+  useEffect(() => {
+    void refreshStockReservations();
+    const t = window.setInterval(() => { void refreshStockReservations(); }, 3 * 60 * 60 * 1000);
+    return () => window.clearInterval(t);
+  }, [refreshStockReservations]);
+
+  /** المتاح في الفرع بعد الحجوزات، والمطلوب بالكراتين (القطع كسر كرتونة). */
+  const availableInActiveBranch = (product: Product): number =>
+    getBranchStockForProduct(product, activeBranch) -
+    reservedInBranch(reservationFor(stockReservations, product), activeBranch, branchMatchLoose);
+  const requestedCartonsOf = (it: { cartonCount: number; pieceCount: number; product: Product }): number =>
+    lineCartons({ cartonCount: it.cartonCount, pieceCount: it.pieceCount, cartonQuantity: Number(it.product.cartonQuantity || it.product.factor || 1) || 1 });
   const { cart, updateCartItem, removeFromCart, clearCart, getCartSummary, addToCart } = useCart();
 
   // عزل القطاع: الموديل كان بياخد قائمة المنتجات الخام مباشرة، فمندوب قطاع
@@ -486,6 +429,41 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
   const [isCatalogPickerOpen, setIsCatalogPickerOpen] = useState<boolean>(false);
   // فلترات الكتالوج والبحث اتنقلت جوه CatalogQuickPicker (معزولة) عشان ما ترندرش المودال كله
 
+  // 🔍 للمطور فقط: باركود كل صنف في السلة من الأساس السري `product_barcodes`
+  // (RPC `d365_debug_barcodes` بيرفض أي دور غير developer) — يظهر جنب الوحدة
+  // للمقارنة مع شيت البيانات وقت التشخيص. للمناديب مافيش أي باركود بيتنقل للشاشة.
+  // مقفول بطلب المستخدم: الباركود ما يظهرش في سلة الفاتورة حتى للمطور
+  // (المطابقة بتتعمل من صفحة مراجعة D365). خليها `currentUser?.role === 'developer'` لو احتجتها تاني.
+  const canSeeCartBarcodes = false as boolean;
+  const [cartBarcodes, setCartBarcodes] = useState<Record<string, DebugBarcodeRow[]>>({});
+  const [cartBarcodesChecked, setCartBarcodesChecked] = useState<boolean>(false);
+  // المفتاح على أكواد الأصناف بس (مش الكميات) — عشان تعديل العدد ما يعيدش الجلب.
+  const cartBarcodeKey = useMemo(
+    () => cart.map((it) => it.product.code).filter(Boolean).sort().join('|'),
+    [cart],
+  );
+  useEffect(() => {
+    if (!canSeeCartBarcodes || !cartBarcodeKey) {
+      setCartBarcodes({});
+      setCartBarcodesChecked(false);
+      return;
+    }
+    let cancelled = false;
+    void lookupBarcodesForCodes(cartBarcodeKey.split('|')).then((rows) => {
+      if (cancelled) return;
+      // null = الدالة مش منفّذة بعد على القاعدة (add_d365_dev_barcodes.sql) — نسيبها صامتة.
+      if (!rows) return;
+      const byCode: Record<string, DebugBarcodeRow[]> = {};
+      for (const row of rows) {
+        const key = row.productCode.trim();
+        (byCode[key] ||= []).push(row);
+      }
+      setCartBarcodes(byCode);
+      setCartBarcodesChecked(true);
+    });
+    return () => { cancelled = true; };
+  }, [canSeeCartBarcodes, cartBarcodeKey]);
+
   // Sync initialCustomer if prop changes
   useEffect(() => {
     if (initialCustomer) {
@@ -523,10 +501,9 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
   const summary = useMemo(() => {
     return getCartSummary(0);
   }, [getCartSummary]);
-
-  // «أصناف الطلبية»: سطر لكل بند في السلة. كل بند = باركود/وحدة/لون مستقل،
-  // وبدون أي دمج بين الوحدات (الباتش اللي كان بيدمج بالكود اتشال).
-  const orderRows = cart;
+  // الكميات بالوحدات الحقيقية (كرتونة / طقم / قطعة) — كل وحدة بباركودها بتتبعت
+  // سطر لوحدها لـDynamics، فما ينفعش نجمعها «كراتين / قطع».
+  const cartUnitsText = formatCartUnits(cartQuantitiesByUnit(cart)) || '0';
 
   // Special promo savings summary across cart items
   const promoSavingsSummary = useMemo(() => {
@@ -619,22 +596,13 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
   };
 
   // Quick Add Item from Cashier Catalog
-  const handleQuickAddProduct = (
-    product: Product,
-    count: number,
-    orderType: 'carton' | 'piece' = 'carton',
-    selection?: VariantSelection
-  ) => {
-    const res = addToCart(product, orderType, count, 0, selection);
+  const handleQuickAddProduct = (product: Product, count: number, orderType: 'carton' | 'piece' = 'carton') => {
+    const res = addToCart(product, orderType, count, 0);
     if (!res.success) {
       setFeedbackError(res.message || 'تعذر إضافة الصنف.');
       setTimeout(() => setFeedbackError(null), 4000);
     } else {
-      const unitLabel =
-        selection?.saleUnit ||
-        (orderType === 'carton' ? saleUnitLabel(normalizeSaleUnit(product.saleUnit) ?? 'carton') : 'قطعة');
-      const colorLabel = selection?.color ? ` • لون ${selection.color}` : '';
-      setFeedbackSuccess(`تمت إضافة ${count} ${unitLabel}${colorLabel} من (${product.name})`);
+      setFeedbackSuccess(`تمت إضافة ${count} ${orderType === 'carton' ? saleUnitLabel(normalizeSaleUnit(product.saleUnit) ?? 'carton') : smallUnitLabel(product.smallUnit)} من (${product.name})`);
       setTimeout(() => setFeedbackSuccess(null), 2000);
     }
   };
@@ -644,8 +612,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
   const quickAddRef = useRef(handleQuickAddProduct);
   quickAddRef.current = handleQuickAddProduct;
   const quickAddFromCatalog = useCallback(
-    (product: Product, count: number, orderType: 'carton' | 'piece', selection?: VariantSelection) =>
-      quickAddRef.current(product, count, orderType, selection),
+    (product: Product, count: number, orderType: 'carton' | 'piece') => quickAddRef.current(product, count, orderType),
     []
   );
 
@@ -686,7 +653,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
     const overdue = resolveCustomerDuesValue(effectiveCustomer);
 
     try {
-      const result = createOrder({
+      const result = await createOrder({
         customerId: effectiveCustomer.id,
         customerName: effectiveCustomer.name,
         customerCode: effectiveCustomer.code,
@@ -964,7 +931,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                     <span>أصناف سلة الفاتورة ({cart.length} أصناف)</span>
                   </div>
                   <div className="text-[11px] text-[var(--app-text-muted)] font-bold mt-0.5">
-                    الكراتين: <strong className="text-[var(--app-text)]">{summary.totalCartons}</strong> كرتونة • القطع: <strong className="text-[var(--app-text)]">{summary.totalPieces}</strong> قطعة
+                    الكميات: <strong className="text-[var(--app-text)]">{cartUnitsText}</strong>
                   </div>
                 </div>
 
@@ -1019,17 +986,33 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
 
                   <div className="space-y-2.5">
                     {cart.map((item, idx) => {
-                      const branchStock = getBranchStockForProduct(item.product, activeBranch);
-                      const octoberStock = item.product.mainWarehouseActual || 0;
+                      const branchStockRaw = getBranchStockForProduct(item.product, activeBranch);
+                      const octoberStockRaw = item.product.mainWarehouseActual || 0;
+                      const itemReserved = reservationFor(stockReservations, item.product);
+                      const reservedBranch = reservedInBranch(itemReserved, activeBranch, branchMatchLoose);
+                      const reservedMain = itemReserved?.main || 0;
+                      // المتاح بعد حجوزات كل المناديب من آخر رفع رصيد (بالكراتين، القطع كسر كرتونة).
+                      const branchStock = branchStockRaw - reservedBranch;
+                      const octoberStock = octoberStockRaw - reservedMain;
                       const itemPromo = resolveProductPromotion(item.product, promotions);
                       // وحدة البيع من عمود "الوحدة" (طقم / قطعة / كرتونة) — الافتراضي كرتونة.
                       // لو الوحدة "قطعة" العدّاد بيبقى واحد بالقطع (بدون عدّاد كرتونة منفصل).
                       const unitLabel = saleUnitLabel(normalizeSaleUnit(item.product.saleUnit) ?? 'carton');
                       const isPieceUnit = unitLabel === 'قطعة';
-                      const isSmallSetLine = unitLabel === 'طقم' && item.product.smallUnit === 'طقم';
-                      const smallLabel = smallUnitLabel(item.product.smallUnit);
                       const unitFactor = Number(item.product.cartonQuantity || item.product.factor || 1) || 1;
+                      // إجمالي القطع المعبأة + المفردة — ده اللي بيظهر في عدّاد القطعة
+                      // لما تكون الوحدة "قطعة" (الكرتونة المغلّفة بتتحسب قطع).
                       const totalPieceUnits = (item.cartonCount || 0) * unitFactor + (item.pieceCount || 0);
+                      // شدة 1: القطعة = الحزمة نفسها بنفس السعر — عدّاد القطع تكرار ملخبط، يظهر عدّاد الوحدة بس.
+                      const showPieceStepper = isPieceUnit || unitFactor > 1;
+                      const itemSmallAbbr = item.product.smallUnit === 'طقم' ? 'ط' : 'ق';
+                      const requestedCartons = lineCartons({ cartonCount: item.cartonCount, pieceCount: item.pieceCount, cartonQuantity: unitFactor });
+                      const availableForLine = item.fulfillFromMainWarehouse ? octoberStock : branchStock;
+                      const exceedsAvailable = requestedCartons > availableForLine + 1e-9;
+                      // باركودات الصنف المعتمدة — للمطور فقط (مصدر Dynamics للمقارنة).
+                      const devBarcodeRows = canSeeCartBarcodes
+                        ? cartBarcodes[item.product.code.trim()] || []
+                        : [];
 
                       return (
                         <div key={idx} className={`ord-card p-3 sm:p-3.5 space-y-2.5 ${itemPromo.hasPromo ? 'ring-1 ring-amber-400/70' : ''}`}>
@@ -1049,10 +1032,43 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                                   {item.product.name}
                                 </div>
                                 <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
+                                  {/* Product Code */}
+                                  <span className="app-badge neutral font-mono">
+                                    كود: {item.product.code}
+                                  </span>
+                                  {/* Unified Code */}
+                                  {item.product.unifiedCode && (
+                                    <span className="app-badge neutral font-mono">
+                                      <span>الموحد:</span>
+                                      <span>{item.product.unifiedCode.replace('#', '')}</span>
+                                    </span>
+                                  )}
                                   {/* Factor */}
                                   <span className="app-badge neutral text-[10px]">
                                     الشدة: {item.cartonQuantity} ق
                                   </span>
+                                  {/* الوحدة المعلنة للبيع (كرتونة / قطعة / طقم) */}
+                                  <span className="app-badge neutral text-[10px]">
+                                    الوحدة: {unitLabel}
+                                  </span>
+                                  {/* باركود معتمد — للمطور فقط من product_barcodes */}
+                                  {canSeeCartBarcodes && cartBarcodesChecked && (
+                                    devBarcodeRows.length > 0 ? (
+                                      devBarcodeRows.map((row) => (
+                                        <span
+                                          key={`${row.barcode}-${row.unit}`}
+                                          className={`app-badge ${row.isActive ? 'neutral' : 'risk'} font-mono text-[10px]`}
+                                          title={`باركود معتمد من الأساس السري${row.isActive ? '' : ' (معطّل)'} — وحدة التسجيل: ${row.unit}`}
+                                        >
+                                          باركود: {row.barcode}{row.unit ? ` (${row.unit})` : ''}{row.isActive ? '' : ' — معطّل'}
+                                        </span>
+                                      ))
+                                    ) : (
+                                      <span className="app-badge risk text-[10px]">
+                                        ⚠ مافيش باركود مسجّل للصنف ده
+                                      </span>
+                                    )
+                                  )}
                                   {itemPromo.hasPromo && (
                                     <span className="tg-special-discount-badge">
                                       <Flame className="w-3 h-3" />
@@ -1079,8 +1095,19 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                             {/* Stock Display & October Supply Badge */}
                             <div className="flex items-center gap-2 flex-wrap text-[10.5px]">
                               {!shouldFlagZeroStockShortage() ? (
-                                <span className="t-muted text-[10px] font-bold">
-                                  تحديث الكميات التلقائي معطّل • مرجع {activeBranch}: <strong className="t-navy app-num">{branchStock} ك</strong> • أكتوبر: <strong className="t-warn app-num">{octoberStock} ك</strong>
+                                <span className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="t-muted text-[10px] font-bold">
+                                    متاح {activeBranch}: <strong className={`app-num ${branchStock > 0 ? 't-navy' : 'text-red-500'}`}>{formatCartonsPieces(branchStock, unitFactor, itemSmallAbbr)}</strong>
+                                    {reservedBranch > 0 && (
+                                      <> (محجوز بطلبيات اليوم: <strong className="t-warn app-num">{formatCartonsPieces(reservedBranch, unitFactor, itemSmallAbbr)}</strong>)</>
+                                    )}
+                                    {' '}• أكتوبر: <strong className="t-warn app-num">{formatCartonsPieces(octoberStock, unitFactor, itemSmallAbbr)}</strong>
+                                  </span>
+                                  {exceedsAvailable && (
+                                    <span className="app-badge risk text-[10px]">
+                                      المطلوب {formatCartonsPieces(requestedCartons, unitFactor, itemSmallAbbr)} أكبر من المتاح
+                                    </span>
+                                  )}
                                 </span>
                               ) : branchStock >= (item.cartonCount || 0) && (item.cartonCount || 0) > 0 ? (
                                 <span className="app-badge ok text-[10px]">
@@ -1143,10 +1170,11 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                                   </div>
                                 )}
 
-                                {/* Pieces / Small Unit Counter — مخفي لو السطر نفسه اختيار للوحدة الصغرى "طقم" */}
-                                {!isSmallSetLine && (
+                                {/* عدّاد القطع — بيختفي لو الشدة 1 (القطعة = الحزمة نفسها
+                                    بنفس السعر)؛ ولو الوحدة "قطعة" بيبقى هو العدّاد الوحيد */}
+                                {showPieceStepper && (
                                 <div className="ord-stepper">
-                                  <span className="text-[10px] t-muted font-bold px-1.5 self-center">{smallLabel}:</span>
+                                  <span className="text-[10px] t-muted font-bold px-1.5 self-center">{smallUnitLabel(item.product.smallUnit)}:</span>
                                   <button
                                     type="button"
                                     aria-label="تقليل القطع"
@@ -1343,7 +1371,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                           </span>
                         )}
                       </div>
-                      <h3 className="text-base font-black text-[var(--app-ink)]">{activeCustomer.name}</h3>
+                      <h3 className="text-base font-black text-[var(--app-ink)]">{customerDisplayName(activeCustomer)}</h3>
                       <div className="text-xs t-muted flex items-center gap-2 flex-wrap">
                         <span>المندوب: <strong className="t-navy">{activeCustomer.salesRepName || activeCustomer.repName || activeRepUser?.name}</strong></span>
                         {activeCustomer.phone && (
@@ -1524,12 +1552,12 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                 {/* Items Compact Recap */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] t-muted">
-                    <span>أصناف الطلبية ({orderRows.length} أصناف):</span>
-                    <span className="t-warn font-bold app-num">{summary.totalCartons} كرتونة • {summary.totalPieces} قطعة</span>
+                    <span>أصناف الطلبية ({cart.length} أصناف):</span>
+                    <span className="t-warn font-bold app-num">{cartUnitsText}</span>
                   </div>
 
                   {/* Single Unified Invoice & Shortage Notice */}
-                  {orderRows.some((it) => (it.cartonCount || 0) > getBranchStockForProduct(it.product, activeBranch)) && (
+                  {cart.some((it) => requestedCartonsOf(it) > availableInActiveBranch(it.product) + 1e-9) && (
                     <div className="panel-warn p-2.5 rounded-[var(--app-btn-radius)] border flex items-start gap-2 text-xs">
                       <Truck className="w-4 h-4 t-warn shrink-0 mt-0.5" />
                       <div className="text-[11px] leading-relaxed">
@@ -1539,69 +1567,68 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
                     </div>
                   )}
 
-                  <div className="max-h-60 overflow-auto rounded-[var(--app-btn-radius)] border border-[var(--app-line)] bg-slate-light">
-                    <table className="w-full min-w-[620px] text-right text-[11px]" dir="rtl">
-                      <thead>
-                        <tr className="bg-slate-100 dark:bg-white/5">
-                          <th className="p-2 font-black text-[var(--app-ink)] whitespace-nowrap text-center">الكود</th>
-                          <th className="p-2 font-black text-[var(--app-ink)] whitespace-nowrap text-center">الكود الموحد</th>
-                          <th className="p-2 font-black text-[var(--app-ink)] text-right">اسم الصنف</th>
-                          <th className="p-2 font-black text-[var(--app-ink)] whitespace-nowrap text-center">الوحدة</th>
-                          <th className="p-2 font-black text-[var(--app-ink)] whitespace-nowrap text-center">العدد</th>
-                          <th className="p-2 font-black text-[var(--app-ink)] whitespace-nowrap text-center">السعر</th>
-                          <th className="p-2 font-black text-[var(--app-ink)] whitespace-nowrap text-left">الإجمالي</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-border-soft">
-                        {orderRows.map((item, i) => {
-                          const bStock = getBranchStockForProduct(item.product, activeBranch);
-                          const isShortage = (item.cartonCount || 0) > bStock;
-                          const itemPromo = resolveProductPromotion(item.product, promotions);
-                          const unified = item.product.unifiedCode
-                            ? `#${String(item.product.unifiedCode).replace('#', '')}`
-                            : '—';
+                  <div className="max-h-44 overflow-y-auto divide-y divide-slate-border-soft bg-slate-light rounded-[var(--app-btn-radius)] p-2 border border-[var(--app-line)]">
+                    {cart.map((item, i) => {
+                      const bStock = availableInActiveBranch(item.product);
+                      const reqCartons = requestedCartonsOf(item);
+                      const isShortage = reqCartons > bStock + 1e-9;
+                      const shortageQty = isShortage
+                        ? formatCartonsPieces(reqCartons - Math.max(0, bStock), Number(item.product.cartonQuantity || item.product.factor || 1) || 1)
+                        : '';
+                      const itemPromo = resolveProductPromotion(item.product, promotions);
 
-                          return (
-                            <tr key={i} className="hover:bg-slate-50 dark:hover:bg-white/5">
-                              <td className="p-2 font-mono font-bold text-[var(--app-ink)] whitespace-nowrap text-center">
-                                {item.product.code || '—'}
-                              </td>
-                              <td className="p-2 font-mono font-bold text-[var(--app-ink)] whitespace-nowrap text-center">
-                                {unified}
-                              </td>
-                              <td className="p-2 font-bold text-[var(--app-ink)] min-w-[170px]">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span>{item.product.name}</span>
-                                  {item.product.color && (
-                                    <span className="text-[10px] font-normal t-muted">({item.product.color})</span>
-                                  )}
-                                  {itemPromo.hasPromo && (
-                                    <span className="tg-special-discount-badge shrink-0">
-                                      خصم خاص -{itemPromo.discountPercentage}%
+                      return (
+                        <div key={i} className="py-2 flex items-center justify-between gap-2 text-xs">
+                          <div className="truncate flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <div className="font-bold text-[var(--app-ink)] truncate">{item.product.name}</div>
+                              {itemPromo.hasPromo && (
+                                <span className="tg-special-discount-badge shrink-0">
+                                  خصم خاص -{itemPromo.discountPercentage}%
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[10px] t-muted font-mono mt-0.5 flex-wrap">
+                              <span>كود: {item.product.code}</span>
+                              {item.product.unifiedCode && (
+                                <span className="t-navy">#{item.product.unifiedCode.replace('#', '')}</span>
+                              )}
+                              <span>الوحدة: {saleUnitLabel(normalizeSaleUnit(item.product.saleUnit) ?? 'carton')}</span>
+                              {canSeeCartBarcodes && cartBarcodesChecked && (
+                                (cartBarcodes[item.product.code.trim()] || []).length > 0 ? (
+                                  (cartBarcodes[item.product.code.trim()] || []).map((row) => (
+                                    <span
+                                      key={`${row.barcode}-${row.unit}`}
+                                      className={row.isActive ? 't-navy' : 'text-red-500'}
+                                    >
+                                      باركود: {row.barcode}{row.unit ? ` (${row.unit})` : ''}
                                     </span>
-                                  )}
-                                  {isShortage && (
-                                    <span className="app-badge warn text-[9px] font-sans">طلب توريد أكتوبر</span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="p-2 text-center font-bold text-[var(--app-ink)] whitespace-nowrap">
-                                {orderRowUnit(item)}
-                              </td>
-                              <td className="p-2 text-center font-bold app-num text-[var(--app-ink)] whitespace-nowrap">
-                                {orderRowQuantity(item)}
-                              </td>
-                              <td className="p-2 text-center font-mono text-[var(--app-ink)] whitespace-nowrap">
-                                {formatCurrency(orderRowUnitPrice(item))}
-                              </td>
-                              <td className="p-2 text-left font-black dream-amt t-navy whitespace-nowrap">
-                                {formatCurrency(item.totalPrice)}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                                  ))
+                                ) : (
+                                  <span className="text-red-500">⚠ مافيش باركود مسجّل</span>
+                                )
+                              )}
+                              {isShortage ? (
+                                <span className="app-badge warn text-[10px] font-sans">
+                                  <span>🏷️ طلب توريد أكتوبر</span>
+                                  <span>({shortageQty})</span>
+                                </span>
+                              ) : (
+                                <span className="app-badge ok text-[10px] font-sans">
+                                  ✓ متوفر بالفرع
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="t-muted text-center app-num px-2 shrink-0">
+                            <span className="t-warn">{formatCartUnits(cartQuantitiesByUnit([item]), ' + ')}</span>
+                          </div>
+                          <div className="dream-amt t-navy text-left w-20 shrink-0">
+                            {formatCurrency(item.totalPrice)}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -1729,7 +1756,7 @@ export const OrderBuilderModal: React.FC<OrderBuilderModalProps> = ({
               </div>
             )}
             <div className="ord-side__row"><span>الأصناف</span><b>{cart.length}</b></div>
-            <div className="ord-side__row"><span>كراتين / قطع</span><b>{summary.totalCartons} / {summary.totalPieces}</b></div>
+            <div className="ord-side__row"><span>الكميات</span><b>{cartUnitsText}</b></div>
             {promoSavingsSummary.totalSaved > 0 && (
               <div className="ord-side__row is-ok"><span>خصم خاص</span><b>- {formatCurrency(promoSavingsSummary.totalSaved)}</b></div>
             )}
