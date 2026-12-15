@@ -39,7 +39,7 @@ import {
   Zap,
   Download,
 } from 'lucide-react';
-import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, lazy, useDeferredValue, useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { useCart } from '../context/cartContext';
 import { shouldEnforceReservations } from '../services/stockPolicy';
@@ -59,11 +59,15 @@ import { isProductOrderable } from '../services/barcodeGuard';
 import { SalesOrderSystemNotice } from './SalesOrderSystemNotice';
 import { describeCartQty } from '../context/appContextHelpers';
 import { filterPromotionsForUser, resolveProductPromotion, buildPromotionMatcher } from '../services/promotionService';
-import { ProductVariantPicker } from './catalog/ProductVariantPicker';
+// اختيار المقاسات وألوان نفس الكود يظهر جوه مودال الصنف بس — يتحمّل عند الطلب.
+const ProductVariantPicker = lazy(() =>
+  import('./catalog/ProductVariantPicker').then((m) => ({ default: m.ProductVariantPicker }))
+);
 import { cacheProductImages, getCachedImagesStats } from '../services/imageCacheService';
-import { parseExcelProducts, fetchAndParseGoogleSheet } from '../services/excelService';
-// نوع فقط: لا نسحب jsPDF/html2canvas لحزمة الكتالوج. الدالة بتتحمّل عند الضغط.
-import { CatalogPdfModal } from './CatalogPdfModal';
+// مودال كتالوج PDF (وحزمة الـPDF بتاعته) يتحمّل عند فتحه فقط.
+const CatalogPdfModal = lazy(() =>
+  import('./CatalogPdfModal').then((m) => ({ default: m.CatalogPdfModal }))
+);
 import { Customer, Product } from '../types';
 import { getBranchStockForProduct, isBranchMatch } from '../services/arabicMatchingService';
 import { COMPANY_WAREHOUSES } from './catalog/warehouses';
@@ -639,10 +643,12 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     return map;
   }, [getVisibleProducts]);
 
-  // Smart Search Suggestions: لو كتب حرف يظهرله اقتراحات فورية وأقرب أصناف مطابقة
+  // Smart Search Suggestions: لو كتب حرف يظهرله اقتراحات فورية وأقرب أصناف مطابقة.
+  // بتتحسب بس لما القايمة تكون مفتوحة، وعلى القيمة المؤجلة عشان الكتابة تفضل سلسة.
+  const deferredSearchTerm = useDeferredValue(searchTerm);
   const searchSuggestions = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    if (!q) return [];
+    const q = deferredSearchTerm.trim().toLowerCase();
+    if (!showSearchSuggestions || !q) return [];
     const cleanQ = q.replace('#', '');
     const pool = getVisibleProducts();
 
@@ -677,7 +683,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     }
 
     return [...priorityMatches, ...secondaryMatches].slice(0, 8);
-  }, [searchTerm, getVisibleProducts, searchIndex, onlyInStock, getProductBranchStock]);
+  }, [deferredSearchTerm, showSearchSuggestions, getVisibleProducts, searchIndex, onlyInStock, getProductBranchStock]);
 
   const isAllBranchesView = useMemo(() => {
     const isAdminLevel =
@@ -1433,18 +1439,22 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
         )}
       </div>
 
-      <CatalogPdfModal
-        open={showCatalogPdf}
-        onClose={() => setShowCatalogPdf(false)}
-        products={pdfBaseProducts}
-        sector={effectiveSectorFilter === 'electrical' ? 'electrical' : effectiveSectorFilter === 'home' ? 'home' : 'all'}
-        branchName={currentActiveBranch}
-        getBranchStock={getProductBranchStock}
-        getOctoberStock={getAdjustedOctoberStock}
-        getImageUrl={pdfImageUrl}
-        normalize={pdfNormalize}
-        contactLine={currentUser?.name ? `مندوب المبيعات: ${currentUser.name}` : undefined}
-      />
+      {showCatalogPdf && (
+        <Suspense fallback={null}>
+          <CatalogPdfModal
+            open={showCatalogPdf}
+            onClose={() => setShowCatalogPdf(false)}
+            products={pdfBaseProducts}
+            sector={effectiveSectorFilter === 'electrical' ? 'electrical' : effectiveSectorFilter === 'home' ? 'home' : 'all'}
+            branchName={currentActiveBranch}
+            getBranchStock={getProductBranchStock}
+            getOctoberStock={getAdjustedOctoberStock}
+            getImageUrl={pdfImageUrl}
+            normalize={pdfNormalize}
+            contactLine={currentUser?.name ? `مندوب المبيعات: ${currentUser.name}` : undefined}
+          />
+        </Suspense>
+      )}
 
       {/* موبايل: زرار الطلبية عايم عشان تكمّل الطلبية من غير ما ترجع لأول الصفحة */}
       {cart.length > 0 && onOpenCart && (
@@ -2036,11 +2046,13 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
             )}
 
             {/* الألوان / الأكواد الموحدة لنفس كود المنتج */}
-            <ProductVariantPicker
-              product={selectedProductForModal}
-              allProducts={products}
-              onSelect={(variant) => setSelectedProductForModal(variant)}
-            />
+            <Suspense fallback={null}>
+              <ProductVariantPicker
+                product={selectedProductForModal}
+                allProducts={products}
+                onSelect={(variant) => setSelectedProductForModal(variant)}
+              />
+            </Suspense>
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="p-3 bg-slate-50 rounded-xl">

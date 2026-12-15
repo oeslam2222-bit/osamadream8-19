@@ -148,6 +148,7 @@ export const UnifiedReturnsView: React.FC = () => {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [customerSearch, setCustomerSearch] = useState('');
+  const deferredCustomerSearch = useDeferredValue(customerSearch);
   const [generalReason, setGeneralReason] = useState('مرتجع بضاعة بطلب العميل');
   const [itemsDraft, setItemsDraft] = useState<ReturnedItemDraft[]>([
     {
@@ -345,8 +346,8 @@ export const UnifiedReturnsView: React.FC = () => {
   const matchedCustomers = useMemo(() => {
     if (!isCreateModalOpen) return [];
     const pool = getVisibleCustomers();
-    if (!customerSearch.trim()) return pool.slice(0, 15);
-    const q = customerSearch.trim().toLowerCase();
+    if (!deferredCustomerSearch.trim()) return pool.slice(0, 15);
+    const q = deferredCustomerSearch.trim().toLowerCase();
     return pool.filter(
       (c) =>
         (c.name && c.name.toLowerCase().includes(q)) ||
@@ -354,14 +355,15 @@ export const UnifiedReturnsView: React.FC = () => {
         (c.phone && c.phone.includes(q)) ||
         (c.branchName && c.branchName.toLowerCase().includes(q))
     ).slice(0, 20);
-  }, [isCreateModalOpen, customerSearch, getVisibleCustomers]);
+  }, [isCreateModalOpen, deferredCustomerSearch, getVisibleCustomers]);
 
   // 🔎 البحث الذكي في الأصناف (مقيّد بـ sector/فرع الموظف من getVisibleProducts)
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const editingDraft = itemsDraft.find((d) => d.id === editingDraftId);
+  const deferredDraftName = useDeferredValue(editingDraft?.productName || '');
   const productSuggestions = useMemo(() => {
     if (!isCreateModalOpen) return [];
-    const q = (editingDraft?.productName || '').trim().toLowerCase();
+    const q = deferredDraftName.trim().toLowerCase();
     if (q.length < 1) return [];
     return getVisibleProducts()
       .filter(
@@ -371,7 +373,7 @@ export const UnifiedReturnsView: React.FC = () => {
           (p.unifiedCode && p.unifiedCode.toLowerCase().includes(q))
       )
       .slice(0, 6);
-  }, [isCreateModalOpen, editingDraft?.productName, getVisibleProducts]);
+  }, [isCreateModalOpen, deferredDraftName, getVisibleProducts]);
 
   // Handler: Add Item Draft Row
   const handleAddItemRow = () => {
@@ -1002,6 +1004,9 @@ export const UnifiedReturnsView: React.FC = () => {
                           <img
                             src={imgUrl}
                             alt={`صورة مرتجع ${pIdx + 1}`}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
                           <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition text-white">
@@ -1462,7 +1467,7 @@ export const UnifiedReturnsView: React.FC = () => {
                         key={pIdx}
                         className="relative rounded-xl border border-slate-200 overflow-hidden aspect-square group shadow-xs"
                       >
-                        <img src={url} alt={`مرفق ${pIdx + 1}`} className="w-full h-full object-cover" />
+                        <img src={url} alt={`مرفق ${pIdx + 1}`} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                         <button
                           type="button"
                           onClick={() => handleRemovePhoto(pIdx)}
