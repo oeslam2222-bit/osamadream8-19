@@ -146,10 +146,11 @@ AS $$
   SELECT
     btrim(pb.product_code) AS product_code,
     ARRAY(
-      SELECT DISTINCT u.unit
+      SELECT u.unit
       FROM public.product_barcodes u
       WHERE btrim(u.product_code) = btrim(pb.product_code)
         AND u.is_active = true
+      GROUP BY u.unit
       ORDER BY
         CASE u.unit WHEN 'طقم' THEN 1 WHEN 'كرتونة' THEN 2 WHEN 'قطعة' THEN 3 ELSE 4 END
     ) AS units
@@ -177,19 +178,22 @@ STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
-  SELECT DISTINCT
-    btrim(pb.product_code) AS product_code,
-    pb.unit::text AS unit,
-    nullif(btrim(coalesce(pb.color, '')), '') AS color,
-    nullif(btrim(coalesce(pb.size, '')), '') AS size
-  FROM public.product_barcodes pb
-  WHERE pb.is_active = true
-    AND btrim(coalesce(pb.product_code, '')) <> ''
+  SELECT product_code, unit, color, size
+  FROM (
+    SELECT DISTINCT
+      btrim(pb.product_code) AS product_code,
+      pb.unit::text AS unit,
+      nullif(btrim(coalesce(pb.color, '')), '') AS color,
+      nullif(btrim(coalesce(pb.size, '')), '') AS size
+    FROM public.product_barcodes pb
+    WHERE pb.is_active = true
+      AND btrim(coalesce(pb.product_code, '')) <> ''
+  ) AS t
   ORDER BY
-    1,
-    CASE pb.unit WHEN 'طقم' THEN 1 WHEN 'كرتونة' THEN 2 WHEN 'قطعة' THEN 3 ELSE 4 END,
-    3 NULLS LAST,
-    4 NULLS LAST;
+    product_code,
+    CASE unit WHEN 'طقم' THEN 1 WHEN 'كرتونة' THEN 2 WHEN 'قطعة' THEN 3 ELSE 4 END,
+    color NULLS LAST,
+    size NULLS LAST;
 $$;
 
 REVOKE ALL ON FUNCTION public.get_active_barcode_variants() FROM PUBLIC, anon;
