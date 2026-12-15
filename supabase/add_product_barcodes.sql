@@ -144,20 +144,22 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
   SELECT
-    btrim(pb.product_code) AS product_code,
+    pc.product_code,
     ARRAY(
       SELECT u.unit
       FROM public.product_barcodes u
-      WHERE btrim(u.product_code) = btrim(pb.product_code)
+      WHERE btrim(u.product_code) = pc.product_code
         AND u.is_active = true
       GROUP BY u.unit
       ORDER BY
         CASE u.unit WHEN 'طقم' THEN 1 WHEN 'كرتونة' THEN 2 WHEN 'قطعة' THEN 3 ELSE 4 END
     ) AS units
-  FROM public.product_barcodes pb
-  WHERE pb.is_active = true
-    AND btrim(coalesce(pb.product_code, '')) <> ''
-  GROUP BY btrim(pb.product_code);
+  FROM (
+    SELECT DISTINCT btrim(pb.product_code) AS product_code
+    FROM public.product_barcodes pb
+    WHERE pb.is_active = true
+      AND btrim(coalesce(pb.product_code, '')) <> ''
+  ) AS pc;
 $$;
 
 REVOKE ALL ON FUNCTION public.get_active_barcode_units() FROM PUBLIC, anon;
