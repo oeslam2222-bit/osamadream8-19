@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   Users, Search, Building2, Wallet, ShoppingCart, TrendingUp, Trophy, Scale,
   ChevronRight, ChevronLeft, X, Clock, MapPin, CreditCard, Star, Phone,
@@ -20,7 +20,11 @@ import '../styles/customer-card-polish.css';
 import '../styles/rep-card-polish.css';
 import type { Customer, TargetRecord, User } from '../types';
 import { formatCurrency } from '../services/invoiceService';
-import { CustomerProfileDrawer } from './CustomerProfileDrawer';
+// درج بروفايل العميل يتفتح عند الطلب فقط — كان بيضيف ~80KB لحزمة صفحة العملاء
+// رغم إنه مش ظاهر غير لما المستخدم يختار عميل.
+const CustomerProfileDrawer = lazy(() =>
+  import('./CustomerProfileDrawer').then((m) => ({ default: m.CustomerProfileDrawer }))
+);
 import { ItemSalesProfilePanel } from './itemSales/ItemSalesProfilePanel';
 import repAvatarUrl from '../assets/images/rep_avatar_1794555996338.jpg';
 
@@ -518,9 +522,18 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
    * دلوقتي بيتحسب بس لما يكون مطلوب: تبويب العملاء، أو فتح مندوب/عميل.
    */
   const needCustomerProfiles = activeTab === 'customers' || Boolean(openRepId) || Boolean(openCustomerId);
-  const customersMap = useMemo(() => {
-    const map = new Map<string, CustomerProfile>();
-    if (!needCustomerProfiles) return [] as CustomerProfile[];
+  // حساب بروفايل كل العملاء (~1 ثانية مع آلاف العملاء) بيتعمل على دفعات في
+  // الخلفية بدل ما يجمّد الشاشة عند فتح تبويب العملاء أول مرة.
+  const [customersMap, setCustomersMap] = useState<CustomerProfile[]>([]);
+  const [profilesLoading, setProfilesLoading] = useState(false);
+  useEffect(() => {
+    if (!needCustomerProfiles) {
+      setCustomersMap((prev) => (prev.length === 0 ? prev : []));
+      setProfilesLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setProfilesLoading(true);
     const invoiceByCustomer = new Map<string, { sales: number; collection: number }>();
 
     for (const inv of allInvoices) {
@@ -562,7 +575,15 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
       }
     }
 
-    for (const c of allCustomers) {
+    const list = allCustomers;
+    const result: CustomerProfile[] = [];
+    const CHUNK_SIZE = 120;
+    let cursor = 0;
+    const processChunk = () => {
+      if (cancelled) return;
+      const end = Math.min(list.length, cursor + CHUNK_SIZE);
+      for (; cursor < end; cursor++) {
+      const c = list[cursor];
       const fin = calculateCustomerFinancials(c, 'ALL');
       const balance = resolveCustomerBalanceValue(c);
       const overdue = resolveCustomerDuesValue(c);
@@ -597,7 +618,7 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
         '';
       const avatarUrl = rawPhoto ? optimizeImageUrl(rawPhoto, 200, true) : customerMerchantAvatar;
 
-      map.set(c.id, {
+      result.push({
         id: c.id,
         name: c.name || 'غير محدد',
         code: c.code || '—',
@@ -632,9 +653,20 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
         storePhotos: Array.isArray(c.storePhotos) ? c.storePhotos : [],
         avatarUrl,
       });
-    }
-
-    return Array.from(map.values()).sort((a, b) => b.balance - a.balance);
+      }
+      if (cursor < list.length) {
+        // نسلّم المتصفح بين الدفعات عشان الضغط والكتابة والتمرير يفضلوا سريعين.
+        window.setTimeout(processChunk, 0);
+      } else {
+        result.sort((a, b) => b.balance - a.balance);
+        setCustomersMap(result);
+        setProfilesLoading(false);
+      }
+    };
+    processChunk();
+    return () => {
+      cancelled = true;
+    };
   }, [allCustomers, allInvoices, allVisitsList, userIndex, needCustomerProfiles]);
 
   const filteredCustomers = useMemo(() => {
@@ -982,7 +1014,15 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
 
           {/* كروت العملاء (بروفايل احترافي عالي التباين) */}
           <div className="cust-grid grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 md:gap-4">
-            {displayedCustomers.length === 0 ? (
+            {profilesLoading && customersMap.length === 0 ? (
+              <div className="col-span-full tg-card p-12 text-center">
+                <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-600">
+                  <RefreshCw className="w-8 h-8 animate-spin" />
+                </div>
+                <h3 className="text-base font-black text-slate-950">جاري تجهيز بيانات العملاء...</h3>
+                <p className="mt-1 text-sm font-bold text-slate-700">لحظات ويظهر لك العملاء والأرقام.</p>
+              </div>
+            ) : displayedCustomers.length === 0 ? (
               <div className="col-span-full tg-card p-12 text-center">
                 <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-600">
                   <Users className="w-8 h-8" />
@@ -1682,15 +1722,17 @@ export const SmartProfilePage: React.FC<SmartProfilePageProps> = ({
 
       {/* ================= درج تفاصيل العميل (يمين الشاشة) ================= */}
       {selectedCustomer && (
-        <CustomerProfileDrawer
-          customer={allCustomers.find((c) => c.id === selectedCustomer.id) || selectedCustomer}
-          isOpen
-          onClose={() => setOpenCustomerId(null)}
-          onNewOrder={(cust) => {
-            setOpenCustomerId(null);
-            if (onOpenNewOrderForCustomer) onOpenNewOrderForCustomer(cust);
-          }}
-        />
+        <Suspense fallback={<div className="fixed inset-0 z-[120] bg-black/30" aria-hidden="true" />}>
+          <CustomerProfileDrawer
+            customer={allCustomers.find((c) => c.id === selectedCustomer.id) || selectedCustomer}
+            isOpen
+            onClose={() => setOpenCustomerId(null)}
+            onNewOrder={(cust) => {
+              setOpenCustomerId(null);
+              if (onOpenNewOrderForCustomer) onOpenNewOrderForCustomer(cust);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* ================= نافذة تفاصيل المندوب ================= */}

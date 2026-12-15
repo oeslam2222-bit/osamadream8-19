@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BadgeCheck,
@@ -239,6 +239,9 @@ export const OrdersPipelineView: React.FC<{
   } = useApp() as any;
 
   const [search, setSearch] = useState('');
+  // الفلترة والترتيب بيتموا على القيمة المؤجلة عشان الكتابة في البحث تفضل سريعة
+  // مع آلاف الأوامر — النتيجة بتظهر بعد لحظة قصيرة.
+  const deferredSearch = useDeferredValue(search);
   // فتح طلبية من صفحة متابعة Dynamics: البحث مسبق التعبئة برقم الطلبية.
   useEffect(() => {
     try {
@@ -267,12 +270,12 @@ export const OrdersPipelineView: React.FC<{
   const base: Invoice[] = useMemo(() => {
     // includeArchived=true لما يبعت المستخدم بحث (باش يرجع الفواتير المؤرشفة
     // اللي من غيرها ما يشوفهاش — تختفي المنفّذة من القائمة النشطة).
-    const list = typeof getVisibleInvoices === 'function' ? getVisibleInvoices(!!search.trim()) : (invoices || []);
+    const list = typeof getVisibleInvoices === 'function' ? getVisibleInvoices(!!deferredSearch.trim()) : (invoices || []);
     return Array.isArray(list) ? list : [];
-  }, [getVisibleInvoices, invoices, search]);
+  }, [getVisibleInvoices, invoices, deferredSearch]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return base
       .filter((inv) => {
         const st = getStage(inv);
@@ -282,7 +285,7 @@ export const OrdersPipelineView: React.FC<{
         return hay.includes(q);
       })
       .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
-  }, [base, search, activeStage]);
+  }, [base, deferredSearch, activeStage]);
 
   const counts = useMemo(() => {
     const c: Record<StageKey, number> = { supervisor: 0, admin: 0, prep: 0, delivery: 0, closed: 0, cancelled: 0 };
@@ -299,7 +302,7 @@ export const OrdersPipelineView: React.FC<{
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [search, activeStage]);
+  }, [deferredSearch, activeStage]);
   const visibleList = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
   const hiddenCount = Math.max(0, filtered.length - visibleCount);
 

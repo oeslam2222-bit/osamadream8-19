@@ -57,9 +57,14 @@ import { CustomerSearchSelect } from './CustomerSearchSelect';
 import '../styles/visits-gps.css';
 import '../styles/visits-polish.css';
 import { DebouncedSearchInput } from './DebouncedSearchInput';
-import { VisitAreaPlan } from './VisitAreaPlan';
-import { VisitAreaAnalytics } from './VisitAreaAnalytics';
-import { VisitCoverageTree } from './VisitCoverageTree';
+// الأقسام الثقيلة (خطة اليوم/خريطة التغطية/تحليلات المناطق) بتتحمّل عند الحاجة
+// بدل ما تدخل كلها في حزمة صفحة الزيارات من أول فتح.
+const VisitAreaPlan = React.lazy(() => import('./VisitAreaPlan').then((m) => ({ default: m.VisitAreaPlan })));
+const VisitAreaAnalytics = React.lazy(() => import('./VisitAreaAnalytics').then((m) => ({ default: m.VisitAreaAnalytics })));
+const VisitCoverageTree = React.lazy(() => import('./VisitCoverageTree').then((m) => ({ default: m.VisitCoverageTree })));
+const SectionLoading = () => (
+  <div className="tg-card p-6 text-center text-xs font-bold text-[var(--app-text-muted)]">جاري التحميل...</div>
+);
 import { useAreaAnalyticsAccess } from '../services/tabGrantsService';
 import type { PlanReason } from './VisitAreaPlan';
 
@@ -225,6 +230,20 @@ export const VisitsDashboard: React.FC = () => {
   // تبويب تحليلات المناطق: للمشرف/المدير/الإدارة، والإدارة بتتحكم في مين يشوفه
   const canSeeAreas = useAreaAnalyticsAccess(currentUser?.id, currentUser?.role);
   const [viewTab, setViewTab] = useState<'visits' | 'coverage' | 'areas'>('visits');
+  // نعرض جدول سطح المكتب أو كروت الموبايل (واحد بس) حسب عرض الشاشة بدل ما نبني الاتنين
+  // ونخفيهم بالـCSS — كان بيضاعف عناصر الصفحة مع كل «عرض المزيد».
+  const [isDesktopView, setIsDesktopView] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : true
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = () => setIsDesktopView(mq.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
   const viewTabs = canSeeAreas ? (
     <div className="vap-tabs" role="tablist" aria-label="أقسام الزيارات">
       <button type="button" role="tab" aria-selected={viewTab === 'visits'} className={`vap-tab${viewTab === 'visits' ? ' is-on' : ''}`} onClick={() => setViewTab('visits')}>الزيارات</button>
@@ -1141,7 +1160,9 @@ export const VisitsDashboard: React.FC = () => {
     return (
       <div className="tg-dash cr-page vp-page space-y-4" dir="rtl">
         {viewTabs}
-        <VisitCoverageTree />
+        <React.Suspense fallback={<SectionLoading />}>
+          <VisitCoverageTree />
+        </React.Suspense>
       </div>
     );
   }
@@ -1150,7 +1171,9 @@ export const VisitsDashboard: React.FC = () => {
     return (
       <div className="tg-dash cr-page vp-page space-y-4" dir="rtl">
         {viewTabs}
-        <VisitAreaAnalytics todayStr={todayStr} />
+        <React.Suspense fallback={<SectionLoading />}>
+          <VisitAreaAnalytics todayStr={todayStr} />
+        </React.Suspense>
       </div>
     );
   }
@@ -1220,7 +1243,9 @@ export const VisitsDashboard: React.FC = () => {
         </div>
       </section>
 
-      <VisitAreaPlan todayStr={todayStr} onStart={startPlanVisit} />
+      <React.Suspense fallback={<SectionLoading />}>
+        <VisitAreaPlan todayStr={todayStr} onStart={startPlanVisit} />
+      </React.Suspense>
 
       {/* بروفايلات المناديب (للمدير): اختيار مندوب من كرته + ملخص اليوم */}
       {isManagerView && repProfileRows.length > 0 && (
@@ -1720,6 +1745,7 @@ export const VisitsDashboard: React.FC = () => {
         </div>
 
         {/* 1. Desktop & Laptop View: Table موحد (مخفي على الموبايل/التابلت) */}
+        {isDesktopView && (
         <div className="vp-table-wrap hidden lg:block w-full overflow-hidden">
           <table className="tg-table w-full text-right text-xs">
             <thead className="bg-[var(--tg-card-2)] text-[var(--app-text)] font-black sticky top-0 z-10">
@@ -1874,8 +1900,10 @@ export const VisitsDashboard: React.FC = () => {
             </tbody>
           </table>
         </div>
+        )}
 
         {/* 2. Mobile & Tablet Card Layout (Optimized for touches, readable Arabic typography) */}
+        {!isDesktopView && (
         <div className="lg:hidden space-y-3">
           {paginated.map((v, idx) => {
             const isCollection = v.type?.includes('تحصيل') || Number(v.collectedAmount || 0) > 0;
@@ -2039,6 +2067,7 @@ export const VisitsDashboard: React.FC = () => {
             </div>
           )}
         </div>
+        )}
 
         {/* Pagination Strip */}
         <div className="tg-card p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 select-none">
