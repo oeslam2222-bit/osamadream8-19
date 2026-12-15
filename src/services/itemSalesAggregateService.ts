@@ -466,7 +466,9 @@ export async function fetchItemSalesForRepExact(repName: string): Promise<Custom
   for (let from = 0; from < 20000; from += 1000) {
     const { data, error } = await supabase
       .from('customer_item_sales')
-      .select('*')
+      .select(
+        'id,customer_account,invoicing_name,sales_order,sale_date,rep_name,month,warehouse,item_code,item_name,unified_code,unit,factor,unit_price,discount,quantity,amount,item_group,definitions,family_dimension,created_at'
+      )
       .eq('rep_name', name)
       .order('id', { ascending: true })
       .range(from, from + 999);

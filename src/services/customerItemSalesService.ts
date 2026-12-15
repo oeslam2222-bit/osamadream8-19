@@ -2054,6 +2054,44 @@ export async function fetchItemSalesForRep(repName?: string): Promise<CustomerIt
   const cached = repSalesCache.get(name);
   if (cached && Date.now() - cached.at < SINGLE_CUSTOMER_TTL_MS) return cached.rows;
   if (typeof navigator !== 'undefined' && !navigator.onLine) return cached?.rows || [];
+  // المسار الخفيف: الفيو المجمّع (صف لكل عميل/شهر/صنف) بدل سحب آلاف الصفوف الخام.
+  // لو الفيو مش متاح أو فاضي بنرجع للجدول الخام بنفس السلوك القديم.
+  try {
+    const viewRes = await fetchAggregatedItemSalesFromView({ repNames: [name] }, { limit: 5000 });
+    const viewRows = viewRes.rows.filter((row) => row.rep_name === name);
+    if (viewRows.length > 0) {
+      const rows = viewRows.map((row) => ({
+        id: `cis-agg-${row.customer_account}-${row.month}-${row.item_code}-${row.warehouse || ''}`,
+        customerAccount: row.customer_account,
+        invoicingName: row.invoicing_name,
+        salesOrder: undefined,
+        date: undefined,
+        repName: row.rep_name,
+        repId: undefined,
+        month: row.month,
+        monthName: MONTH_NAMES_MAP[row.month] || String(row.month),
+        warehouse: row.warehouse,
+        itemCode: row.item_code,
+        itemName: row.item_name,
+        unit: 'كرتونة',
+        factor: 1,
+        unitPrice: row.total_quantity > 0 ? row.total_amount / row.total_quantity : 0,
+        discount: 0,
+        quantity: row.total_quantity,
+        amount: row.total_amount,
+        itemGroup: row.item_group,
+        definitions: row.definitions || undefined,
+        familyName: row.family_dimension || row.item_group,
+        familyDimension: row.family_dimension || row.item_group,
+        sector: undefined,
+        isAggregated: true,
+      } as CustomerItemSaleRecord));
+      repSalesCache.set(name, { at: Date.now(), rows });
+      return rows;
+    }
+  } catch {
+    // تجاهل ونكمل بالجدول الخام
+  }
   try {
     const raw: any[] = [];
     const pageSize = 1000;
