@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build",
+    "cap:sync": "npm run build && npx cap sync",
+    "cap:android": "npm run build && npx cap sync android && npx cap open android",
+    "cap:build-apk": "npm run build && npx cap sync android",
     "start": "NODE_ENV=production tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
@@ -20,6 +23,9 @@
     "exa:search": "tsx scripts/exa-search.ts"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
     "@fontsource/cairo": "^5.3.0",
     "@fontsource/tajawal": "^5.3.0",
     "@google/genai": "^2.4.0",
