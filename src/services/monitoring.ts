@@ -34,7 +34,7 @@ export function initMonitoring(): void {
   if (!dsn) return;
 
   initialized = true;
-  void import('@sentry/react')
+  void import('./sentryClient')
     .then((Sentry) => {
       Sentry.init({
         dsn,
@@ -61,7 +61,7 @@ export function reportError(error: unknown, context?: Record<string, unknown>): 
     console.error('[error]', error, context ? scrub(context) : '');
     return;
   }
-  void import('@sentry/react')
+  void import('./sentryClient')
     .then((Sentry) => {
       Sentry.captureException(error, context ? { extra: scrub(context) } : undefined);
     })

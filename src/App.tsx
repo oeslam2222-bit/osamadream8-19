@@ -421,10 +421,31 @@ const MainLayout: React.FC = () => {
       };
       step();
     };
-    const timer = window.setTimeout(warmFieldChunks, 1600);
+    // على الشبكات الضعيفة/توفير البيانات منسخّنش حزم في الخلفية عشان ما نزاحمش
+    // تحميل البيانات الأساسية؛ وعلى غير كده نبدأ أول ما المتصفح يفضى.
+    const conn = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''))) {
+      return () => { cancelled = true; };
+    }
+    const startWarm = () => {
+      if (!cancelled) warmFieldChunks();
+    };
+    const scheduleIdle = (window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    });
+    let timer: number | undefined;
+    if (typeof scheduleIdle.requestIdleCallback === 'function') {
+      const idleId = scheduleIdle.requestIdleCallback(startWarm, { timeout: 2500 });
+      return () => {
+        cancelled = true;
+        scheduleIdle.cancelIdleCallback?.(idleId);
+      };
+    }
+    timer = window.setTimeout(startWarm, 1600);
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [isAuthenticated, currentUser?.id, isOffline]);
 

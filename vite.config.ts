@@ -39,9 +39,19 @@ export default defineConfig(() => {
             'assets/aistudio/**',
             '**/*.apk',
             'assets/xlsx.min-*.js',
+            'assets/jspdf*.js',
+            'assets/html2canvas*.js',
+            'assets/index.es-*.js',
             'assets/pdfService-*.js',
             'assets/encodingService-*.js',
-            'assets/html2canvas.esm-*.js',
+            // حزم مش محتاجة تتخزن أوفلاين من أول تثبيت (بتاخد مساحة كبيرة من
+            // الـprecache اللي بيتنزّل في الخلفية أول فتح): الرسومات (للإدارة)،
+            // Sentry (بيتحمل لو DSN مضبوط بس)، وصفحات معاينة القوالب.
+            // الـservice worker بيخزّنها وقت الاستخدام من runtimeCaching.
+            'assets/vendor-charts-*.js',
+            'assets/CartesianChart-*.js',
+            'assets/sentryClient-*.js',
+            'assets/TemplateApp-*.js',
           ],
           maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
           // الكاش الـruntime ده كان في sw.js اليدوي القديم، بس المولّد من
@@ -160,10 +170,10 @@ export default defineConfig(() => {
           manualChunks: {
             'vendor-react': ['react', 'react-dom'],
             'vendor-supabase': ['@supabase/supabase-js'],
-            // الرسومات (recharts) مشتركة بين شاشات الإدارة كلها، وكانت بتتجمّع
-            // في حزمة الدخول فبتتحمّل مع المندوب اللي مش بيفتح الرسومات خالص.
-            // حزمة مستقلة بتتنزّل بس لما شاشة فيها رسم تُفتح.
-            'vendor-charts': ['recharts'],
+            // ملحوظة: recharts مش محطوطة هنا بالقوة. لما كانت manualChunk،
+            // Rollup كان بيربط دوال مساعدة مشتركة بينها وبين حزمة الدخول،
+            // فيتحمّل الـ458KB بتاع الرسومات مع أول فتح لكل المستخدمين.
+            // من غيرها بتفضل في chunks الشاشات اللي بترسم بس.
             // jspdf / html2canvas / xlsx مقصود إنهم ما يكونوش manualChunks:
             // لما كانوا هنا، Rollup كان بيحط helper مشترك جوّا vendor-pdf،
             // والـ entry كان بيستورده فيتحمّل 680KB مع أول فتح. دلوقتي

@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handlePowerAutomateProxy } from './api/power-automate-proxy';
@@ -13,6 +14,9 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 async function startServer() {
   const app = express();
+  // ضغط gzip للملفات النصية (JS/CSS/HTML/SVG) — كان السيرفر بيبعت الحزم
+  // خام (حزمة الدخول لوحدها 1MB+) فكان أول تحميل تقيل على الموبايل.
+  app.use(compression({ threshold: 1024 }));
   app.use(express.json({ limit: '15mb' }));
 
   app.post('/api/power-automate-proxy', async (req, res) => {

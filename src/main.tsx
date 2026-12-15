@@ -1,7 +1,9 @@
-import {StrictMode} from 'react';
+import {StrictMode, Suspense, lazy} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
-import TemplateApp from './templates/TemplateApp';
+// معاينة القوالب (?template) بتتحمّل عند الطلب فقط — كانت بتجرّ كل صفحات القوالب
+// ومكتبة الرسومات (recharts) مع أول تحميل للتطبيق العادي.
+const TemplateApp = lazy(() => import('./templates/TemplateApp'));
 // الخطوط مضمّنة محليًا (self-hosted) — مفيش طلبات لـ Google Fonts وقت التشغيل.
 import '@fontsource/cairo/arabic-400.css';
 import '@fontsource/cairo/latin-400.css';
@@ -226,7 +228,9 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     {TEMPLATE_PREVIEW ? (
-      <TemplateApp />
+      <Suspense fallback={null}>
+        <TemplateApp />
+      </Suspense>
     ) : (
       <App />
     )}
