@@ -7,3 +7,9 @@ coverage/
 .env*
 !.env.example
 .env
+
+# ملفات مؤقتة فيها كلمات مرور أو إيميلات — متترفعش على git
+auth-temp-passwords.csv
+auth-email-changes.csv
+electrical-reps-accounts.csv
+new-reps-to-create.csv
