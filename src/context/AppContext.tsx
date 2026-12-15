@@ -247,8 +247,10 @@ import { useUiPreferences } from './useUiPreferences';
 import { resolveCustomerDuesValue } from '../services/customerDues';
 import {
   fetchMyProfile,
+  fetchMyProfileDetailed,
   getAuthMode,
   getServerSessionAsync,
+  getServerSessionInfo,
   isServerAuthEnabled,
   linkAuthUserToProfile,
   signOutServer,
@@ -1803,22 +1805,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let cancelled = false;
 
     const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const savedUserId = localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID);
+    const wasAuth = localStorage.getItem(STORAGE_KEYS.IS_AUTH) === 'true';
+    // استرجاع آخر بروفايل محفوظ (بعد أول دخول ناجح) بدل عمل Logout
+    const restoreOfflineUser = (userId?: string | null): boolean => {
+      if (cancelled) return false;
+      const offlineUser = readOfflineSafeProfile(userId || savedUserId) || readOfflineSafeProfile();
+      if (!offlineUser) return false;
+      currentUserRef.current = offlineUser;
+      setCurrentUser(offlineUser);
+      setIsAuthenticated(true);
+      return true;
+    };
     try {
-      const session = await getServerSessionAsync();
-      const savedUserId = localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID);
-      const wasAuth = localStorage.getItem(STORAGE_KEYS.IS_AUTH) === 'true';
+      const { session, unavailable: sessionUnavailable } = await getServerSessionInfo();
+      // لو السيرفر/الشبكة واقعين، مش معنى كده إن الجلسة انتهت.
+      const connectionDown = isOfflineNow || sessionUnavailable;
 
       if (!session?.user) {
-        if (isOfflineNow && wasAuth && savedUserId) {
-          const offlineUser = readOfflineSafeProfile(savedUserId);
-          if (offlineUser && !cancelled) {
-            currentUserRef.current = offlineUser;
-            setCurrentUser(offlineUser);
-            setIsAuthenticated(true);
-            return;
-          }
+        if (connectionDown && wasAuth && savedUserId) {
+          if (restoreOfflineUser(savedUserId)) return;
         }
-        if (!cancelled && !isOfflineNow) {
+        if (!cancelled && !connectionDown) {
           clearOfflineSafeProfile();
           setIsAuthenticated(false);
         } else if (!cancelled && (!wasAuth || !savedUserId)) {
@@ -1837,20 +1845,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      const profile = await fetchMyProfile();
+      const profileResult = await fetchMyProfileDetailed();
       if (cancelled) return;
+      if (profileResult.unavailable) {
+        // السيرفر/الشبكة واقعين أثناء قراءة البروفايل: نكمل من البروفايل المحفوظ
+        // وما نعملش Logout ولا نمسح الكاش.
+        if (restoreOfflineUser(savedUserId || session.user.id)) return;
+        setIsAuthenticated(false);
+        return;
+      }
+      const profile = profileResult.user;
       if (!profile) {
-        // إذا انقطع الاتصال أثناء الطلب، لا تمسح جلسة المندوب أوفلاين
-        const stillOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-        if (stillOffline) {
-          const offlineUser = readOfflineSafeProfile(savedUserId || session.user.id) || readOfflineSafeProfile();
-          if (offlineUser) {
-            currentUserRef.current = offlineUser;
-            setCurrentUser(offlineUser);
-            setIsAuthenticated(true);
-            return;
-          }
-        }
         await signOutServer().catch(() => {});
         clearOfflineSafeProfile();
         setIsAuthenticated(false);
@@ -1876,16 +1881,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsAuthenticated(true);
     } catch {
       if (cancelled) return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        const savedUserId = localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID);
-        const offlineUser = readOfflineSafeProfile(savedUserId);
-        if (offlineUser) {
-          currentUserRef.current = offlineUser;
-          setCurrentUser(offlineUser);
-          setIsAuthenticated(true);
-          return;
-        }
-      }
+      // أي استثناء غير متوقع أثناء استعادة الجلسة (غالباً الشبكة) يتعامل كأوفلاين.
+      if (restoreOfflineUser(savedUserId)) return;
       setIsAuthenticated(false);
     }
   }, []);

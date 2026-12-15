@@ -144,9 +144,37 @@ export async function resolveLoginEmail(
  * تسجيل الدخول عبر Supabase Auth. لا يوجد أي fallback محلي:
  * لو السيرفر مش متاح، الدخول بيتوقف بدل ما يتحول لتحقق قابل للتجاوز.
  */
-let profileInFlight: Promise<User | null> | null = null;
+let profileInFlight: Promise<ProfileFetchResult> | null = null;
 let profileCache: { user: User | null; at: number } | null = null;
 const PROFILE_TTL_MS = 5000;
+
+export interface ProfileFetchResult {
+  user: User | null;
+  /** true لو الطلب فشل بسبب الشبكة أو السيرفر (5xx/مهلة)، مش لأن البروفايل غير موجود. */
+  unavailable: boolean;
+}
+
+/**
+ * خطأ اتصال/سيرفر مش «البروفايل مش موجود».
+ * بنستخدمه عشان التطبيق ما يعملش Logout للمندوب لما السيرفر يكون مقفول.
+ */
+function isUnavailableError(err: any): boolean {
+  if (!err) return false;
+  const status = Number(err?.status ?? err?.statusCode ?? 0);
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    status === 0 ||
+    status === 408 ||
+    status === 429 ||
+    status >= 500 ||
+    code === 'NETWORK_TIMEOUT' ||
+    code === 'NETWORK_ERROR' ||
+    code === 'OFFLINE' ||
+    err?.name === 'AuthRetryableFetchError' ||
+    /timeout|timed out|network|failed to fetch|fetch failed|load failed|service unavailable|bad gateway|gateway timeout|مهلة|انقطع|ضعيف/.test(msg)
+  );
+}
 
 export function clearProfileCache() {
   profileInFlight = null;
@@ -214,24 +242,26 @@ export async function tryServerSignIn(
  * (وده كان هيكسر الدخول لحظة تفعيل RLS). الدالة بترجع صف صاحب الجلسة فقط
  * بأعمدة غير حساسة، من غير أي اعتماد على سياسات الصفوف.
  */
-export async function fetchMyProfile(options?: { force?: boolean }): Promise<User | null> {
+export async function fetchMyProfileDetailed(options?: { force?: boolean }): Promise<ProfileFetchResult> {
   const now = Date.now();
   if (!options?.force && profileCache && now - profileCache.at < PROFILE_TTL_MS) {
-    return profileCache.user;
+    return { user: profileCache.user, unavailable: false };
   }
   if (!options?.force && profileInFlight) return profileInFlight;
 
-  const run = (async (): Promise<User | null> => {
+  const run = (async (): Promise<ProfileFetchResult> => {
     try {
       const { data, error } = await supabase.rpc('get_my_profile');
       if (error) {
+        // خطأ اتصال/5xx ≠ البروفايل مش موجود: ما نخزنش null في الكاش عشان نقدر نعيد المحاولة.
+        if (isUnavailableError(error)) return { user: null, unavailable: true };
         profileCache = { user: null, at: Date.now() };
-        return null;
+        return { user: null, unavailable: false };
       }
       const row: any = Array.isArray(data) ? data[0] : data;
       if (!row) {
         profileCache = { user: null, at: Date.now() };
-        return null;
+        return { user: null, unavailable: false };
       }
       const user = {
         id: row.id,
@@ -249,10 +279,10 @@ export async function fetchMyProfile(options?: { force?: boolean }): Promise<Use
         auth_user_id: row.auth_user_id,
       } as User;
       profileCache = { user, at: Date.now() };
-      return user;
-    } catch {
-      profileCache = { user: null, at: Date.now() };
-      return null;
+      return { user, unavailable: false };
+    } catch (err) {
+      if (isUnavailableError(err)) return { user: null, unavailable: true };
+      return { user: null, unavailable: true };
     }
   })();
 
@@ -262,14 +292,25 @@ export async function fetchMyProfile(options?: { force?: boolean }): Promise<Use
   return profileInFlight;
 }
 
-export async function getServerSessionAsync(): Promise<Session | null> {
+export async function fetchMyProfile(options?: { force?: boolean }): Promise<User | null> {
+  return (await fetchMyProfileDetailed(options)).user;
+}
+
+export async function getServerSessionInfo(): Promise<{ session: Session | null; unavailable: boolean }> {
   try {
-    if (!isConfigured()) return null;
-    const { data } = await supabase.auth.getSession();
-    return data.session ?? null;
-  } catch {
-    return null;
+    if (!isConfigured()) return { session: null, unavailable: false };
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      return { session: data?.session ?? null, unavailable: isUnavailableError(error) };
+    }
+    return { session: data.session ?? null, unavailable: false };
+  } catch (err) {
+    return { session: null, unavailable: isUnavailableError(err) };
   }
+}
+
+export async function getServerSessionAsync(): Promise<Session | null> {
+  return (await getServerSessionInfo()).session;
 }
 
 export async function signOutServer(): Promise<void> {
