@@ -346,3 +346,177 @@ button.vap-tab { font-size: 13px; font-weight: 900; }
 .vap-week__d.has { background: linear-gradient(180deg, color-mix(in srgb, var(--d-tone) 30%, var(--app-card)), var(--app-card) 78%); border-color: color-mix(in srgb, var(--d-tone) 45%, var(--app-border)); }
 .vap-week__d.is-today { outline: 2px solid var(--d-tone); }
 .vap-week__d .vap-week__p { color: color-mix(in srgb, var(--d-tone) 75%, var(--app-text)); }
+
+/* ================= تصميم صفحة الزيارات الجديد — بادئة vgp- (خاص بـ VisitAreaPlan) ================= */
+.vgp {
+  --vgp-blue: #2563eb; --vgp-teal: #0d9488; --vgp-green: #16a34a; --vgp-amber: #d97706;
+  --vgp-rose: #e11d48; --vgp-violet: #7c3aed; --vgp-indigo: #4f46e5; --vgp-cyan: #0e7490;
+  display: flex; flex-direction: column; gap: 14px;
+  background: transparent; color: var(--app-text, #0f172a); border: 0; padding: 0;
+  font-family: var(--app-font, inherit);
+}
+.vgp, .vgp * { box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.vgp input, .vgp select, .vgp button, .vgp a { font-family: inherit; }
+
+/* التوب بار */
+.vgp-top {
+  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 55%, #0d9488 100%);
+  color: #fff; border-radius: 22px; padding: 18px 20px;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  box-shadow: 0 10px 30px rgba(29, 78, 216, .25);
+}
+.vgp-top__icon { width: 52px; height: 52px; border-radius: 16px; background: rgba(255,255,255,.18); display: grid; place-items: center; font-size: 25px; flex: 0 0 auto; }
+.vgp-top__txt { min-width: 0; }
+.vgp-top__title { font-size: 22px; font-weight: 900; line-height: 1.3; }
+.vgp-top__sub { font-size: 13px; font-weight: 700; opacity: .9; margin-top: 2px; }
+.vgp-top__spacer { flex: 1; }
+.vgp-pill {
+  display: inline-flex; align-items: center; gap: 8px; height: 40px;
+  background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28);
+  border-radius: 12px; padding: 0 13px; font-size: 13px; font-weight: 800; color: #fff;
+}
+.vgp-pill--date { background: #fff; color: #1d4ed8; border: 0; cursor: pointer; }
+.vgp-pill--btn { background: #fff; color: #1d4ed8; border: 0; cursor: pointer; transition: transform .12s; }
+.vgp-pill--btn:active { transform: scale(.96); }
+
+/* بطاقات بالأبيض */
+.vgp-panel { background: var(--app-card, #fff); border-radius: 20px; padding: 18px; border: 1px solid var(--app-border, #e2e8f0); box-shadow: 0 6px 20px rgba(15,23,42,.06); }
+.vgp-panel__head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.vgp-dot { width: 10px; height: 10px; border-radius: 99px; background: var(--vgp-teal); flex: 0 0 auto; }
+.vgp-panel__head h3 { font-size: 16px; font-weight: 800; margin: 0; color: var(--app-text, #0f172a); }
+.vgp-panel__head small { color: var(--app-text-muted, #64748b); font-size: 12px; font-weight: 600; }
+
+/* فورم التكليف */
+.vgp-form { display: grid; grid-template-columns: 1.2fr 1.1fr 1.1fr 1.3fr auto; gap: 10px; align-items: end; }
+.vgp-field { min-width: 0; }
+.vgp-field label { display: block; font-size: 11px; font-weight: 800; color: var(--app-text-muted, #64748b); margin-bottom: 5px; }
+.vgp-field select, .vgp-field input {
+  width: 100%; min-width: 0; height: 44px; font-size: 13px; font-weight: 700; color: var(--app-text, #0f172a);
+  background: color-mix(in srgb, var(--app-text, #0f172a) 4%, var(--app-card, #fff));
+  border: 1.5px solid var(--app-border, #e2e8f0); border-radius: 12px; padding: 0 12px; outline: none;
+}
+.vgp-field select:focus, .vgp-field input:focus { border-color: var(--vgp-blue); background: var(--app-card, #fff); box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+.vgp-btn {
+  font-weight: 800; font-size: 13px; border: 0; cursor: pointer; border-radius: 12px; height: 44px; padding: 0 20px; color: #fff;
+  background: linear-gradient(135deg, #2563eb, #0d9488); box-shadow: 0 6px 14px rgba(37,99,235,.3);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+  transition: transform .12s;
+}
+.vgp-btn:active { transform: scale(.97); }
+.vgp-btn:disabled { opacity: .45; cursor: not-allowed; }
+.vgp-weekly { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.vgp-weekly__t { font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; color: var(--app-text, #0f172a); }
+.vgp-weekly__t input { width: 16px; height: 16px; accent-color: var(--vgp-teal); }
+.vgp-days { display: flex; gap: 6px; flex-wrap: wrap; }
+.vgp-day { border: 1.5px solid var(--app-border, #e2e8f0); background: var(--app-card, #fff); color: var(--app-text-muted, #475569); border-radius: 99px; padding: 5px 13px; font-size: 12px; font-weight: 800; cursor: pointer; }
+.vgp-day.is-on { background: color-mix(in srgb, #14b8a6 18%, var(--app-card, #fff)); border-color: #14b8a6; color: color-mix(in srgb, #0f766e 80%, var(--app-text, #0f172a)); }
+.vgp-hint { margin-top: 10px; background: color-mix(in srgb, var(--vgp-blue) 8%, var(--app-card, #fff)); border: 1px dashed color-mix(in srgb, var(--vgp-blue) 45%, var(--app-card, #fff)); color: color-mix(in srgb, var(--vgp-blue) 80%, var(--app-text, #0f172a)); font-size: 12.5px; font-weight: 700; border-radius: 12px; padding: 9px 12px; }
+
+/* شريط أرقام المندوب */
+.vgp-band { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.vgp-stat { background: var(--app-card, #fff); border-radius: 18px; padding: 16px; border: 1px solid var(--app-border, #e2e8f0); box-shadow: 0 4px 14px rgba(15,23,42,.05); position: relative; overflow: hidden; }
+.vgp-stat::before { content: ''; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; width: 5px; background: var(--tone, var(--vgp-blue)); }
+.vgp-stat b { display: block; font-size: 28px; font-weight: 900; line-height: 1.1; color: var(--tone, var(--vgp-blue)); }
+.vgp-stat span { font-size: 12.5px; font-weight: 700; color: var(--app-text-muted, #64748b); }
+.vgp-stat--blue { --tone: var(--vgp-blue); }
+.vgp-stat--green { --tone: var(--vgp-green); }
+.vgp-stat--amber { --tone: var(--vgp-amber); }
+.vgp-stat--rose { --tone: var(--vgp-rose); }
+
+/* جدول الأسبوع */
+.vgp-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.vgp-dayc { background: var(--app-card, #fff); border: 1.5px solid var(--app-border, #e2e8f0); border-radius: 14px; padding: 10px 8px; text-align: center; min-height: 88px; }
+.vgp-dayc.is-today { border-color: var(--vgp-blue); background: color-mix(in srgb, var(--vgp-blue) 8%, var(--app-card, #fff)); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+.vgp-dayc__n { font-size: 12.5px; font-weight: 900; color: var(--app-text, #0f172a); }
+.vgp-dayc__dt { font-size: 10.5px; color: var(--app-text-muted, #64748b); font-weight: 700; margin-bottom: 6px; }
+.vgp-dayc__p { font-size: 11px; font-weight: 800; background: color-mix(in srgb, var(--vgp-blue) 14%, var(--app-card, #fff)); color: color-mix(in srgb, var(--vgp-blue) 80%, var(--app-text, #0f172a)); border-radius: 8px; padding: 4px 5px; margin-top: 4px; }
+.vgp-dayc__e { color: var(--app-text-muted, #94a3b8); opacity: .6; font-weight: 900; }
+
+/* كارت التكليف */
+.vgp-plan { background: var(--app-card, #fff); border-radius: 20px; border: 1px solid var(--app-border, #e2e8f0); box-shadow: 0 6px 20px rgba(15,23,42,.06); overflow: hidden; }
+.vgp-planhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 18px; background: linear-gradient(135deg, color-mix(in srgb, var(--vgp-blue) 8%, var(--app-card, #fff)), color-mix(in srgb, #14b8a6 10%, var(--app-card, #fff))); border-bottom: 1px solid var(--app-border, #e2e8f0); }
+.vgp-gov { font-size: 17px; font-weight: 900; color: color-mix(in srgb, #1e3a8a 70%, var(--app-text, #0f172a)); display: inline-flex; align-items: center; gap: 6px; }
+.vgp-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 800; border-radius: 99px; padding: 3px 9px; background: color-mix(in srgb, var(--app-text, #0f172a) 7%, var(--app-card, #fff)); color: var(--app-text-muted, #475569); border: 1px solid var(--app-border, #e2e8f0); }
+.vgp-tag--ok { background: color-mix(in srgb, var(--vgp-green) 14%, var(--app-card, #fff)); color: color-mix(in srgb, #15803d 80%, var(--app-text, #0f172a)); border-color: color-mix(in srgb, var(--vgp-green) 40%, var(--app-card, #fff)); }
+.vgp-tag--warn { background: color-mix(in srgb, var(--vgp-amber) 14%, var(--app-card, #fff)); color: color-mix(in srgb, #b45309 80%, var(--app-text, #0f172a)); border-color: color-mix(in srgb, var(--vgp-amber) 40%, var(--app-card, #fff)); }
+.vgp-tag--risk { background: color-mix(in srgb, var(--vgp-rose) 14%, var(--app-card, #fff)); color: color-mix(in srgb, #be123c 80%, var(--app-text, #0f172a)); border-color: color-mix(in srgb, var(--vgp-rose) 40%, var(--app-card, #fff)); }
+button.vgp-tag { cursor: pointer; }
+button.vgp-tag:disabled { opacity: .6; cursor: wait; }
+.vgp-rep { font-size: 12.5px; font-weight: 800; color: var(--app-text-muted, #475569); background: var(--app-card, #fff); border: 1px solid var(--app-border, #e2e8f0); border-radius: 99px; padding: 4px 11px; }
+.vgp-prog { flex: 1; min-width: 190px; display: flex; align-items: center; gap: 9px; }
+.vgp-bar { flex: 1; height: 9px; background: var(--app-border, #e2e8f0); border-radius: 99px; overflow: hidden; }
+.vgp-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #2563eb, #0d9488); }
+.vgp-pct { font-size: 12px; font-weight: 900; color: var(--app-text-muted, #334155); white-space: nowrap; }
+.vgp-del { border: 0; background: color-mix(in srgb, var(--vgp-rose) 12%, var(--app-card, #fff)); color: #dc2626; width: 34px; height: 34px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.vgp-note { margin: 12px 18px 0; background: color-mix(in srgb, var(--vgp-amber) 10%, var(--app-card, #fff)); border: 1px solid color-mix(in srgb, var(--vgp-amber) 35%, var(--app-card, #fff)); color: color-mix(in srgb, #92400e 80%, var(--app-text, #0f172a)); font-size: 12.5px; font-weight: 700; border-radius: 12px; padding: 9px 12px; }
+
+/* كروت العملاء */
+.vgp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 16px 18px 18px; }
+.vgp-cust { --tone: var(--vgp-blue); border: 1.5px solid var(--app-border, #e2e8f0); border-radius: 16px; padding: 13px; background: var(--app-card, #fff); display: flex; flex-direction: column; gap: 9px; border-top: 4px solid var(--tone); }
+.vgp-cust--high { --tone: var(--vgp-rose); }
+.vgp-cust--mid { --tone: var(--vgp-amber); }
+.vgp-cust--low { --tone: var(--vgp-blue); }
+.vgp-cust--done { --tone: var(--vgp-green); background: color-mix(in srgb, var(--vgp-green) 6%, var(--app-card, #fff)); }
+.vgp-cust__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.vgp-cust__name { font-size: 14px; font-weight: 900; line-height: 1.35; color: var(--app-text, #0f172a); }
+.vgp-prio { font-size: 10.5px; font-weight: 900; border-radius: 99px; padding: 3px 9px; white-space: nowrap; }
+.vgp-prio--high { background: color-mix(in srgb, var(--vgp-rose) 14%, var(--app-card, #fff)); color: color-mix(in srgb, #be123c 80%, var(--app-text, #0f172a)); }
+.vgp-prio--mid { background: color-mix(in srgb, var(--vgp-amber) 16%, var(--app-card, #fff)); color: color-mix(in srgb, #b45309 80%, var(--app-text, #0f172a)); }
+.vgp-prio--low { background: color-mix(in srgb, var(--vgp-blue) 14%, var(--app-card, #fff)); color: color-mix(in srgb, #1d4ed8 80%, var(--app-text, #0f172a)); }
+.vgp-prio--done { background: color-mix(in srgb, var(--vgp-green) 14%, var(--app-card, #fff)); color: color-mix(in srgb, #15803d 80%, var(--app-text, #0f172a)); }
+.vgp-cust__meta { font-size: 11px; font-weight: 700; color: var(--app-text-muted, #64748b); }
+.vgp-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.vgp-fact { border-radius: 10px; padding: 7px 4px; text-align: center; display: flex; flex-direction: column; gap: 1px; background: color-mix(in srgb, var(--app-text, #0f172a) 4%, var(--app-card, #fff)); }
+.vgp-fact b { display: block; font-size: 15px; font-weight: 900; line-height: 1.25; }
+.vgp-fact span { font-size: 9.5px; font-weight: 800; color: var(--app-text-muted, #64748b); }
+.vgp-fact--bal { background: color-mix(in srgb, var(--vgp-rose) 9%, var(--app-card, #fff)); }
+.vgp-fact--bal b { color: color-mix(in srgb, var(--vgp-rose) 80%, var(--app-text, #0f172a)); }
+.vgp-fact--month { background: color-mix(in srgb, var(--vgp-indigo) 9%, var(--app-card, #fff)); }
+.vgp-fact--month b { color: color-mix(in srgb, var(--vgp-indigo) 80%, var(--app-text, #0f172a)); }
+.vgp-fact--days { background: color-mix(in srgb, var(--vgp-cyan) 9%, var(--app-card, #fff)); }
+.vgp-fact--days b { color: color-mix(in srgb, var(--vgp-cyan) 80%, var(--app-text, #0f172a)); }
+.vgp-tags { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.vgp-reasons { display: flex; gap: 5px; flex-wrap: wrap; }
+.vgp-reason { border: 1.5px solid var(--app-border, #e2e8f0); background: var(--app-card, #fff); color: var(--app-text-muted, #334155); font-size: 11px; font-weight: 800; border-radius: 99px; padding: 5px 10px; cursor: pointer; transition: transform .1s; }
+.vgp-reason:active { transform: scale(.96); }
+.vgp-reason--collection { background: color-mix(in srgb, var(--vgp-green) 10%, var(--app-card, #fff)); border-color: color-mix(in srgb, var(--vgp-green) 40%, var(--app-card, #fff)); color: color-mix(in srgb, #047857 80%, var(--app-text, #0f172a)); }
+.vgp-reason--order { background: color-mix(in srgb, var(--vgp-blue) 10%, var(--app-card, #fff)); border-color: color-mix(in srgb, var(--vgp-blue) 40%, var(--app-card, #fff)); color: color-mix(in srgb, #1d4ed8 80%, var(--app-text, #0f172a)); }
+.vgp-reason--followup { background: color-mix(in srgb, var(--vgp-violet) 10%, var(--app-card, #fff)); border-color: color-mix(in srgb, var(--vgp-violet) 40%, var(--app-card, #fff)); color: color-mix(in srgb, #6d28d9 80%, var(--app-text, #0f172a)); }
+.vgp-reason--return { background: color-mix(in srgb, var(--vgp-rose) 10%, var(--app-card, #fff)); border-color: color-mix(in srgb, var(--vgp-rose) 40%, var(--app-card, #fff)); color: color-mix(in srgb, #be123c 80%, var(--app-text, #0f172a)); }
+.vgp-reason--absent { background: color-mix(in srgb, var(--vgp-amber) 10%, var(--app-card, #fff)); border-color: color-mix(in srgb, var(--vgp-amber) 40%, var(--app-card, #fff)); color: color-mix(in srgb, #b45309 80%, var(--app-text, #0f172a)); }
+.vgp-reason.is-on { background: var(--vgp-blue); border-color: var(--vgp-blue); color: #fff; }
+.vgp-bottom { display: flex; align-items: center; justify-content: space-between; gap: 6px; border-top: 1px dashed var(--app-border, #e2e8f0); padding-top: 9px; margin-top: auto; }
+.vgp-link { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 900; color: var(--vgp-blue); text-decoration: none; }
+.vgp-full { border: 0; background: #1e293b; color: #fff; font-size: 11.5px; font-weight: 800; border-radius: 10px; padding: 8px 14px; cursor: pointer; margin-inline-start: auto; transition: transform .1s; }
+.vgp-full:active { transform: scale(.96); }
+html.dark .vgp-full { background: #e2e8f0; color: #0f172a; }
+.vgp-more { grid-column: 1 / -1; text-align: center; padding: 0 18px 18px; }
+.vgp-more button { font-size: 13px; font-weight: 800; color: color-mix(in srgb, var(--vgp-blue) 85%, var(--app-text, #0f172a)); background: color-mix(in srgb, var(--vgp-blue) 8%, var(--app-card, #fff)); border: 1.5px solid color-mix(in srgb, var(--vgp-blue) 30%, var(--app-card, #fff)); border-radius: 12px; padding: 9px 22px; cursor: pointer; }
+.vgp-empty { padding: 14px; text-align: center; font-size: 12.5px; font-weight: 800; color: var(--app-text-muted, #64748b); }
+.vgp-err { padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--vgp-rose) 10%, var(--app-card, #fff)); border: 1px solid color-mix(in srgb, var(--vgp-rose) 30%, var(--app-card, #fff)); font-size: 12px; font-weight: 800; color: #be123c; }
+
+/* قائمة زيارات اليوم */
+.vgp-visits { display: flex; flex-direction: column; gap: 8px; padding: 14px 18px 18px; }
+.vgp-visit { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 14px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 14px; background: var(--app-card, #fff); flex-wrap: wrap; }
+.vgp-visit__n b { font-size: 13.5px; font-weight: 900; display: block; color: var(--app-text, #0f172a); }
+.vgp-visit__n span { font-size: 11.5px; color: var(--app-text-muted, #64748b); font-weight: 700; }
+
+@media (max-width: 1100px) { .vgp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) {
+  .vgp-form { grid-template-columns: 1fr 1fr; }
+  .vgp-band { grid-template-columns: 1fr 1fr; }
+  .vgp-week { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .vgp-top { padding: 14px 16px; border-radius: 18px; }
+  .vgp-top__title { font-size: 18px; }
+  .vgp-top__spacer { display: none; }
+  .vgp-pill { flex: 1 1 auto; justify-content: center; }
+  .vgp-form { grid-template-columns: 1fr; }
+  .vgp-grid { grid-template-columns: 1fr; padding: 12px; }
+  .vgp-planhead { padding: 12px; }
+  .vgp-prog { flex: 1 1 100%; min-width: 0; }
+  .vgp-week { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vgp-stat b { font-size: 22px; }
+  .vgp-visits { padding: 12px; }
+}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { MapPin, Phone, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { MapPin, Phone, Plus, RefreshCw, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../services/supabaseService';
 import { normalizeArabicText } from '../services/arabicMatchingService';
@@ -299,7 +299,6 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
 
   const customersOfPlan = useCallback(
     (p: AreaPlan): Customer[] => {
-      const g = normalizeArabicText(p.governorate);
       const r = p.region ? normalizeArabicText(p.region) : '';
       const repUser = (users || []).find((u) => u.id === p.rep_id);
       const repName = normalizeArabicText(p.rep_name || repUser?.name || '');
@@ -341,7 +340,6 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
     });
     return Array.from(units.values()).map((u) => {
       const repN = normalizeArabicText(u.rep);
-      const g = normalizeArabicText(u.c?.governorate || '');
       const r = normalizeArabicText(u.c?.region || '');
       const planned = plans.some((p) => {
         const pn = normalizeArabicText(p.rep_name || (users || []).find((x) => x.id === p.rep_id)?.name || '');
@@ -525,59 +523,82 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
   if (!isManager && !isRep) return null;
 
   return (
-    <section className="vap" dir="rtl" aria-label="خطة المنطقة اليومية">
-      <div className="vap__head">
-        <div>
-          <div className="vap__title">{isRep ? 'خطتي اليوم' : 'خطة المناطق اليومية'}</div>
-          <div className="vap__sub">
+    <section className="vgp" dir="rtl" aria-label="خطة المنطقة اليومية">
+      {/* التوب بار */}
+      <div className="vgp-top">
+        <div className="vgp-top__icon" aria-hidden="true">🗺️</div>
+        <div className="vgp-top__txt">
+          <div className="vgp-top__title">{isRep ? 'خطتي اليوم' : 'خطة المناطق اليومية'}</div>
+          <div className="vgp-top__sub">
             {isRep ? 'عملاء المنطقة اللي اتحددت لك، مع سبب الزيارة.' : 'حدد لكل مندوب المحافظة اللي هيزورها.'}
           </div>
         </div>
-        <input type="date" className="vap__date" value={date} onChange={(e) => setDate(e.target.value || todayStr)} aria-label="تاريخ الخطة" />
-        <button type="button" className="vap-btn vap-btn--ghost" onClick={load} aria-label="تحديث الخطة">
-          <RefreshCw className="w-3.5 h-3.5 inline-block ml-1" aria-hidden="true" />
+        <div className="vgp-top__spacer" />
+        <input type="date" className="vgp-pill vgp-pill--date" value={date} onChange={(e) => setDate(e.target.value || todayStr)} aria-label="تاريخ الخطة" />
+        <button type="button" className="vgp-pill vgp-pill--btn" onClick={load} aria-label="تحديث الخطة">
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
           تحديث
         </button>
       </div>
 
-      {error && <div className="vap__err">{error}</div>}
+      {error && <div className="vgp-err">{error}</div>}
 
+      {/* بطاقة التكليف */}
       {isManager && (
-        <div className="vap__form">
-          <select value={repId} onChange={(e) => setRepId(e.target.value)} aria-label="المندوب">
-            <option value="">اختر المندوب</option>
-            {repOptions.map((u) => (
-              <option key={u.id} value={u.id}>{u.name}</option>
-            ))}
-          </select>
-          <select value={gov} onChange={(e) => { setGov(e.target.value); setRegion(''); }} aria-label="المحافظة">
-            <option value="">{repId ? 'محافظات المندوب' : 'اختر المحافظة'}</option>
-            {govOptions.map((g) => (
-              <option key={g.name} value={g.name}>{g.name} ({g.count} عميل)</option>
-            ))}
-          </select>
-          <select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="المنطقة" disabled={!gov}>
-            <option value="">كل مناطق المحافظة</option>
-            {regionOptions.map((r) => (
-              <option key={r.name} value={r.name}>{r.name} ({r.count} عميل)</option>
-            ))}
-          </select>
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة للمندوب (اختياري)" aria-label="ملاحظة" />
-          <button type="button" className="vap-btn" onClick={addPlan} disabled={!repId || !gov || saving}>
-            <Plus className="w-3.5 h-3.5 inline-block ml-1" aria-hidden="true" />
-            {saving ? 'جارٍ الحفظ…' : 'تكليف'}
-          </button>
-          <div className="vap-weekly" style={{ gridColumn: '1 / -1' }}>
-            <label className="vap-weekly__t">
+        <div className="vgp-panel">
+          <div className="vgp-panel__head">
+            <span className="vgp-dot" aria-hidden="true" />
+            <h3>كلّف مندوب بمنطقة</h3>
+            <small>اختار المندوب، وبعدها المحافظة والمنطقة</small>
+          </div>
+          <div className="vgp-form">
+            <div className="vgp-field">
+              <label htmlFor="vgp-rep">المندوب</label>
+              <select id="vgp-rep" value={repId} onChange={(e) => setRepId(e.target.value)} aria-label="المندوب">
+                <option value="">اختر المندوب</option>
+                {repOptions.map((u) => (
+                  <option key={u.id} value={u.id}>{u.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="vgp-field">
+              <label htmlFor="vgp-gov">المحافظة</label>
+              <select id="vgp-gov" value={gov} onChange={(e) => { setGov(e.target.value); setRegion(''); }} aria-label="المحافظة">
+                <option value="">{repId ? 'محافظات المندوب' : 'اختر المحافظة'}</option>
+                {govOptions.map((g) => (
+                  <option key={g.name} value={g.name}>{g.name} ({g.count} عميل)</option>
+                ))}
+              </select>
+            </div>
+            <div className="vgp-field">
+              <label htmlFor="vgp-region">المنطقة</label>
+              <select id="vgp-region" value={region} onChange={(e) => setRegion(e.target.value)} aria-label="المنطقة" disabled={!gov}>
+                <option value="">كل مناطق المحافظة</option>
+                {regionOptions.map((r) => (
+                  <option key={r.name} value={r.name}>{r.name} ({r.count} عميل)</option>
+                ))}
+              </select>
+            </div>
+            <div className="vgp-field">
+              <label htmlFor="vgp-note">ملاحظة للمندوب (اختياري)</label>
+              <input id="vgp-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة للمندوب (اختياري)" aria-label="ملاحظة" />
+            </div>
+            <button type="button" className="vgp-btn" onClick={addPlan} disabled={!repId || !gov || saving}>
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              {saving ? 'جارٍ الحفظ…' : 'تكليف'}
+            </button>
+          </div>
+          <div className="vgp-weekly">
+            <label className="vgp-weekly__t">
               <input type="checkbox" checked={weekly} onChange={(e) => setWeekly(e.target.checked)} /> ثابت كل أسبوع
             </label>
             {weekly && (
-              <div className="vap-weekly__days" role="group" aria-label="أيام الأسبوع">
+              <div className="vgp-days" role="group" aria-label="أيام الأسبوع">
                 {DAYS.map((x) => (
                   <button
                     type="button"
                     key={x.d}
-                    className={`vap-reason${days.includes(x.d) ? ' is-on' : ''}`}
+                    className={`vgp-day${days.includes(x.d) ? ' is-on' : ''}`}
                     onClick={() => setDays((p) => (p.includes(x.d) ? p.filter((y) => y !== x.d) : [...p, x.d]))}
                   >
                     {x.l}
@@ -586,7 +607,7 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
               </div>
             )}
           </div>
-          <div className="vap__sub" style={{ gridColumn: '1 / -1' }}>
+          <div className="vgp-hint">
             {repId && govOptions.length === 0
               ? 'المندوب ده ماعندوش عملاء ليهم محافظة مسجلة.'
               : gov
@@ -598,69 +619,79 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
         </div>
       )}
 
+      {/* أرقام المندوب */}
       {isRep && myPlans.length > 0 && (
-        <div className="vap-band">
-          <div className="vap-band__c vap-band__c--blue"><b>{todayStats.total}</b><span>عميل في خطتك</span></div>
-          <div className="vap-band__c vap-band__c--green"><b>{todayStats.done}</b><span>تمت زيارتهم</span></div>
-          <div className="vap-band__c vap-band__c--amber"><b>{todayStats.total - todayStats.done}</b><span>باقية</span></div>
-          <div className="vap-band__c vap-band__c--rose"><b>{Math.round(todayStats.due).toLocaleString('en-US')}</b><span>مستحق تحصيله (ج.م)</span></div>
+        <div className="vgp-band">
+          <div className="vgp-stat vgp-stat--blue"><b>{todayStats.total}</b><span>عميل في خطتك</span></div>
+          <div className="vgp-stat vgp-stat--green"><b>{todayStats.done}</b><span>تمت زيارتهم</span></div>
+          <div className="vgp-stat vgp-stat--amber"><b>{todayStats.total - todayStats.done}</b><span>باقية</span></div>
+          <div className="vgp-stat vgp-stat--rose"><b>{Math.round(todayStats.due).toLocaleString('en-US')}</b><span>مستحق تحصيله (ج.م)</span></div>
         </div>
       )}
 
+      {/* جدول الأسبوع */}
       {isRep && (
-        <div className="vap-week" aria-label="جدول الأسبوع">
-          {weekRows.map((r, i) => (
-            <div className={`vap-week__d${i === 0 ? ' is-today' : ''}${r.items.length ? ' has' : ''}`} key={r.iso}>
-              <div className="vap-week__n">{r.label}</div>
-              <div className="vap-week__dt">{r.iso.slice(5)}</div>
-              {r.items.length === 0 ? (
-                <div className="vap-week__e">—</div>
-              ) : (
-                r.items.map((p) => (
-                  <div className="vap-week__p" key={p.id}>{p.governorate}{p.region ? ` • ${p.region}` : ''}</div>
-                ))
-              )}
-            </div>
-          ))}
+        <div className="vgp-panel">
+          <div className="vgp-panel__head">
+            <span className="vgp-dot" aria-hidden="true" />
+            <h3>جدول الأسبوع</h3>
+          </div>
+          <div className="vgp-week" aria-label="جدول الأسبوع">
+            {weekRows.map((r, i) => (
+              <div className={`vgp-dayc${i === 0 ? ' is-today' : ''}${r.items.length ? ' has' : ''}`} key={r.iso}>
+                <div className="vgp-dayc__n">{r.label}</div>
+                <div className="vgp-dayc__dt">{r.iso.slice(5)}</div>
+                {r.items.length === 0 ? (
+                  <div className="vgp-dayc__e">—</div>
+                ) : (
+                  r.items.map((p) => (
+                    <div className="vgp-dayc__p" key={p.id}>{p.governorate}{p.region ? ` • ${p.region}` : ''}</div>
+                  ))
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
-      {loading && myPlans.length === 0 && <div className="vap__empty">جارٍ تحميل الخطة…</div>}
+      {loading && myPlans.length === 0 && <div className="vgp-empty">جارٍ تحميل الخطة…</div>}
       {!loading && myPlans.length === 0 && !error && (
-        <div className="vap__empty">
-          {isRep ? 'مفيش منطقة متحددة لك في اليوم ده. اسأل المشرف.' : 'مفيش تكليفات في اليوم ده.'}
+        <div className="vgp-panel">
+          <div className="vgp-empty">
+            {isRep ? 'مفيش منطقة متحددة لك في اليوم ده. اسأل المشرف.' : 'مفيش تكليفات في اليوم ده.'}
+          </div>
         </div>
       )}
 
+      {/* كارت التكليف + كروت العملاء */}
       {myPlans.map((p) => {
         const list = customersOfPlan(p);
         const done = list.filter((c) => doneOf(c)).length;
         const pct = list.length ? Math.round((done / list.length) * 100) : 0;
         const limit = limits[p.id] || PAGE;
         return (
-          <div className="vap__plan" key={p.id}>
-            <div className="vap__planhead">
-              <MapPin className="w-4 h-4" aria-hidden="true" />
-              <span className="vap__gov">{p.governorate}{p.region ? ` — ${p.region}` : ''}</span>
-              {p.recurring && <span className="vap-tag vap-tag--ok">كل {(p.weekdays || []).map(dayName).join(' و ')}</span>}
-              {!isRep && <span className="vap__rep">المندوب: {p.rep_name}</span>}
-              <div className="vap__prog">
-                <div className="vap__bar"><div className="vap__fill" style={{ width: `${pct}%` }} /></div>
-                <div className="vap__pct">{done} من {list.length} عميل ({pct}%)</div>
+          <div className="vgp-plan" key={p.id}>
+            <div className="vgp-planhead">
+              <span className="vgp-gov"><MapPin size={16} aria-hidden="true" /> {p.governorate}{p.region ? ` — ${p.region}` : ''}</span>
+              {p.recurring && <span className="vgp-tag vgp-tag--ok">كل {(p.weekdays || []).map(dayName).join(' و ')}</span>}
+              {!isRep && <span className="vgp-rep">المندوب: {p.rep_name}</span>}
+              <div className="vgp-prog">
+                <div className="vgp-bar"><div className="vgp-fill" style={{ width: `${pct}%` }} /></div>
+                <span className="vgp-pct">{done} من {list.length} عميل ({pct}%)</span>
               </div>
               {isManager && (
-                <button type="button" className="vap-btn vap-btn--danger" onClick={() => removePlan(p.id)} aria-label="حذف التكليف" title={p.recurring ? 'يحذف الجدول الأسبوعي كله' : undefined}>
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <button type="button" className="vgp-del" onClick={() => removePlan(p.id)} aria-label="حذف التكليف" title={p.recurring ? 'يحذف الجدول الأسبوعي كله' : undefined}>
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               )}
             </div>
-            {p.note && <div className="vap__note">{p.note}{p.assigned_by_name ? ` — ${p.assigned_by_name}` : ''}</div>}
+            {p.note && <div className="vgp-note">{p.note}{p.assigned_by_name ? ` — ${p.assigned_by_name}` : ''}</div>}
 
             {list.length === 0 ? (
-              <div className="vap__empty">مفيش عملاء ليهم محافظة "{p.governorate}" على المندوب ده.</div>
+              <div className="vgp-empty">مفيش عملاء ليهم محافظة "{p.governorate}" على المندوب ده.</div>
             ) : isRep ? (
               <>
-                <div className="vap__grid">
+                <div className="vgp-grid">
                   {[...list]
                     .map((c) => ({ c, v: doneOf(c), info: smartInfo(c) }))
                     .sort((x, y) => (x.v ? 1 : 0) - (y.v ? 1 : 0) || y.info.score - x.info.score)
@@ -670,42 +701,42 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
                       const pinned = typeof c.latitude === 'number' && typeof c.longitude === 'number';
                       const geo = v ? geoStatusBadgeMeta(v.geoVerification?.status) : null;
                       return (
-                        <div className={`vap-card vap-card--${v ? 'done' : info.level}`} key={c.id}>
-                          <div className="vap-card__top">
-                            <div className="vap-card__name">{c.storeName || c.name}</div>
+                        <div className={`vgp-cust vgp-cust--${v ? 'done' : info.level}`} key={c.id}>
+                          <div className="vgp-cust__top">
+                            <div className="vgp-cust__name">{c.storeName || c.name}</div>
                             {!v && (
-                              <span className={`vap-prio vap-prio--${info.level}`}>
+                              <span className={`vgp-prio vgp-prio--${info.level}`}>
                                 {info.level === 'high' ? 'أولوية عالية' : info.level === 'mid' ? 'متوسطة' : 'عادية'}
                               </span>
                             )}
-                            {v && <span className="vap-prio vap-prio--done">تمت</span>}
+                            {v && <span className="vgp-prio vgp-prio--done">تمت</span>}
                           </div>
-                          <div className="vap-card__meta">
+                          <div className="vgp-cust__meta">
                             {c.code}{c.region ? ` • ${c.region}` : ''}{c.tier ? ` • ${c.tier}` : ''}
                           </div>
-                          <div className="vap-facts">
-                            <div className="vap-fact vap-fact--bal">
+                          <div className="vgp-facts">
+                            <div className="vgp-fact vgp-fact--bal">
                               <b>{info.bal > 0 ? Math.round(info.bal).toLocaleString('en-US') : '0'}</b>
                               <span>مستحق (ج.م)</span>
                             </div>
-                            <div className="vap-fact vap-fact--month">
+                            <div className="vgp-fact vgp-fact--month">
                               <b>{monthCount(c)}</b>
                               <span>زيارة هذا الشهر</span>
                             </div>
-                            <div className="vap-fact vap-fact--days">
+                            <div className="vgp-fact vgp-fact--days">
                               <b>{info.days === null ? '—' : info.days}</b>
                               <span>{info.days === null ? 'لم يُزر' : 'يوم من آخر زيارة'}</span>
                             </div>
                           </div>
-                          <div className="vap-tags">
+                          <div className="vgp-tags">
                             {pinned ? (
-                              <span className={`vap-tag ${c.locationLocked ? 'vap-tag--ok' : ''}`}>
+                              <span className={`vgp-tag ${c.locationLocked ? 'vgp-tag--ok' : ''}`}>
                                 {c.locationLocked ? 'موقع معتمد' : 'موقع مثبّت'}
                               </span>
                             ) : !(c.locationLocked && !canManageLocationLock(role)) ? (
                               <button
                                 type="button"
-                                className="vap-tag vap-tag--warn cursor-pointer"
+                                className="vgp-tag vgp-tag--warn"
                                 disabled={pinningFor === c.id}
                                 onClick={() => void pinCustomerLocation(c)}
                                 title="تثبيت موقع العميل اختياري — من الكرت مباشرة من غير نموذج"
@@ -713,10 +744,10 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
                                 <MapPin size={11} /> {pinningFor === c.id ? 'جاري التحديد…' : 'تثبيت موقع'}
                               </button>
                             ) : (
-                              <span className="vap-tag vap-tag--warn">موقع غير مثبّت</span>
+                              <span className="vgp-tag vgp-tag--warn">موقع غير مثبّت</span>
                             )}
                             {geo && (
-                              <span className={`vap-tag ${geo.tone === 'ok' ? 'vap-tag--ok' : geo.tone === 'risk' ? 'vap-tag--risk' : geo.tone === 'warn' ? 'vap-tag--warn' : ''}`}>
+                              <span className={`vgp-tag ${geo.tone === 'ok' ? 'vgp-tag--ok' : geo.tone === 'risk' ? 'vgp-tag--risk' : geo.tone === 'warn' ? 'vgp-tag--warn' : ''}`}>
                                 {geo.label}
                               </span>
                             )}
@@ -727,15 +758,15 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
                             </div>
                           )}
                           {v ? (
-                            <div className="vap-card__meta">اتزار النهارده ({v.type})</div>
+                            <div className="vgp-cust__meta">اتزار النهارده ({v.type})</div>
                           ) : (
                             <>
-                              <div className="vap-reasons" role="group" aria-label="إجراء سريع">
+                              <div className="vgp-reasons" role="group" aria-label="إجراء سريع">
                                 {REASONS.map((r) => (
                                   <button
                                     type="button"
                                     key={r.id}
-                                    className={`vap-reason vap-reason--${r.id}${r.id === 'collection' && quickCollectFor === c.id ? ' is-on' : ''}`}
+                                    className={`vgp-reason vgp-reason--${r.id}${r.id === 'collection' && quickCollectFor === c.id ? ' is-on' : ''}`}
                                     onClick={() => {
                                       if (r.id === 'collection') {
                                         setQuickCollectFor((prev) => (prev === c.id ? null : c.id));
@@ -823,13 +854,13 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
                               {quickMsg[c.id] && (
                                 <div className="text-[11px] font-bold text-rose-600 mt-1">{quickMsg[c.id]}</div>
                               )}
-                              <div className="vap-actions">
+                              <div className="vgp-bottom">
                                 {c.phone && (
-                                  <a className="vap-act" href={`tel:${c.phone}`} aria-label="اتصال">
+                                  <a className="vgp-link" href={`tel:${c.phone}`} aria-label="اتصال">
                                     <Phone className="w-3.5 h-3.5" aria-hidden="true" /> اتصال
                                   </a>
                                 )}
-                                <button type="button" className="vap-act" onClick={() => onStart(c, sel)}>
+                                <button type="button" className="vgp-full" onClick={() => onStart(c, sel)}>
                                   زيارة كاملة
                                 </button>
                               </div>
@@ -840,8 +871,8 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
                     })}
                 </div>
                 {list.length > limit && (
-                  <div style={{ textAlign: 'center', marginTop: 10 }}>
-                    <button type="button" className="vap-btn vap-btn--ghost" onClick={() => setLimits((prev) => ({ ...prev, [p.id]: limit + PAGE }))}>
+                  <div className="vgp-more">
+                    <button type="button" onClick={() => setLimits((prev) => ({ ...prev, [p.id]: limit + PAGE }))}>
                       عرض المزيد ({list.length - limit})
                     </button>
                   </div>
@@ -852,24 +883,27 @@ export const VisitAreaPlan: React.FC<Props> = ({ todayStr, onStart }) => {
         );
       })}
 
+      {/* قائمة زيارات اليوم */}
       {todayVisits.length > 0 && (
-        <div className="vap__plan">
-          <div className="vap__gov" style={{ marginBottom: 6 }}>
-            زيارات اليوم ({todayVisits.length}){todayVisits.some((u) => !u.planned) ? ` • خارج الجدول: ${todayVisits.filter((u) => !u.planned).length}` : ''}
+        <div className="vgp-plan">
+          <div className="vgp-planhead">
+            <span className="vgp-gov">
+              زيارات اليوم ({todayVisits.length}){todayVisits.some((u) => !u.planned) ? ` • خارج الجدول: ${todayVisits.filter((u) => !u.planned).length}` : ''}
+            </span>
           </div>
-          <div className="vap-tvl">
+          <div className="vgp-visits">
             {todayVisits.map((u, i) => (
-              <div className="vap-tv" key={i}>
-                <div className="vap-tv__n">
+              <div className="vgp-visit" key={i}>
+                <div className="vgp-visit__n">
                   <b>{u.name}</b>
                   <span>{[u.c?.governorate, u.c?.region].filter(Boolean).join(' • ')}{isManager && u.rep ? ` — ${u.rep}` : ''}</span>
                 </div>
-                <div className="vap-tags">
-                  {u.f.order && <span className="vap-tag vap-tag--ok">أمر بيع</span>}
-                  {u.f.collection && <span className="vap-tag vap-tag--ok">تحصيل</span>}
-                  {u.f.ret && <span className="vap-tag vap-tag--risk">مرتجع</span>}
-                  {!u.f.order && !u.f.collection && !u.f.ret && <span className="vap-tag">متابعة</span>}
-                  <span className={`vap-tag ${u.planned ? '' : 'vap-tag--warn'}`}>{u.planned ? 'ضمن الجدول' : 'خارج الجدول'}</span>
+                <div className="vgp-tags">
+                  {u.f.order && <span className="vgp-tag vgp-tag--ok">أمر بيع</span>}
+                  {u.f.collection && <span className="vgp-tag vgp-tag--ok">تحصيل</span>}
+                  {u.f.ret && <span className="vgp-tag vgp-tag--risk">مرتجع</span>}
+                  {!u.f.order && !u.f.collection && !u.f.ret && <span className="vgp-tag">متابعة</span>}
+                  <span className={`vgp-tag ${u.planned ? '' : 'vgp-tag--warn'}`}>{u.planned ? 'ضمن الجدول' : 'خارج الجدول'}</span>
                 </div>
               </div>
             ))}
